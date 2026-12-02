@@ -297,6 +297,7 @@ func Run(opts Options) error {
 		10*time.Second)
 	go orch.StartOrphanCleaner(ctx, st, cache, 60*time.Second)
 	go proxy.StartActivityFlusher(ctx, 10*time.Second)
+	go trimLaunchdLog(ctx)
 
 	addr := fmt.Sprintf(":%s", cfg.Port)
 	srv := &http.Server{
@@ -307,8 +308,11 @@ func Run(opts Options) error {
 		IdleTimeout:  60 * time.Second,
 	}
 
-	// Graceful shutdown.
+	// Graceful shutdown. Run returns only after this finishes: ListenAndServe
+	// returns as soon as Shutdown starts, and main exiting then would cut the drain.
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		sigCh := make(chan os.Signal, 1)
 		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 		<-sigCh
@@ -327,12 +331,19 @@ func Run(opts Options) error {
 			warmPool.Drain(drainCtx)
 			cancelDrain()
 		}
+		// After Shutdown, so sessions created by drained requests are kept.
+		if opts.SnapshotPath != "" {
+			if err := store.WriteSnapshot(opts.SnapshotPath, memStore, cache); err != nil {
+				log.Error().Err(err).Msg("snapshot: shutdown write")
+			}
+		}
 	}()
 
 	log.Info().Str("addr", addr).Msg("server listening")
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		return err
 	}
+	<-stopped
 	return nil
 }
 
@@ -379,7 +390,7 @@ func acceptsGzip(r *http.Request) bool {
 
 // serveFrontend: FileServer over embed.FS sends no validators — pin hashed
 // /assets forever, revalidate the shell. The embedded assets have no
-// Content-Encoding of their own, so text and the 419 KB TTF are gzipped once
+// Content-Encoding of their own, so text and the TTF are gzipped once
 // per process: the binary install path (which has no nginx) otherwise shipped
 // 819 KB of JS and 419 KB of font uncompressed.
 func serveFrontend(fsys fs.FS) http.Handler {
@@ -411,7 +422,7 @@ func serveFrontend(fsys fs.FS) http.Handler {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		case strings.HasPrefix(r.URL.Path, "/fonts/"), strings.HasPrefix(r.URL.Path, "/icons/"):
 			// Stable filenames: cache for a week instead of re-downloading the
-			// 419 KB font on every navigation. A rename picks the new file up.
+			// font on every navigation. A rename picks the new file up.
 			w.Header().Set("Cache-Control", "public, max-age=604800")
 		default:
 			w.Header().Set("Cache-Control", "no-cache")
