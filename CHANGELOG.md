@@ -6,13 +6,54 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+### Changed
+
+- Audio now starts when you turn it on and stops a few seconds after you turn
+  it off or leave. An idle sandbox no longer runs an audio encoder, which
+  removes most of a warm container's idle CPU.
+- `audio_enabled` now defaults to `true` and is respected; before, the field
+  was ignored. Audio still streams only while you enable it.
+- The first page load is about 30% lighter: the app script dropped from 163 KB
+  to 115 KB gzipped and the landing font from 419 KB to 37 KB.
+- The stream relay uses larger write buffers, so a keyframe is no longer split
+  across dozens of WebSocket frames.
+- Health checks use one `docker ps` per round instead of one `docker inspect`
+  per session, and the session snapshot is only rewritten when it changed.
+- Recording fetches only new manifest rows, and its counts now describe the
+  archive itself instead of double-counting the streamer's totals.
+- The network panel handles request updates faster and stops re-rendering
+  every row when nothing changed.
+- The UI starts loading `/api/config` in parallel with the app bundle.
+- On/off rows in the session menu now announce their state to screen readers.
+
 ### Fixed
 
-- A declared session locale now produces the `Accept-Language` list a stock
-  Chrome sends: `sv-SE` goes out as `sv-SE,sv;q=0.9,en-US;q=0.8,en;q=0.7` with
-  four `navigator.languages` entries instead of a two-entry `sv-SE,sv`. A bare
-  language tag (`sv`) no longer repeats itself as `sv,sv` in
-  `navigator.languages`.
+- Shutdown waits for in-flight requests and writes the final snapshot after
+  they drain.
+- A session is torn down once even when Delete, the expiry or idle reaper and
+  the health checker arrive together.
+- A container that dies on its own is logged with its exit code, OOM flag and
+  last log lines before it is removed. Containers no longer start with `--rm`.
+- A newly started container whose port is not forwarded yet gets a short retry
+  instead of a false "host port publishing is down".
+- Rejected WebSocket retries are logged once a minute with a skipped count,
+  instead of two lines per attempt.
+- On macOS, the LaunchAgent log is trimmed at 50 MB instead of growing without
+  limit.
+- A slow module start is given 30 s instead of 10 s, fails at once if the
+  process exits, and no longer blocks status calls.
+- `DELETE /api/sessions/{id}` no longer loses its response when cleanup takes
+  longer than the server's write timeout.
+- A render error or a failed page-chunk load shows a Reload button instead of a
+  blank page; after a redeploy, open tabs reload once. A network panel failure
+  no longer takes down the live stream.
+- A share link viewer reconnects after a long network drop and shows a
+  permanent error for an unsupported codec.
+- A warm container can serve either theme: the theme is applied at claim time,
+  so the pool is no longer split by theme.
+- A declared locale now sends Chrome's full `Accept-Language` list
+  (`sv-SE` → `sv-SE,sv;q=0.9,en-US;q=0.8,en;q=0.7`), and a bare language tag
+  no longer repeats itself in `navigator.languages`.
 
 ## [1.9.2] - 2026-11-26
 

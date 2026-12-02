@@ -1,15 +1,8 @@
-# Soak: does a session stay healthy over time?
+# Soak test: does a session stay healthy over time?
 
-`scripts/ab/soak.mjs` drives **one** streamer process with **one** continuous
-session for ten minutes while mixing in the workload a real session sees:
-viewer churn, ABR steps in both directions, forced keyframes, a resize round
-trip, and a two-minute static stretch. It samples process and hub state every
-5 s and fails the run when something accumulates.
+`scripts/ab/soak.mjs` runs one streamer process with one session for ten minutes, while doing what a real session goes through: viewers connecting and leaving, quality changes up and down, forced keyframes, a resize and back, and two minutes of a page that does not change. It records the process and hub state every 5 seconds and fails the run if anything builds up over time.
 
-This page records a run of that harness and the verdict. It is the companion to
-[`streamer-edges.md`](./streamer-edges.md) (one scenario per fresh process) and
-the A/B harness (`scripts/ab/README.md`): those ask "is this build better" and
-"does this edge work", this one asks "is it still true after ten minutes".
+This page records one run and its result. It complements [`streamer-edges.md`](./streamer-edges.md) (one scenario per new process) and the A/B scripts (`scripts/ab/README.md`). Those answer "is this build better?" and "does this edge case work?". This one answers "does it still work after ten minutes?".
 
 ## What was run
 
@@ -20,35 +13,34 @@ node scripts/ab/soak.mjs --bin /tmp/q-soak --minutes 10 --out /tmp/isola-soak-fi
 
 | | |
 |:---|:---|
-|Binary|`dm0xa/transport` @ `990d4c5`, `go build` from `browsers/isola-streamer`|
-|Host|darwin arm64, 10 CPUs (macOS 27.2), ffmpeg 9.0.2 on `PATH`|
-|Session|1280x720 capture, 25 fps cap, 6000 kbps base, static keepalive 2000 ms|
-|Duration|600 s, 120 samples at 5 s|
-|Producer|Synthetic ISOL feeder over the frame socket: dense text page, one 96x64 animated block (the normal case), all-static during the quiet window|
-|Viewers|One long-lived viewer for the whole run, plus 22 attach/hold/detach cycles at 20 s cadence|
-|Perturbations|9 ABR steps every 45 s (`4200, 2700, 1800, 6000, 3600, 6000` cycling), 4 accepted + 2 refused `request_keyframe` at 60 s, one resize round trip at 2:30 / 3:00, static window 4:00–6:00|
+|Binary|`dm0xa/transport` at `990d4c5`, built with `go build` in `browsers/isola-streamer`|
+|Machine|darwin arm64, 10 CPUs (macOS 27.2), ffmpeg 9.0.2 on `PATH`|
+|Session|1280x720 capture, at most 25 fps, 6000 kbps base, 2000 ms keepalive when the page is static|
+|Duration|600 s, 120 samples, one every 5 s|
+|Frame source|A test feeder sending ISOL frames over the frame socket: a page full of text with one small 96x64 animated area (the normal case), and nothing changing during the quiet period|
+|Viewers|One viewer connected for the whole run, plus 22 cycles of connect, wait, disconnect, every 20 s|
+|Disturbances|9 quality changes, one every 45 s (cycling through `4200, 2700, 1800, 6000, 3600, 6000`); 4 accepted and 2 refused `request_keyframe` at 60 s intervals; one resize and back at 2:30 and 3:00; no page changes from 4:00 to 6:00|
 
-The steady viewer is what "the session" means here: one WebSocket open for ten
-minutes, decoding throughout, while everything else churns around it.
+"The session" here means the long-lived viewer: one WebSocket open for ten minutes, decoding the whole time, while everything else changes around it.
 
-## Verdict
+## Result
 
-**PASS — 10 of 10 rules.** The session stays healthy: RSS plateaus (it is
-*lower* in the last third than the middle third), fds return to baseline after
-22 attach/detach cycles, every encoder run and ffmpeg child is reaped, the
-packet rate holds the 25 fps cap for the whole run, change-driven suppression
-drops the stream to the keepalive rate on a static page and wakes in 17 ms when
-motion returns, and there is not one unexplained log line. Picture quality was
-not touched: no encoder argv change and no change to what the viewer decodes.
+**PASS, 10 of 10 rules.** The session stays healthy:
 
-Three log lines are expected rather than healthy-or-not, and are still reported
-(see [Known findings](#known-findings-not-session-health-signals)).
+- Memory levels off; it is actually lower in the last third of the run than in the middle third.
+- File descriptors return to where they started after 22 connect/disconnect cycles.
+- Every encoder and ffmpeg process is cleaned up.
+- The packet rate stays at the 25 fps limit for the whole run.
+- On a static page the stream drops to the keepalive rate, and it wakes up within 17 ms when the page changes again.
+- There is not a single unexplained log line.
 
-## Per-minute table
+Picture quality was not affected: the encoder arguments were not changed, and neither was what the viewer decodes.
 
-`anom` counts *unexplained* log lines matching `error|panic|timeout|leak|refused`
-up to that minute; `attachP50` is the median attach-to-first-packet latency of
-the churn viewers in that minute.
+Three kinds of log lines are expected and are not a sign of good or bad health, but they are still reported (see [Known findings](#known-findings-not-health-problems)).
+
+## Minute by minute
+
+`anom` counts unexplained log lines matching `error|panic|timeout|leak|refused` up to that minute. `attachP50` is the median time from connecting to the first packet for the viewers that connected in that minute.
 
 ```
  min   phase   rssMB  fds  thr  ff runs subs    pps attachP50 anom
@@ -64,194 +56,121 @@ the churn viewers in that minute.
    9  motion    76.5   14   13   1    1    1  24.98      61.6    0
 ```
 
-Reading it:
+How to read it:
 
-- **RSS** starts at 41.8 MB, steps to 60 MB as the first frames flow, to 64 MB
-  at the first ABR restart and to 75 MB by t=35 s, then sits in a 73–77 MB band.
-  The steps line up with allocations the session makes once, not per event:
-  each encoder run allocates a pair of 3.6 MB pump buffers and the Go heap grows
-  to its steady target. Peak 77.3 MB at t=240 s, last-four-minute mean 76.0 MB.
-  GC moves the level by a megabyte or two between minutes (75.6–76.7 in the last
-  three), and the process finished at 76.8 MB with a live viewer attached: no
-  drift.
-- **fds** only ever take the values 14 and 15; **threads** settle at 13 by
-  minute 0 and never move again (the t=0 baseline sample caught 11, before the
-  runtime grew its thread pool).
-- **ffmpeg / runs** stay at 1 per sample: one encoder run serves the steady
-  viewer, and a churn viewer's second run lives for ~1 s between samples.
-- **pps** is the viewer's received packets per second. Minute 4 is 2.53 rather
-  than 0.5 because its first 5 s interval still covered motion; minute 5 is the
-  fully quiet minute at the 0.5/s keepalive rate.
-- **attachP50** in minute 7 is 1.9 ms because the steady viewer had stepped
-  back to the 6000 kbps base rung at that point, so the churn viewers joined the
-  live run and were handed its cached poster IDR instead of starting an encoder.
+- **Memory (`rssMB`)** starts at 41.8 MB, rises to 60 MB when frames start, to 64 MB at the first quality change and to 75 MB by 35 s, then stays between 73 and 77 MB. These steps are one-time allocations, not per event: each encoder allocates two 3.6 MB frame buffers, and the Go heap grows to its normal size. The peak is 77.3 MB at 240 s, and the average over the last four minutes is 76.0 MB. Garbage collection moves it by a megabyte or two from minute to minute (75.6–76.7 in the last three), and the process ended at 76.8 MB with a viewer still connected. No drift.
+- **File descriptors (`fds`)** are only ever 14 or 15. **Threads (`thr`)** reach 13 in the first minute and never change after that (the very first sample, at 0 s, showed 11, before the Go runtime added threads).
+- **ffmpeg processes and encoders (`ff`, `runs`)** stay at 1 in every sample. One encoder serves the long-lived viewer, and a second one for a connecting viewer only lives for about a second, between samples.
+- **`pps`** is the packets per second received by the long-lived viewer. Minute 4 shows 2.53 instead of 0.5 because its first 5 seconds still had motion. Minute 5 is the fully quiet minute, at the keepalive rate of 0.5 per second.
+- **`attachP50`** in minute 7 is 1.9 ms because the long-lived viewer had just gone back to the 6000 kbps base level. New viewers joined its encoder and got its last keyframe straight away, without starting a new encoder.
 
-## Rules, limits and measured values
+## Rules, limits and results
 
-Every limit is enforced in `soak.mjs` (`LIMITS`) and each one is chosen so that
-the workload could not accidentally pass it.
+Every limit is checked in `soak.mjs` (`LIMITS`), and each is set so that a real problem could not pass by accident.
 
-|Rule|Limit|Measured|Why this limit|
+|Rule|Limit|Result|Why this limit|
 |:---|:---|:---|:---|
-|R1 RSS plateaus|OLS slope over the second half ≤ 2048 KB/min, and last-third max − middle-third max ≤ 12 MB|slope **+673.6 KB/min**, mid-third max 79 184 KB → last-third max 78 576 KB (**−608 KB**), peak 77.3 MB|The workload's live set is ~75 MB. One leaked 1280x720 BGRA surface (3.5 MB) per restart would be 56 MB across this run's 16 restarts, and one per attach 77 MB across 22 attaches — 5–10x the allowance. 2 MB/min over the last five minutes is 10 MB, i.e. three surfaces, so a real per-object leak cannot hide inside it while Go's sawtooth and one resize allocation can. The second condition is the actual "plateau": the last third must not sit above the middle third.|
-|R2 fds and threads return to baseline|final fds ≤ baseline + 4, final threads ≤ baseline + 6, same one-viewer state both times|fds **14 → 14**, threads 11 → 13 (13 from minute 0 on)|A leaked subscription is at least one socket and one writer goroutine per attach (22 this run); a leaked encoder pipe pair is 2 fds per spawn (33 spawns). Neither can hide inside +4/+6, while a warm runtime's thread pool and a transient `lsof`/`ps` fd can.|
-|R3 encoders reaped|after the last detach: ffmpeg children 0, `encoder_runs` 0, `subscribers` 0, live spawned pids 0|**0 / 0 / 0 / 0** (within 500 ms of the detach)|Anything else is a run whose ffmpeg outlives its last viewer — the failure mode a long session turns into dozens of orphan encoders.|
-|R4 no unexplained anomaly lines|0 lines matching `error|panic|timeout|leak|refused`, except the documented known findings|**0** (298 CDP-retry, 33 x264-argv and 2 budget lines were classified and are reported below)|Those tokens mark every read, write, restart and budget failure path in the streamer. Nothing in this workload can legitimately produce one.|
-|R5 packet rate does not decay|last motion-minute mean ≥ 0.85x first, and every motion minute ≥ 15 packets/s|**22.78 → 24.98/s**; minimum motion minute 22.78 (minute 0, which contains startup and the first ABR step); motion-sample mean 24.8, max 25.4|15/s is 60 % of the 25 fps cap: a stalled pump, a suppression latch stuck on, or an encoder following a slowed producer shows as single digits. 0.85x compares like with like — the ABR ladder cycles back to the 6000 kbps base by the end.|
-|R6 static suppression and wake-up|static-window mean packets/s in [0.15, 2.5] (keepalive is 0.5/s), ≤ 10 damage updates during it, wake-up ≤ 400 ms|**0.50/s**, **1** damage update in 120 s, wake **17.4 ms**|Suppression is one fed frame per 2000 ms keepalive window, so 0.5/s ± the sample boundary; more than 2.5/s means the pump is encoding an unchanged surface. 400 ms is one 40 ms tick plus an encode plus the muxer's follow-up feed — an order of magnitude above the healthy path, so only a stuck latch trips it.|
-|R7 attach latency|p95 ≤ 600 ms, max ≤ 2600 ms, first packet always an IDR|p50 **61.6 ms**, p95 **69.8 ms**, max **71.5 ms**, 22/22 first packet key|A joiner that matches a live run's rung gets the cached poster IDR (measured 1.5–1.9 ms, 5 attaches); one that needs its own run waits for that run's first IDR (measured 53.3–71.5 ms, 17 attaches). The hard bound is the 2 s GOP for a joiner whose run has not produced an IDR yet, hence the 2600 ms max. First-packet-is-key is the invariant a viewer cannot survive losing.|
-|R8 restart recovery|every ABR and accepted-keyframe restart resets and delivers a frame ≤ 3000 ms later; a budget-refused request is a true no-op; `encoder_runs` ≤ 2 at every sample|9 ABR + 4 accepted keyframes, worst recovery **85.4 ms**; the steady viewer's 15 reset→packet times were **44–84 ms**; 2 refusals, stream continued in 22 ms; max `encoder_runs` **1**|Restarting ffmpeg is the only keyframe mechanism, so a restart that does not recover is a frozen picture. 3 s bounds a spawn (measured ~50 ms here, 68 ms in a 3-CPU container) plus a first IDR with two orders of margin.|
-|R9 stream integrity|steady viewer seq gaps 0, `dropped` 0, never closed by the server|**0 / 0 / no**|The hub numbers packets per run and sheds rather than stalls a slow viewer. A gap or a drop in a viewer on loopback at 25 fps/6 Mbps means the mailbox or the writer path is failing, not the network.|
-|R10 resize round trip|both `/resize` calls 200, session geometry back to the boot size, video after each|1024x576 → 1280x720, both **200**, recover **99.3 / 102.8 ms**|A resize re-keys every run; the round trip proves the session comes back to its original geometry and the producer follows it (a run whose pump never gets a matching frame stalls forever — see `docs/streamer-edges.md`).|
+|R1 memory levels off|Trend over the second half at most 2048 KB per minute, and the highest value in the last third at most 12 MB above the highest in the middle third|Trend **+673.6 KB/min**. Middle-third max 79,184 KB, last-third max 78,576 KB (**−608 KB**). Peak 77.3 MB|The session normally uses about 75 MB. Leaking one 1280x720 frame (3.5 MB) per restart would add 56 MB over this run's 16 restarts, and one per connection 77 MB over 22 connections, 5–10 times the allowance. 2 MB per minute over the last five minutes is 10 MB, about three frames, so a real leak cannot hide in it, while Go's normal ups and downs and one resize can. The second condition is the actual "levels off" check: the last third must not be higher than the middle third.|
+|R2 file descriptors and threads return to normal|At the end, at most 4 more file descriptors and 6 more threads than at the start, with one viewer connected both times|File descriptors **14 → 14**, threads 11 → 13 (13 from the first minute on)|A leaked viewer would cost at least one socket and one writer goroutine per connection (22 in this run). A leaked encoder pipe would cost 2 file descriptors per start (33 starts). Neither fits within +4 / +6, while the Go runtime's thread pool and a short-lived file descriptor from `lsof` or `ps` do.|
+|R3 encoders cleaned up|After the last viewer leaves: 0 ffmpeg processes, 0 `encoder_runs`, 0 `subscribers`, 0 started processes still alive|**0 / 0 / 0 / 0** (within 500 ms of the last disconnect)|Anything else means an ffmpeg process outlived its last viewer, which over a long session turns into dozens of orphaned encoders.|
+|R4 no unexplained errors|0 log lines matching `error|panic|timeout|leak|refused`, apart from the known findings below|**0** (298 CDP retry lines, 33 x264 argument lines and 2 keyframe-limit lines were identified and are listed below)|These words appear on every read, write, restart and limit failure in the streamer. Nothing in this test should produce one.|
+|R5 packet rate holds|Last minute with motion at least 0.85 times the first, and every minute with motion at least 15 packets per second|**22.78 → 24.98/s**. Lowest minute with motion 22.78 (minute 0, which includes startup and the first quality change). Average over samples with motion 24.8, highest 25.4|15 per second is 60% of the 25 fps limit. A stalled frame loop, a stuck "nothing changed" flag, or an encoder slowing down with its frame source all show up as single digits. The 0.85 comparison is fair because the quality cycle returns to the 6000 kbps base level by the end.|
+|R6 quiet page and wake-up|Average packets per second during the quiet period between 0.15 and 2.5 (keepalive is 0.5 per second), at most 10 change updates during it, wake-up within 400 ms|**0.50/s**, **1** change update in 120 s, wake-up in **17.4 ms**|On a static page one frame is sent per 2000 ms keepalive, so 0.5 per second, give or take at sample edges. More than 2.5 per second means unchanged frames are being encoded. 400 ms is one 40 ms tick plus an encode plus the muxer's follow-up frame, ten times what a healthy run needs, so only a stuck flag would fail it.|
+|R7 connect time|95th percentile at most 600 ms, slowest at most 2600 ms, first packet always a keyframe|Median **61.6 ms**, p95 **69.8 ms**, slowest **71.5 ms**, first packet a keyframe 22 of 22 times|A viewer that matches a running encoder's level gets its last keyframe immediately (1.5–1.9 ms, 5 connections). One that needs its own encoder waits for that encoder's first keyframe (53.3–71.5 ms, 17 connections). The upper bound is the 2-second keyframe interval for a viewer whose encoder has not produced a keyframe yet, hence 2600 ms. A first packet that is not a keyframe would leave the viewer unable to decode.|
+|R8 recovery after restarts|Every quality change and accepted keyframe request resets the stream and delivers a frame within 3000 ms. A refused request changes nothing. Never more than 2 encoders at once|9 quality changes and 4 accepted keyframes, slowest recovery **85.4 ms**. The long-lived viewer's 15 reset-to-packet times were **44–84 ms**. 2 refusals, after which the stream continued within 22 ms. Most encoders at once: **1**|Restarting ffmpeg is the only way to get a keyframe, so a restart that does not recover means a frozen picture. 3 seconds covers starting ffmpeg (about 50 ms here, 68 ms in a 3-CPU container) and its first keyframe with plenty of room.|
+|R9 stream integrity|Long-lived viewer: 0 sequence gaps, `dropped` 0, never closed by the server|**0 / 0 / no**|The hub numbers packets per encoder and drops packets for a slow viewer instead of stalling. A gap or a drop for a local viewer at 25 fps and 6 Mbps means the queue or the writer is failing, not the network.|
+|R10 resize and back|Both `/resize` calls return 200, the session returns to its starting size, and video arrives after each|1024x576 → 1280x720, both **200**, recovered in **99.3 / 102.8 ms**|A resize restarts every encoder. Going there and back shows the session returns to its original size and the frame source follows. An encoder that never gets a frame of the right size stalls forever (see `docs/streamer-edges.md`).|
 
-## Anomalies
+## Unexplained log lines
 
-**Unexplained log lines: none.** Zero lines matched
-`error|panic|timeout|leak|refused` in 120 samples across ten minutes without
-being one of the three documented classes below. The steady viewer also never
-saw a sequence gap, never had a packet shed, and was never closed by the server.
+**None.** In 120 samples over ten minutes, no line matching `error|panic|timeout|leak|refused` appeared that was not one of the three known kinds below. The long-lived viewer also never saw a sequence gap, never had a packet dropped, and was never disconnected by the server.
 
-## Known findings (not session-health signals)
+## Known findings (not health problems)
 
-Each was reported by the harness with its sample index and is *counted*, not
-silently dropped. `soak.mjs` classifies them in `ALLOWED_ANOMALIES`.
+The test script reports each of these with its sample number and counts them; they are not hidden. `soak.mjs` lists them in `ALLOWED_ANOMALIES`.
 
-|Finding|First seen|Count|Suspect|
+|Finding|First seen|Count|Cause|
 |:---|:---|:---|:---|
-|`cdp: connect failed: … connection refused (retry in 2s)`|sample 0, t=0.3 s|298|Harness, not the streamer: the binary runs standalone against the synthetic ISOL producer, so there is no renderer at `127.0.0.1:9222` for the capture client to attach to. Unreachable in a real session.|
-|`ffmpeg: [libx264 @ …] Error parsing option 'me:dia:force-cfr = 1'`|sample 0, t=0.3 s|33 (one per encoder spawn)|**Real, pre-existing.** `browsers/isola-streamer/encoder.go:293` writes `me:dia` where libx264 wants `me=dia`, so libx264 rejects the tail of `-x264-params`. Verified against ffmpeg 9.0.2: the broken string produces a bitstream **byte-identical** to the same string with the `me:dia:force-cfr=1` tail removed, while writing the tail correctly (`me=dia:force-cfr=1`) changes it — so the tail is dropped and everything before it still applies (both variants put IDRs at frames 0/50/100, i.e. `keyint=50` is in effect). ffmpeg keeps encoding. Consequence: motion estimation runs at x264's default rather than `dia`, and `force-cfr` never applied. Fixing the typo would change what the encoder produces, which this wave is explicitly not allowed to do — so it is reported, not changed.|
-|`ws: keyframe request refused (connection budget exhausted): viewer used 4/4`|sample 95, t=475.1 s|2 (then permanent)|**Designed, but worth knowing.** `browsers/isola-streamer/stream_hub.go:568-569` caps forced restarts at 4 per connection for the life of that connection (spaced by a 30 s window). A session that asks once a minute therefore loses `request_keyframe` after 4:05 and never regains it — the harness's 5th and 6th requests at 475 s and 535 s were refused. R8 asserts the refusal is a no-op (no reset; next frame in 22 ms), which it is. The remaining recovery lever for such a client is `set_bitrate`, which also replaces the run and therefore always yields an IDR.|
+|`cdp: connect failed: … connection refused (retry in 2s)`|sample 0, 0.3 s|298|The test setup, not the streamer. The binary runs on its own with a test frame source, so there is no browser at `127.0.0.1:9222` for the capture code to connect to. This cannot happen in a real session.|
+|`ffmpeg: [libx264 @ …] Error parsing option 'me:dia:force-cfr = 1'`|sample 0, 0.3 s|33 (one per encoder start)|**Real, and older than this test.** `browsers/isola-streamer/encoder.go:293` writes `me:dia` where libx264 expects `me=dia`, so libx264 rejects the end of `-x264-params`. Checked with ffmpeg 9.0.2: the broken string produces exactly the same output as the same string with the `me:dia:force-cfr=1` part removed, while writing it correctly (`me=dia:force-cfr=1`) changes the output. So the end is ignored and everything before it still applies (both versions put keyframes at frames 0, 50 and 100, so `keyint=50` works). ffmpeg keeps encoding. The effect: motion estimation uses x264's default instead of `dia`, and `force-cfr` was never applied. Fixing the typo would change the encoder's output, which this round of work was not allowed to do, so it is reported here rather than fixed.|
+|`ws: keyframe request refused (connection budget exhausted): viewer used 4/4`|sample 95, 475.1 s|2 (and from then on)|**By design, but worth knowing.** `browsers/isola-streamer/stream_hub.go:568-569` limits forced restarts to 4 per connection for as long as the connection lasts (at least 30 s apart). A viewer that asks once a minute therefore loses `request_keyframe` after 4 minutes 5 seconds and never gets it back; the test's 5th and 6th requests, at 475 s and 535 s, were refused. R8 checks that a refusal changes nothing (no reset, next frame within 22 ms), and it does not. Such a client can still use `set_bitrate`, which also replaces the encoder and so always produces a keyframe.|
 
-### Two more findings from an earlier iteration of the same harness
+### Two more findings from an earlier version of the test
 
-Both were reproducible only with a *bursty* producer: the first version of the
-feeder allocated a 3.7 MB buffer per frame, and its GC pauses turned the feed
-into 40–51 fps bursts separated by multi-second stalls (a workload a real CDP
-producer can produce when a page repaints in bursts). They disappeared when the
-feeder was made allocation-free and paced by the socket, but they are real
-behaviour of the streamer under a bursty producer:
+Both only happened with a frame source that sends frames in bursts. The first version of the test feeder allocated a 3.7 MB buffer for every frame, and its garbage-collection pauses turned the feed into bursts of 40–51 fps with pauses of several seconds in between (a real browser can also do this when a page repaints in bursts). They went away once the feeder stopped allocating and was paced by the socket, but they are real streamer behaviour when frames arrive in bursts:
 
-1. **The 25 fps cap is not enforced on wall-clock feed rate.**
-   In that run, sample 26 (t=130 s) recorded **48 packets/s to the viewer while
-   the producer was feeding 51 frames/s**; samples 22 and 27 tracked 37.2 vs
-   41.4 and 6.8 vs 7.5 the same way, i.e. the encoder emits one packet per fed
-   frame instead of one per 40 ms. Suspect:
-   `browsers/isola-streamer/stream_hub.go:1010-1019` — the edge-triggered feed
-   path checks `time.Since(lastFeedAt) >= interval` (line 1014), but the
-   `ticker.C` path (line 1017) calls `enqueue()` with no interval check and
-   `enqueue()` itself has no rate guard, so a ticker tick and a frame event
-   inside the same 40 ms window both feed. The encoder's input is `-r 25`
-   (constant timestamps) with no output fps filter, so media timestamps stay
-   25 fps while wall-clock emission follows the producer. With a smooth 25.0 fps
-   producer (this run's feeder: mean 24.99, min 24.6, max 25.4) the viewer
-   receives 24.8/s and the cap holds.
-2. **A run being torn down logs a torn final frame.**
-   Sample 22 (t=114.5 s) of that run captured
-   `ffmpeg: [rawvideo @ …] Invalid buffer size, packet size 983040 < expected
-   frame_size 3686400` plus `Packet corrupt` / `Error submitting packet to
-   decoder: Invalid argument`. 983040 bytes is 192 of 720 rows — the residue of
-   a 3.6 MB frame in a 64 KB pipe when stdin closes.
-   `browsers/isola-streamer/stream_hub.go:812` (`stop`) closes `stdin`, kills
-   ffmpeg and waits; the writer goroutine is mid-`Write`, so the dying run's
-   input is truncated. It can only affect the run being killed (each run has its
-   own pipe), and the process is exiting, so it is log noise rather than a
-   session fault — but a log alert on `rawvideo` would trip on every noisy
-   teardown.
+1. **The 25 fps limit was not enforced against the real feed rate.**
+   In that run, sample 26 (130 s) recorded **48 packets per second to the viewer while the source sent 51 frames per second**. Samples 22 and 27 followed the same pattern (37.2 vs 41.4, and 6.8 vs 7.5): the encoder sent one packet per frame received instead of one per 40 ms. Likely cause: `browsers/isola-streamer/stream_hub.go:1010-1019`. The path triggered by a new frame checks `time.Since(lastFeedAt) >= interval` (line 1014), but the `ticker.C` path (line 1017) calls `enqueue()` without that check, and `enqueue()` has no limit of its own, so a timer tick and a new frame in the same 40 ms window are both encoded. The encoder input uses `-r 25` (fixed timestamps) with no output frame-rate filter, so the video timestamps stay at 25 fps while the actual send rate follows the source. With a steady 25.0 fps source (this run's feeder: average 24.99, lowest 24.6, highest 25.4) the viewer receives 24.8 per second and the limit holds.
+2. **An encoder being stopped logs a cut-off last frame.**
+   Sample 22 (114.5 s) of that run recorded `ffmpeg: [rawvideo @ …] Invalid buffer size, packet size 983040 < expected frame_size 3686400`, plus `Packet corrupt` and `Error submitting packet to decoder: Invalid argument`. 983,040 bytes is 192 of 720 rows: the part of a 3.6 MB frame that fit in the 64 KB pipe when its input was closed. `browsers/isola-streamer/stream_hub.go:812` (`stop`) closes `stdin`, kills ffmpeg and waits, while the writer goroutine is in the middle of a `Write`, so the stopping encoder's input is cut off. This only affects the encoder being stopped (each has its own pipe), and that process is exiting anyway, so it is just log noise. But a log alert on `rawvideo` would fire on every such shutdown.
 
-## Reproducibility
+## Repeat run
 
-The same binary was run a second time with the exact acceptance command
-(`node scripts/ab/soak.mjs --bin /tmp/q-soak --minutes 10`, default
-`--out /tmp/isola-soak`) and reached **PASS 10/10** again, with the same shape:
+The same binary was run a second time with the standard command (`node scripts/ab/soak.mjs --bin /tmp/q-soak --minutes 10`, default `--out /tmp/isola-soak`) and passed **10 of 10** again, with the same pattern:
 
-| |Committed run (`/tmp/isola-soak-final`)|Second run (default `--out`)|
+| |Recorded run (`/tmp/isola-soak-final`)|Second run (default `--out`)|
 |:---|:---|:---|
-|Verdict|PASS 10/10|PASS 10/10|
-|Attach/detach cycles, ffmpeg spawns|22, 33|22, 33|
-|RSS second-half slope|+673.6 KB/min|**+22.2 KB/min**|
-|RSS mid-third → last-third max|79 184 → 78 576 KB|76 320 → 76 352 KB (+32 KB)|
-|fds baseline → final|14 → 14|14 → 15|
-|Attach p50 / p95 / max|61.6 / 69.8 / 71.5 ms|58.6 / 67.3 / 84.6 ms|
-|Static window packets/s|0.50|0.50|
+|Result|PASS 10/10|PASS 10/10|
+|Connect/disconnect cycles, ffmpeg starts|22, 33|22, 33|
+|Memory trend, second half|+673.6 KB/min|**+22.2 KB/min**|
+|Memory max, middle third → last third|79,184 → 78,576 KB|76,320 → 76,352 KB (+32 KB)|
+|File descriptors, start → end|14 → 14|14 → 15|
+|Connect time median / p95 / slowest|61.6 / 69.8 / 71.5 ms|58.6 / 67.3 / 84.6 ms|
+|Packets per second while quiet|0.50|0.50|
 |Wake-up|17.4 ms|43.6 ms|
-|Worst restart recovery|85.4 ms|220.6 ms|
-|Unexplained anomaly lines|0|0|
+|Slowest restart recovery|85.4 ms|220.6 ms|
+|Unexplained log lines|0|0|
 
-Two independent runs agreeing on every structural number (cycle counts, spawn
-counts, finding counts) and landing inside the same limits is what makes the
-verdict reportable; the RSS *slope* is the noisiest of the rules once the
-plateau is flat (+22 KB/min and +674 KB/min are both noise around a constant
-level, which is why the plateau half of R1 compares thirds as well).
+The result can be trusted because two separate runs agree on every count (cycles, encoder starts, findings) and stay within the same limits. Once memory has levelled off, its trend is the noisiest number (+22 KB/min and +674 KB/min are both noise around a flat level), which is why R1 also compares the middle and last thirds.
 
-The committed [`streamer-soak-samples.csv`](./streamer-soak-samples.csv) is the
-first run's; the second run's artifacts were left at `/tmp/isola-soak/`.
+The committed [`streamer-soak-samples.csv`](./streamer-soak-samples.csv) is from the first run. The second run's files were left in `/tmp/isola-soak/`.
 
 ## Limitations
 
-- **No renderer.** The harness replaces CDP capture with a synthetic ISOL
-  producer, so capture-side health (renderer watchdog, tabs/console/clipboard
-  listeners, input replay) is out of scope; that is what the CDP retry lines
-  are.
-- **One session, loopback.** Two viewers at most at any instant, no proxy, no
-  TLS, no lossy network. `docs/streamer-edges.md` covers the hostile viewer
-  cases (stalled reader, saturation, keyframe storms) one process each.
-- **Host-specific absolutes.** RSS in MB, attach latency in ms and CPU cost are
-  this 10-CPU macOS host; the pass/fail rules are ratios, slopes and
-  return-to-baseline comparisons, which is what makes them portable.
-- **Corpus shape.** Full-surface damage every frame is the worst case for
-  encode cost and the best case for change detection; a real page usually
-  damages a fraction of the surface (see `/debug/encoder` `damage_pct`).
+- **No browser.** The test replaces CDP capture with a test frame source, so the browser side (renderer watchdog, tab, console and clipboard listeners, input) is not tested. That is why the CDP retry lines appear.
+- **One session, on the same machine.** At most two viewers at a time, no proxy, no TLS and no unreliable network. `docs/streamer-edges.md` covers difficult viewers (stalled readers, full queues, keyframe storms), one process each.
+- **Absolute numbers depend on the machine.** Memory in MB, connect times in ms and CPU use are for this 10-CPU Mac. The pass/fail rules use ratios, trends and comparisons with the starting point, so they work on other machines.
+- **Test content.** Changing the whole screen every frame is the most expensive case for encoding and the easiest case for detecting changes. A real page usually changes only part of the screen (see `damage_pct` in `/debug/encoder`).
 
 ## Raw samples
 
-[`streamer-soak-samples.csv`](./streamer-soak-samples.csv) — the 120 samples
-this page is built from (7.5 KB). Columns:
+[`streamer-soak-samples.csv`](./streamer-soak-samples.csv) has the 120 samples this page is based on (7.5 KB). Columns:
 
 |Column|Meaning|
 |:---|:---|
-|`idx`, `t_s`|sample index and seconds since the session's long-lived viewer attached|
-|`phase`|`motion`, `static`, `wake` (first 5 s after the quiet window) or `resize`|
-|`rss_kb`, `fds`, `threads`, `ffmpeg`|streamer process state (`ps`/`lsof`), child ffmpeg count from `pgrep -P`|
-|`subscribers`, `encoder_runs`|`GET /debug/encoder`|
-|`packets_total`, `pps`|packets the long-lived viewer has received, and the rate over the sample interval|
-|`feed_fps`|frames the harness producer actually fed over the same interval (24.6–25.4 here)|
-|`damage_updates`, `resolution`|`/debug/encoder` damage counter and session geometry|
-|`anomalies_total`|cumulative unexplained anomaly log lines|
+|`idx`, `t_s`|Sample number, and seconds since the long-lived viewer connected|
+|`phase`|`motion`, `static`, `wake` (the first 5 s after the quiet period) or `resize`|
+|`rss_kb`, `fds`, `threads`, `ffmpeg`|Streamer process state (`ps` / `lsof`), and the number of ffmpeg child processes (`pgrep -P`)|
+|`subscribers`, `encoder_runs`|From `GET /debug/encoder`|
+|`packets_total`, `pps`|Packets received by the long-lived viewer so far, and the rate over the sample interval|
+|`feed_fps`|Frames the test source actually sent over the same interval (24.6–25.4 here)|
+|`damage_updates`, `resolution`|The `/debug/encoder` change counter and the session size|
+|`anomalies_total`|Total unexplained log lines so far|
 
-`/tmp/isola-soak-final/soak-result.json` (not committed) holds the rule results,
-every attach, every perturbation event, the allowed-finding counts and the
-streamer's log tail.
+`/tmp/isola-soak-final/soak-result.json` (not committed) has the rule results, every connection, every disturbance, the counts of known findings and the end of the streamer's log.
 
-## Re-run after the fixes
+## Run again after the fixes
 
-The two encoder-side findings above were fixed on `dm0xa/transport` (`me=dia`
-repaired and pinned by `TestX264Params*`; the feed-rate hole closed by hoisting
-the interval guard into the single path both the damage event and the ticker
-call). The soak was re-run unchanged on the fixed build:
+The two encoder findings above were fixed on `dm0xa/transport`. The `me=dia` typo was corrected and is checked by `TestX264Params*`. The feed-rate problem was fixed by moving the interval check into the one code path that both new frames and the timer now use. The soak test was run again, unchanged, on the fixed build:
 
 ```
 node scripts/ab/soak.mjs --bin /tmp/isola-soak2 --minutes 10
 VERDICT: PASS (10/10 rules)
 ```
 
-|rule|number|
+|Rule|Result|
 |:---|:---|
-|RSS|second-half slope 739 KB/min, 79.7 → 82.4 MB (+2.6 MB, limit +12 MB)|
-|fds / threads|14 → 15 / 11 → 13 over 22 attach-detach cycles|
-|encoders after churn|0 children, 0 runs, 0 subscribers|
-|packet rate|motion minute 21.5 → 22.5 /s; static window 0.5 /s (keepalive)|
-|attach latency|p50 56 ms, p95 72 ms, max 87 ms, first packet always a keyframe|
-|restarts|9 ABR + 4 keyframe, worst recovery 88 ms, never more than 1 run|
-|stream integrity|0 seq gaps, 0 dropped, no server close|
-|resize|1024x576 (95.9 ms to IDR), back to 1280x720 (87.8 ms)|
+|Memory|Second-half trend 739 KB/min, 79.7 → 82.4 MB (+2.6 MB, limit +12 MB)|
+|File descriptors / threads|14 → 15 / 11 → 13 over 22 connect/disconnect cycles|
+|Encoders after the churn|0 processes, 0 encoders, 0 viewers|
+|Packet rate|Minutes with motion 21.5 → 22.5 per second; quiet period 0.5 per second (keepalive)|
+|Connect time|Median 56 ms, p95 72 ms, slowest 87 ms, first packet always a keyframe|
+|Restarts|9 quality changes and 4 keyframes, slowest recovery 88 ms, never more than 1 encoder|
+|Stream integrity|0 sequence gaps, 0 dropped, no server disconnect|
+|Resize|1024x576 (95.9 ms to a keyframe), back to 1280x720 (87.8 ms)|
 
-The harness now POSTs `/resize`, matching the method the streamer requires; a
-`GET` returns 405 by design.
+The test now uses `POST` for `/resize`, which the streamer requires; a `GET` returns 405 on purpose.
 
-## What was not touched
+## What was not changed
 
-No Go or TypeScript source changes: this wave is measurement only. The two
-encoder-side findings above (`encoder.go:293`, and the feed-rate/suppression
-paths in `stream_hub.go`) are reported with line references rather than fixed,
-because both would change what the viewer decodes or how the encoder is driven,
-which the product constraints for this wave forbid.
+No Go or TypeScript code was changed in this round; it was measurement only. The two encoder findings above (`encoder.go:293`, and the frame-rate and quiet-page code in `stream_hub.go`) were reported with line numbers rather than fixed, because fixing either would change what the viewer decodes or how the encoder is run, which this round of work was not allowed to do.

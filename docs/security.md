@@ -1,75 +1,103 @@
 # Security
 
-Isola's threat model is simple: a page you open may be hostile, and it must not reach anything it shouldn't. Each session runs in its own freshly created container with a deliberately constrained runtime, and the container is destroyed when the session ends.
+isola assumes any page you open may be hostile and must not reach anything outside its sandbox. Each session runs in a new container with a restricted runtime, and the container is deleted when the session ends.
 
-## Isolation Layers
+## Isolation layers
 
-**Session container hardening.** The orchestrator launches every session container with these flags (see [`security_args.go`](../backend/pkg/orchestrator/security_args.go)):
+### Session container
+
+The orchestrator starts every session container with these settings (see [`security_args.go`](../backend/pkg/orchestrator/security_args.go)):
 
 | Control | Setting |
 | :--- | :--- |
-| Capabilities | `--cap-drop ALL`, adding back only `SETUID`, `SETGID`, `CHOWN`, `DAC_OVERRIDE`, `IPC_LOCK`, `KILL`, `NET_BIND_SERVICE`, `NET_ADMIN` (needed by the entrypoint to set up the sandbox; session processes drop them). `SYS_ADMIN` is deliberately **not** granted: it is what would let a compromised in-container root `umount` the read-only `/proc` masks, rewrite a global sysctl such as `kernel.core_pattern`, or map `/proc/kcore`. Without it, no process in the container can mount, unmount, or write a sysctl at all. |
+| Capabilities | `--cap-drop ALL`, then only `SETUID`, `SETGID`, `CHOWN`, `DAC_OVERRIDE`, `IPC_LOCK`, `KILL`, `NET_BIND_SERVICE` and `NET_ADMIN` are added back. The entrypoint needs them to set up the sandbox, and session processes drop them. `SYS_ADMIN` is not granted. Without it, even root inside the container cannot mount or unmount filesystems (such as the read-only `/proc` masks), change a sysctl like `kernel.core_pattern`, or map `/proc/kcore`. |
 | Privilege escalation | `--security-opt no-new-privileges`. |
-| Filesystem | `--read-only` root, with `tmpfs` for `/tmp` (256 MB), `/run` and `/var/run` (64 MB each), `/home/isolauser` (512 MB), and `/dev/shm` sized from the session resolution. |
+| Filesystem | Read-only root (`--read-only`). `tmpfs` mounts for `/tmp` (256 MB), `/run` and `/var/run` (64 MB each) and `/home/isolauser` (512 MB). `/dev/shm` is sized from the session resolution. |
 | Memory | `--memory 2g --memory-swap 2g`. |
 | Processes | `--pids-limit 512`. |
 | CPU | `--cpus 3`. |
-| User | After firewall setup, PID 1 stays root; Xvfb, Electron, streamer, and helpers run as `isolauser` via `gosu`. |
-| GPU | `/dev/dri` is passed through only when `ISOLA_GPU=1` on the orchestrator. |
-| Syscalls | Docker's default seccomp profile; override with `ISOLA_SECCOMP_PROFILE`. |
-| MAC policy | An enforcing LSM must confine the container — AppArmor's `docker-default` profile or SELinux's container policy. The entrypoint **fails closed** (`ISOLA_REQUIRE_MAC=0` overrides) if neither is enforcing, so a host that failed to apply a profile never serves an unconfined sandbox. |
-| Published ports | `127.0.0.1::5900` and `127.0.0.1::9223` — bound to loopback only, never exposed on the host's external interfaces. |
+| User | After the firewall is set up, PID 1 stays root. Xvfb, Electron, the streamer and helper processes run as `isolauser` through `gosu`. |
+| GPU | `/dev/dri` is passed in only when the orchestrator has `ISOLA_GPU=1`. |
+| Syscalls | Docker's default seccomp profile. Set `ISOLA_SECCOMP_PROFILE` to use another. |
+| MAC policy | The container must run under an enforcing Linux security module: AppArmor's `docker-default` profile or SELinux's container policy. If neither is enforcing, the entrypoint refuses to start, so a host that failed to apply a profile never runs an unconfined sandbox. `ISOLA_REQUIRE_MAC=0` turns this check off. |
+| Published ports | `127.0.0.1::5900` and `127.0.0.1::9223`, on the host's loopback interface only. |
 
-**Control-plane container.** The backend is hardened to the same shape as the sessions it launches (`deploy/docker-compose.yml`):
+### Control-plane container
+
+The backend container is locked down the same way as the sessions it starts (`deploy/docker-compose.yml`):
 
 | Control | Setting |
 | :--- | :--- |
-| Filesystem | `read_only: true`, with a `tmpfs` at `/tmp` (64 MB, `noexec,nosuid,nodev`) and the `isola-data` volume at `/var/lib/isola` for the session snapshot. |
-| Capabilities | `cap_drop: ALL` — the control plane reaches Docker through the socket, not through capabilities. |
+| Filesystem | `read_only: true`, a `tmpfs` at `/tmp` (64 MB, `noexec,nosuid,nodev`), and the `isola-data` volume at `/var/lib/isola` for the session snapshot. |
+| Capabilities | `cap_drop: ALL`. The control plane talks to Docker through the socket and needs no capabilities. |
 | Privilege escalation | `no-new-privileges:true`. |
-| Limits | `pids_limit 512`, `mem_limit 1g` with `memswap_limit` equal to it, `cpus 2`. Override with `ISOLA_BACKEND_MEMORY` / `ISOLA_BACKEND_CPUS`. |
-| Seccomp | Docker's default profile. `ISOLA_SECCOMP_PROFILE` is deliberately **not** set: the bundled profile is written for the browser image and aborts container setup on Docker 29.x (`runc: reopen exec fifo … operation not permitted`), so it must be validated on the host before it is enabled. |
+| Limits | `pids_limit 512`, `mem_limit 1g` with `memswap_limit` equal to it, `cpus 2`. Change them with `ISOLA_BACKEND_MEMORY` and `ISOLA_BACKEND_CPUS`. |
+| Seccomp | Docker's default profile. `ISOLA_SECCOMP_PROFILE` is not set here because the bundled profile is written for the browser image and breaks container setup on Docker 29.x (`runc: reopen exec fifo … operation not permitted`). Test it on your host before turning it on. |
 
-This narrows the gap between the sandbox and its supervisor: an RCE in the Go process still gets the Docker socket (which is equivalent to host root), but no longer gets a writable rootfs, added capabilities, or unbounded memory and processes.
+Someone who gets code execution in the Go process still has the Docker socket, which is the same as root on the host. But they do not get a writable filesystem, extra capabilities, or unlimited memory and processes.
 
-**Network isolation.** Session containers run on a dedicated Docker bridge (`browser-net`) with inter-container communication disabled; only the backend joins it, and it has no direct internet ingress. Inside the container, the entrypoint applies matching `iptables` **and** `ip6tables` policies (startup **fails closed** if rules cannot be applied). Outbound whitelists permit only HTTP, HTTPS, DNS, and NTP, and block RFC1918 and ULA targets so a session cannot probe your internal network. Docker's embedded resolver (`127.0.0.11`) is applied on IPv4 only so `ip6tables` is not fed invalid host literals. The container has **no IPv6 route**, so a host with an `AAAA` record can fail its first navigation with `ERR_ADDRESS_UNREACHABLE` before Chromium falls back to IPv4; the runner retries that main-frame load once, and every other failure is reported unchanged.
+### Network
 
-**Service port ACL.** On INPUT, TCP **5900** (streamer) and **9223** (CDP relay) accept traffic only from the backend peer: `ISOLA_PROXY_IP` when set, otherwise the container default gateway. Other bridge neighbours cannot dial those ports.
+Session containers run on their own Docker bridge network, `browser-net`, with container-to-container traffic turned off. Only the backend joins it, and nothing on the internet can connect into it directly.
 
-**CDP binding.** Chromium is started with `remote-debugging-address=127.0.0.1` (see [`chrome_flags.js`](../browsers/electron-runner/src/chrome_flags.js)); only the in-container relay reaches the debugger from outside the network namespace.
+Inside the container, the entrypoint applies matching `iptables` and `ip6tables` rules. If the rules cannot be applied, the container does not start. Outbound traffic is limited to HTTP, HTTPS, DNS and NTP, and private addresses (RFC1918 and ULA) are blocked, so a page cannot scan your internal network.
 
-**Access control.** There is deliberately no anonymous access to a session:
+Docker's built-in resolver (`127.0.0.11`) is only added to the IPv4 rules, because `ip6tables` cannot use it. The container has no IPv6 route. A host with an `AAAA` record can therefore fail its first page load with `ERR_ADDRESS_UNREACHABLE` before Chromium falls back to IPv4. The runner retries that main-page load once; other errors are reported as they are.
 
-- **Session token** — returned at creation; grants view + control.
-- **Share token** — grants **view-only** access; input and control attempts are refused with `403`.
-- **Session id** — knowing one is never sufficient; a valid token is always required.
+### Service ports
 
-Custom data injection (`POST /api/sessions/{id}/seed`) sits on the control side:
-it needs the session token, is hidden from view-only viewers, and its values
-(cookies, request headers, web storage) are forwarded once to the sandbox's
-streamer over the loopback port. They are never logged and never stored on the
-host — the response carries counts only.
+Inside the container, TCP ports 5900 (streamer) and 9223 (CDP relay) only accept connections from the backend: `ISOLA_PROXY_IP` if set, otherwise the container's default gateway. Other containers on the bridge cannot connect to them.
 
-**Application controls.** Inbound URLs are validated on session creation (`DISABLE_URL_VALIDATION=true` turns this off — don't use it in a shared or public deployment). When you put Isola behind a reverse proxy, set `TRUSTED_PROXY_CIDRS` so per-IP rate limiting sees the real client address rather than the proxy's. The bundled nginx config also sets strict security headers (CSP, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`).
+### CDP
 
-## API and MCP Authentication
+Chromium starts with `remote-debugging-address=127.0.0.1` (see [`chrome_flags.js`](../browsers/electron-runner/src/chrome_flags.js)). Only the relay inside the container can reach the debugger from outside its network namespace.
 
-| Surface | Control | Default |
+### Access control
+
+There is no anonymous access to a session:
+
+- **Session token:** returned when the session is created. Allows viewing and control.
+- **Share token:** allows viewing only. Input and control requests get `403`.
+- **Session id:** not enough on its own. A valid token is always required.
+
+Sending custom data to a page (`POST /api/sessions/{id}/seed`) counts as control. It needs the session token and is hidden from view-only viewers. The cookies, request headers and web storage values are sent once to the sandbox's streamer over the loopback port. They are never logged or stored on the host, and the response only contains counts.
+
+### Application settings
+
+URLs are validated when a session is created. `DISABLE_URL_VALIDATION=true` turns this off; do not use it on a shared or public deployment.
+
+Behind a reverse proxy, set `TRUSTED_PROXY_CIDRS` so per-IP rate limiting sees the real client address instead of the proxy's.
+
+The bundled nginx config sets strict security headers: CSP, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` and `Permissions-Policy`.
+
+## API and MCP authentication
+
+| Endpoint | Control | Default |
 | :--- | :--- | :--- |
-| `POST /api/sessions` | Optional `api.token` / `ISOLA_API_TOKEN` (one or more, each ≥ 32 chars). Clients send `Authorization: Bearer <token>`. | Open (local Compose) |
-| `POST /mcp` | Requires `mcp.token` / `ISOLA_MCP_TOKEN` (one or more, each ≥ 32 chars) when MCP is enabled. | Disabled |
-| Mutating REST | `RATE_LIMITING_ENABLED=true` — 120 mutating requests/min per client IP. | Off |
+| `POST /api/sessions` | Optional `api.token` / `ISOLA_API_TOKEN` (one or more, each at least 32 characters). Clients send `Authorization: Bearer <token>`. | Open (local Compose) |
+| `POST /mcp` | `mcp.token` / `ISOLA_MCP_TOKEN` (one or more, each at least 32 characters), required when MCP is on. | Off |
+| Mutating REST calls | `RATE_LIMITING_ENABLED=true` allows 120 mutating requests per minute per client IP. | Off |
 
-For a host reachable from the internet: set `ISOLA_API_TOKEN` and `RATE_LIMITING_ENABLED=true`, enable MCP only with a strong `ISOLA_MCP_TOKEN`, keep `DISABLE_URL_VALIDATION=false`, and terminate TLS in front of the service (see [Deployment](deployment.md)). The web UI reads `localStorage.isola_api_token` (or a signed-in `access_token`) when `GET /api/config` reports `create_auth_required: true`.
+On a host reachable from the internet:
 
-## What This Does and Does Not Protect Against
+- set `ISOLA_API_TOKEN` and `RATE_LIMITING_ENABLED=true`
+- turn on MCP only with a strong `ISOLA_MCP_TOKEN`
+- keep `DISABLE_URL_VALIDATION=false`
+- terminate TLS in front of isola (see [Deployment](deployment.md))
 
-- Isola **does** isolate sessions from each other, from your host's network, and from persistent state: nothing installed or logged in a session survives it. The one deliberate exception is resource capture (`capture.enabled`): an operator-started record writes response bodies to the host under `capture.dir` and keeps them after the session ends. Captured bytes are untrusted — the API only serves them as attachments outside the app origin, and the viewer previews HTML as source.
-- Containers share the host kernel. This is strong isolation, not a virtual machine; a kernel-level container escape is out of scope. Run Isola on a host you are prepared to dedicate to it, and keep Docker and the kernel patched.
-- The container's own mount table (`mountinfo`) lists the engine's host-side storage paths (an overlay `lowerdir`/`upperdir` under the runtime's data dir). That is inherent to how the runtime composes the root filesystem, discloses nothing reachable, and is not treated as a boundary.
-- Tor routing (`tor_enabled`) changes where traffic goes, not how strongly the sandbox is isolated. Exit-country pinning (`tor.exit_country` / a session's `tor_country`) is stricter still: it is applied with `StrictNodes`, so a country with no reachable exit fails the session instead of egressing elsewhere — and because it narrows the pool of exits, it reduces the anonymity Tor otherwise provides. Treat it as a routing control, not a privacy upgrade.
-- The 2 GB / 3 CPU / 512 PID limits are DoS guards, not performance tuning; a page that needs more will be constrained.
+When `GET /api/config` reports `create_auth_required: true`, the web UI sends the token from `localStorage.isola_api_token` (or a signed-in `access_token`).
 
-## Reporting a Vulnerability
+## What isola protects against, and what it does not
 
-Report suspected vulnerabilities privately to the maintainers rather than opening a public issue, and include reproduction steps.
+- Sessions are isolated from each other, from your host's network, and from saved state: nothing installed or logged into in a session outlives it. The one exception is resource capture (`capture.enabled`). When an operator starts a recording, response bodies are written to the host under `capture.dir` and kept after the session ends. Captured files are untrusted: the API only serves them as downloads from outside the app origin, and the viewer shows HTML as source.
+- Containers share the host kernel. This is strong isolation but not a virtual machine, and a kernel-level container escape is out of scope. Run isola on a dedicated host and keep Docker and the kernel patched.
+- The container's mount table (`mountinfo`) shows Docker's storage paths on the host (an overlay `lowerdir`/`upperdir`). This is how Docker builds the root filesystem. It gives access to nothing and is not treated as a security boundary.
+- Tor (`tor_enabled`) changes where traffic goes, not how strongly the sandbox is isolated. Pinning an exit country (`tor.exit_country`, or a session's `tor_country`) uses `StrictNodes`: if no exit in that country is reachable, the session fails instead of using another country. Pinning also shrinks the set of exits, which makes Tor less anonymous. Treat it as a routing setting, not a privacy feature.
+- The 2 GB / 3 CPU / 512 PID limits protect the host from denial of service. They are not performance settings, and a page that needs more will be limited.
+- The sandbox browser ignores certificate errors so pages with broken certificates still load. The traffic log reports CDP's `tls.security_state` instead, and header grades are capped when the connection is not trusted (see [Traffic analysis](analysis.md#tls-verdicts)).
+- A share link works like a password. It is view-only, but anyone who has it can watch the session. Revoke it when you are done.
+- The community binary has no user accounts. API, session and share tokens are the only access control.
+
+## Reporting a vulnerability
+
+Report suspected vulnerabilities privately to the maintainers instead of opening a public issue, and include steps to reproduce.

@@ -1,16 +1,16 @@
 # Automation
 
-Isola exposes three supported automation surfaces:
+There are three ways to automate isola:
 
-- **REST API** — for scripts and CI. Session lifecycle, the captured traffic log (`GET /api/sessions/{id}/network`), recon, the resource-graph PNG, custom data injection and archives. See the [API reference](api.md).
-- **MCP (Model Context Protocol)** — for AI agents that speak MCP. A small, fixed tool set drives isolated sessions. This is the simplest way to let an assistant browse.
-- **The session WebSocket** — for custom viewers and controllers that want to send input and receive the stream themselves.
+- **REST API**, for scripts and CI: sessions, the network log (`GET /api/sessions/{id}/network`), recon, the request-graph PNG, custom data and archives. See the [API reference](api.md).
+- **MCP (Model Context Protocol)**, for AI agents. A small, fixed set of tools controls sandboxed sessions. This is the easiest way to let an assistant browse.
+- **The session WebSocket**, for your own viewer or controller that sends input and receives the stream directly.
 
-> **Raw CDP / BiDi is not exposed to external clients.** The browser DevTools protocol is used *inside* the session container (the streamer drives Chromium with it), but the API does not offer a passthrough CDP/BiDi WebSocket. If you need scripted browser control, use the [REST API](api.md) plus MCP below. Note that the create-session response still contains a `cdp_url` field for compatibility; it resolves to the input channel described here, not to raw CDP.
+Raw CDP and WebDriver BiDi are not available to outside clients. The streamer uses CDP inside the session container to control Chromium, but the API has no CDP or BiDi passthrough. For scripted control, use the [REST API](api.md) and MCP. The create-session response still has a `cdp_url` field for compatibility; it points to the input channel described below, not to raw CDP.
 
 ## MCP (Model Context Protocol)
 
-The backend serves **Streamable HTTP** at `POST /mcp` on the same port as the UI and API. Enable it and set a token in [`backend/config.yaml`](../backend/config.yaml):
+The backend serves MCP over Streamable HTTP at `POST /mcp`, on the same port as the UI and API. Turn it on and set a token in [`backend/config.yaml`](../backend/config.yaml):
 
 ```yaml
 mcp:
@@ -20,70 +20,64 @@ mcp:
     - "<another>"
 ```
 
-Or via environment: `ISOLA_MCP_ENABLED=true`, `ISOLA_MCP_TOKEN=...` (unprefixed `MCP_ENABLED` / `MCP_TOKEN` also work; comma-separate several tokens). Each token must be **at least 32 characters**; otherwise the backend refuses to start. Use `openssl rand -hex 32`. Any configured token is accepted.
+Or with environment variables: `ISOLA_MCP_ENABLED=true` and `ISOLA_MCP_TOKEN=...` (`MCP_ENABLED` and `MCP_TOKEN` also work; separate several tokens with commas). Each token must be at least 32 characters, or the backend will not start. Generate one with `openssl rand -hex 32`. Any of the configured tokens is accepted.
 
-`ISOLA_API_TOKEN` is independent: it gates `POST /api/sessions` for REST clients. MCP `create_session` does not need the API token because it invokes the handler in-process after MCP bearer auth on `/mcp`.
+`ISOLA_API_TOKEN` is separate. It protects `POST /api/sessions` for REST clients. MCP `create_session` does not need it, because the MCP token has already been checked and the tool calls the handler directly.
 
-After changing MCP settings, restart the `isola` service (`docker compose up -d --force-recreate isola`) and reload MCP in Cursor.
+After changing MCP settings, restart the `isola` service (`docker compose up -d --force-recreate isola`) and reload MCP in your client (for example Cursor).
 
-Every request must send `Authorization: Bearer <token>`. Session ownership is kept server-side when a session is created; MCP clients pass only `session_id` to the tools that follow.
+Every request must send `Authorization: Bearer <token>`. The server remembers which session belongs to which MCP client, so tools only need a `session_id`.
 
 ### Tools
 
 | Tool              | Purpose                                                                                                                                |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `create_session`  | Start a sandbox (`url`); optional `tor` routes all session traffic through Tor (optionally pinned to exit countries with `tor_country`); waits for CDP and a main-document network entry by default; returns `session_id`, `inspect`, `document_seen`. |
-| `navigate`        | Go to a URL (ctrl-socket retries); returns JSON with `inspect` and `document_seen` when `wait_document` is true (default).             |
-| `inspect_session` | Compact summary: page title, snapshot node count, document HTTP statuses.                                                              |
-| `set_session_data`| Push custom data into the live page: cookies (domain defaults to the session target), extra request headers, and localStorage/sessionStorage on the current origin; optional `reload`. |
-| `snapshot`        | Accessibility tree with `ref` values for click/type.                                                                                   |
-| `screenshot`      | Visual capture via CDP, returned as an image block plus a metadata text block (`format`, `mime`, `width`, `height`, `bytes`); `format` png/jpeg, optional `quality` for jpeg. |
+| `create_session`  | Start a sandbox at `url`. Optional `tor` sends all traffic through Tor, and `tor_country` picks exit countries. By default waits until CDP is connected and the main page has loaded. Returns `session_id`, `inspect` and `document_seen`. |
+| `navigate`        | Go to a URL, retrying while the control socket starts. Returns `inspect` and `document_seen` when `wait_document` is true (the default). |
+| `inspect_session` | Short summary: page title, number of snapshot nodes, HTTP status of each page.                                                          |
+| `set_session_data`| Send cookies (the domain defaults to the session's starting host), extra request headers, and localStorage/sessionStorage for the current origin to the page. Optional `reload`. |
+| `snapshot`        | Accessibility tree, with `ref` values to use in `click` and `type`.                                                                    |
+| `screenshot`      | Image of the page, taken through CDP. Returns the image plus a text block with `format`, `mime`, `width`, `height` and `bytes`. `format` is png or jpeg, with optional `quality` for jpeg. |
 | `click`           | Click by `ref` from the latest snapshot.                                                                                               |
-| `type`            | Type text; optional `ref` to focus first.                                                                                              |
-| `get_network`     | Network log; optional `type`, `host_contains` (hostname substring), `url_contains` (anywhere in the URL), `limit` filters. Entries also carry headers, TLS, redirect chains, first/third-party flags and tracker labels; a filtered read keeps every field. Refuses a window larger than 8 MiB with an actionable error. |
-| `get_headers`     | Response headers (and TLS) per request, documents only by default; `host_contains` (hostname), `url_contains`, `type`, `limit`, `include_tls`. |
-| `get_posture`     | Security-header audit per document: HSTS, CSP, frame protection, nosniff, Referrer-Policy, Permissions-Policy, COOP/COEP, with a 0–7 score and A–F grade. `tls_state`/`note` report the transport verdict; an untrusted or plaintext connection caps the grade at C. |
-| `get_redirects`   | Redirect chains with each hop's status code; `host_contains` (hostname), `url_contains`, `documents_only`, `limit`. |
-| `get_trackers`    | Third-party/tracker inventory: per-host counts and bytes, known tracker families, beacons and cookie-family fingerprints; `third_party_only`, `include_beacons`, `include_cookies`, `limit`. |
-| `host_intel`      | Passive DNS intelligence for a host: IPs, PTR, ASN/org/country and the CNAME chain. Omit `host` to use the most recently captured document host. |
-| `probe_host`      | Active recon from the sandbox, one bounded request per check: `robots`, `securitytxt`, `sitemap`, `wellknown`, `favicon` (mmh3 + SHA-1). Defaults to the first three. Every check fetches the host itself; no provider is contacted. `host` is optional (omit to use the captured document host) and `checks` takes a comma list or `all`. Requires `intel.enabled` (`ISOLA_INTEL_ENABLED`). |
-| `resource_graph`  | Render the capture as a resource-graph PNG (hosts → resource types → files); `theme`, `direction`, `expand`, `types`, `failed_only`, `scale` (1–4). Returns the image plus a metadata block; bounded to 45 s and 8 MiB. |
-| `get_links`       | Links on the active page (`href` + text, plus page url/title); optional `limit`, `host_contains`. Each link carries a snapshot `ref` when it can be matched, so `click` and `navigate` are interchangeable. |
-| `close_session`   | Terminate the session and destroy the container.                                                                                       |
+| `type`            | Type text. Optional `ref` focuses that element first.                                                                                  |
+| `get_network`     | The network log, with optional filters `type`, `host_contains` (text in the hostname), `url_contains` (text anywhere in the URL) and `limit`. Entries include headers, TLS, redirect chains, first/third-party flags and tracker labels, with or without filters. A log over 8 MiB is refused with an error that says how to narrow it. |
+| `get_headers`     | Response headers (and TLS) per request, pages only by default. Filters: `host_contains` (hostname), `url_contains`, `type`, `limit`, `include_tls`. |
+| `get_posture`     | Security-header check per page: HSTS, CSP, frame protection, nosniff, Referrer-Policy, Permissions-Policy, COOP/COEP, with a 0–7 score and an A–F grade. `tls_state` and `note` describe the connection; an untrusted or plain-HTTP connection caps the grade at C. |
+| `get_redirects`   | Redirect chains, with the status code of each step. Filters: `host_contains` (hostname), `url_contains`, `documents_only`, `limit`. |
+| `get_trackers`    | Third parties and trackers: request count and bytes per host, known tracker families, beacons and cookie fingerprints. Options: `third_party_only`, `include_beacons`, `include_cookies`, `limit`. |
+| `host_intel`      | Passive DNS lookup for a host: IPs, PTR, ASN, organisation, country and the CNAME chain. Leave out `host` to use the host of the most recent page. |
+| `probe_host`      | Active recon from the sandbox, one limited request per check: `robots`, `securitytxt`, `sitemap`, `wellknown`, `favicon` (mmh3 and SHA-1). Runs the first three by default. Every check requests the host itself; no outside service is contacted. `host` is optional (defaults to the current page's host), and `checks` takes a comma list or `all`. Requires `intel.enabled` (`ISOLA_INTEL_ENABLED`). |
+| `resource_graph`  | Draw the requests as a PNG graph (hosts → resource types → files). Options: `theme`, `direction`, `expand`, `types`, `failed_only`, `scale` (1–4). Returns the image and a text block with details. Limited to 45 seconds and 8 MiB. |
+| `get_links`       | Links on the current page (`href` and text, plus the page URL and title). Optional `limit` and `host_contains`. A link includes a snapshot `ref` when it can be matched, so you can either `click` it or `navigate` to it. |
+| `close_session`   | End the session and delete the container.                                                                                              |
 
-### Tool parameters (common)
+### Tool arguments
 
 | Tool             | Notable arguments                                                                                                                                                 |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create_session` | `url`; `tor` (default false) routes the session through Tor — the browser has no unproxied egress, so startup waits for a live circuit; `tor_country` (e.g. `se` or `se,no`) pins Tor exits to those ISO 3166-1 alpha-2 countries and requires `tor`; `wait_ready` (default true); `wait_document` (default true). Returns `session_id`, `tor_enabled`, `tor_country` (the effective pin), `automation_ready`, `document_seen`, and `inspect` when checks succeed. If the session never becomes usable the tool terminates it and returns the error, so a failed launch cannot leave an orphan behind. |
-| `navigate`       | `session_id`, `url`; `wait_document` (default true). Retries while the control socket is not ready (HTTP 503).                                                    |
-| `set_session_data` | `session_id`; any of `cookies` (`name`, `value`, `domain`?, `path`?, `secure`?, `http_only`?, `same_site`?, `expires`?), `headers` (`name`, `value`, `domains`?), `local_storage` (string map, current origin), `session_storage` (string map, current origin), `reload` (default false). Returns the applied counts. Same rules as [`POST /api/sessions/{id}/seed`](api.md#send-custom-data-to-the-page); storage is always the page's current origin (no `origin` argument). |
+| `create_session` | `url`. `tor` (default false) sends the session through Tor; the browser has no direct internet access then, so startup waits until Tor is connected. `tor_country` (for example `se` or `se,no`) limits Tor exits to those countries (two-letter ISO 3166-1 codes) and requires `tor`. `wait_ready` (default true). `wait_document` (default true). Returns `session_id`, `tor_enabled`, `tor_country` (the countries in use), `automation_ready`, `document_seen`, and `inspect` when the checks pass. If the session never becomes usable, the tool ends it and returns the error, so a failed launch does not leave a container running. |
+| `navigate`       | `session_id`, `url`, `wait_document` (default true). Retries while the control socket is not ready (HTTP 503).                                                    |
+| `set_session_data` | `session_id`, plus any of: `cookies` (`name`, `value`, and optional `domain`, `path`, `secure`, `http_only`, `same_site`, `expires`), `headers` (`name`, `value`, optional `domains`), `local_storage` (string map, current origin), `session_storage` (string map, current origin), `reload` (default false). Returns how many of each were applied. Same rules as [`POST /api/sessions/{id}/seed`](api.md#send-custom-data-to-the-page), except storage always uses the page's current origin (there is no `origin` argument). |
 | `get_network`    | `type` (e.g. `Document`), `host_contains` (hostname), `url_contains` (full URL), `limit`.                                                                          |
 | `get_redirects`  | `host_contains` (hostname), `url_contains` (full URL), `documents_only`, `limit`.                                                                                  |
-| `resource_graph` | `theme` `dark` (default) or `light`; `direction` `horizontal`/`vertical`; `expand` `origin` (default) / `all` / `collapsed`; `types` comma list (`document`, `script`, `stylesheet`, `image`, `font`, `xhr`, `media`, `other`); `failed_only`; `scale` 1–4 (default 2). Returns an image block with the PNG and a text block carrying `format`, `bytes`, `theme`, `width`, `height`. Invalid values are rejected before the renderer is called; the call times out after 45 s and refuses a PNG over 8 MiB (retry with `scale=1` or `expand=collapsed`). |
-| `get_links`      | `limit` (default 200, max 1000), `host_contains`. Returns `{url, title, count, links:[{href, text, ref}]}`; `href` values are absolute. `ref` is present when the link maps to a snapshot node (refresh happens automatically), so you can `click` the `ref` or `navigate` to the `href`. |
-| `screenshot`     | `format` `png` or `jpeg`; `quality` 1–100 for JPEG (default 85). Returns an image block plus a text block with `format`, `mime`, `width`, `height` and `bytes`; the base64 payload is not repeated in the text. |
-| `click` / `type` | `ref` from the **latest** `snapshot` (call `snapshot` again after navigation).                                                                                    |
+| `resource_graph` | `theme`: `dark` (default) or `light`. `direction`: `horizontal` or `vertical`. `expand`: `origin` (default), `all` or `collapsed`. `types`: comma list of `document`, `script`, `stylesheet`, `image`, `font`, `xhr`, `media`, `other`. `failed_only`. `scale`: 1–4 (default 2). Returns the PNG and a text block with `format`, `bytes`, `theme`, `width` and `height`. Invalid values are rejected before drawing. The call times out after 45 seconds and refuses a PNG over 8 MiB; if that happens, retry with `scale=1` or `expand=collapsed`. |
+| `get_links`      | `limit` (default 200, max 1000), `host_contains`. Returns `{url, title, count, links:[{href, text, ref}]}` with absolute `href` values. `ref` is included when the link matches a snapshot node (the snapshot is refreshed automatically), so you can `click` the `ref` or `navigate` to the `href`. |
+| `screenshot`     | `format`: `png` or `jpeg`. `quality`: 1–100 for JPEG (default 85). Returns the image plus a text block with `format`, `mime`, `width`, `height` and `bytes`. The image data is not repeated in the text. |
+| `click` / `type` | `ref` from the most recent `snapshot`. Call `snapshot` again after navigating.                                                                                    |
 
-A `tor` session is served from a Tor-baked warm container when the pool keeps one
-(`warm_pool.tor_size`, one by default) and the request's resolved exit country
-equals `tor.exit_country`; otherwise it cold-starts, because the SOCKS proxy and
-egress scoping are wired at container creation. Pinning an exit country
-(`tor_country`) is a strict guarantee: if no reachable exit exists there, the
-session fails rather than egressing elsewhere. See
-[warm pool](configuration.md#warm_pool).
+A `tor` session uses a warm Tor container if the pool has one (`warm_pool.tor_size`, one by default) and the requested exit country equals `tor.exit_country`. Otherwise it starts cold, because the Tor proxy and firewall are set up when the container is created. Setting `tor_country` is strict: if no exit in that country is reachable, the session fails instead of using another country. See [warm pool](configuration.md#warm_pool).
 
-Network data comes from the same capture as the in-viewer Network panel, but `get_network` returns the streamer's full in-memory window with fields the UI omits or clips. The window holds the most recent `session.network_log_max_entries` requests (default 1000; see [Configuration → `session`](configuration.md#session)). An unfiltered read of a heavy page can be large: the tool refuses anything over 8 MiB and tells you to pass `limit` or a filter rather than truncating silently. The same document and filters are available without MCP at `GET /api/sessions/{id}/network` ([API → Network log](api.md#network-log)).
+`get_network` uses the same data as the viewer's Network panel, but returns the streamer's full log, including fields the UI hides or shortens. The log holds the most recent `session.network_log_max_entries` requests (default 1000; see [Configuration → `session`](configuration.md#session)). An unfiltered read of a busy page can be large. Anything over 8 MiB is refused with a message asking for a `limit` or filter, so you never get a silently cut-off result. The same data and filters are available without MCP at `GET /api/sessions/{id}/network` ([API → Network log](api.md#network-log)).
 
 ### Matching entries
 
-`host_contains` matches the **hostname** of a captured request; a path, query or scheme belongs in `url_contains`. The two are separate because a phishing page routinely hides its real host behind a look-alike URL, and a filter that silently matched paths made `get_network` and `get_headers` disagree about the same argument. `get_links` is the one exception: its `host_contains` matches the link URL (a hostname is a valid substring of a URL, so passing one works there too).
+`host_contains` matches the hostname of a request. To match a path, query or scheme, use `url_contains`. They are kept separate because phishing pages often put a look-alike name in the path to hide the real host, and a filter that also matched paths would give misleading results. `get_links` is the exception: its `host_contains` matches anywhere in the link URL, so passing a hostname works there too.
 
 ### Snapshot, screenshot and graph
 
-- `snapshot` — accessibility tree with stable `ref` ids for automation. Geometry fields may be zero when the AX backend does not expose layout; roles and names are still useful for choosing targets.
-- `screenshot` — full visual frame of the active tab (CDP capture). Prefer this when you need to see captchas, layout, or pages that expose little in the AX tree. Payloads are large; use JPEG with a lower `quality` when bandwidth matters.
-- `resource_graph` — the captured *requests* rather than the pixels: one PNG of the entry → pages → host → resource tree, drawn from the same window `get_network` reads. Pages keep the order they were visited, and each host sits under the page that loaded it (`origin_host`), so traffic from an earlier navigation is never drawn as if the current page had caused it. A page's own subdomains fold into its card (one card per site, matching the first/third-party split), so a site's CDN hosts do not crowd the host column. Reach for it when you want to show what a page loaded — a phishing kit's exfiltration host, a page that never rendered, a wall of third-party scripts — or to attach evidence to a report. `expand=origin` (default) is the readable summary; `expand=all` opens every group to its files and can be very wide; `failed_only` keeps just the broken requests. The image is rendered by the streamer, so it works even when the tab shows nothing. A render is bounded to 45 seconds and an 8 MiB payload, so a very large capture should use `scale=1` or `expand=collapsed`.
+- **`snapshot`** returns the accessibility tree, with `ref` ids to use in other tools. Position and size fields can be zero when the accessibility data has no layout, but roles and names are still enough to pick a target.
+- **`screenshot`** returns an image of the whole tab. Use it when you need to see a CAPTCHA, the layout, or a page with little in its accessibility tree. Images are large; use JPEG with a lower `quality` to save bandwidth.
+- **`resource_graph`** shows the requests instead of the pixels: one PNG of start → pages → hosts → resources, drawn from the same log as `get_network`. Pages appear in the order they were visited, and each host is placed under the page that loaded it (`origin_host`), so requests from an earlier page are never shown under the current one. A site's own subdomains are merged into one card, so its CDN hosts do not clutter the graph. Use it to show what a page loaded (for example where a phishing kit sends data, a page that never rendered, or a long list of third-party scripts) or to add evidence to a report. `expand=origin` (default) gives a readable summary, `expand=all` shows every file and can be very wide, and `failed_only` shows only failed requests. The streamer draws the image, so it works even when the tab is blank. Drawing is limited to 45 seconds and 8 MiB; for a very large log, use `scale=1` or `expand=collapsed`.
 
 ### Client configuration
 
@@ -100,7 +94,7 @@ Network data comes from the same capture as the in-viewer Network panel, but `ge
 
 ### Example: a session, tool by tool
 
-One tool call is one round trip and each result is JSON text (abbreviated below). The order that works on a page you have never seen: open it, look at what is there, act, then read what the page did.
+Each tool call is one request, and each result is JSON text (shortened below). For a page you have not seen before: open it, look at it, act on it, then read what the page did.
 
 ```text
 create_session  {"url":"https://example.com"}
@@ -139,18 +133,18 @@ close_session   {"session_id":"9f1c2b3d-..."}
   → terminated
 ```
 
-Two things worth knowing:
+Two things to know:
 
-- **`ref` values are renumbered on every `snapshot`.** After `navigate`, or a click that replaces the page, call `snapshot` again before the next `click` / `type`; an `e2` from an older snapshot points at nothing useful.
-- **A filter narrows the rows, not the fields.** `get_network` always returns each entry whole — `id`, `mime`, `ip`, `protocol`, `connection_id`, `bytes`, `sha1`, `failed`, `error`, `tab`, `origin_host`, `headers`, `tls`, `redirects`, `posture` — whether or not `type`, `host_contains` or `limit` is set. Use `connection_id` (the agent-to-agent shape a phishing page often hides) and the source `ip` freely on a filtered read.
+- **Every `snapshot` renumbers the `ref` values.** After `navigate`, or a click that loads a new page, call `snapshot` again before the next `click` or `type`. An `e2` from an older snapshot no longer points at the right element.
+- **Filters remove entries, not fields.** `get_network` always returns complete entries (`id`, `mime`, `ip`, `protocol`, `connection_id`, `bytes`, `sha1`, `failed`, `error`, `tab`, `origin_host`, `headers`, `tls`, `redirects`, `posture`), whether or not you pass `type`, `host_contains` or `limit`.
 
 ### Calling it without an SDK
 
-Any MCP client works — Cursor, another IDE, an SDK, which all handle the handshake below for you. Three things matter if you speak to `POST /mcp` yourself:
+Any MCP client works (Cursor, another IDE, an SDK), and they all handle the steps below for you. If you call `POST /mcp` yourself, three things matter:
 
-1. **It is a stateful Streamable-HTTP endpoint.** The first request must be `initialize`; that response carries an `Mcp-Session-Id` header which every later request must echo. The endpoint is the same URL throughout — there is no separate SSE URL to discover.
-2. **Send both headers.** `Content-Type: application/json` is required — without it the server answers `415` — and `Accept` should list **both** `application/json` and `text/event-stream`. The server tolerates a missing `Accept`, but SDK clients send it, and a proxy may not.
-3. **Replies arrive as SSE.** A response is a `data: {...}` line, not a bare JSON body; a notification (no `id`) gets `202 Accepted` with an empty body.
+1. **The endpoint keeps state.** The first request must be `initialize`. Its response has an `Mcp-Session-Id` header, and every later request must send it back. All requests go to the same URL; there is no separate SSE URL.
+2. **Send both headers.** `Content-Type: application/json` is required (without it the server returns `415`). `Accept` should list both `application/json` and `text/event-stream`. The server accepts a missing `Accept`, but SDK clients send it and a proxy may require it.
+3. **Replies are SSE.** A response is a `data: {...}` line, not plain JSON. A notification (a message without an `id`) gets `202 Accepted` with an empty body.
 
 ```bash
 TOKEN=<mcp token>
@@ -182,9 +176,9 @@ curl -s -X POST http://localhost:8080/mcp \
        "params":{"name":"create_session","arguments":{"url":"https://example.com"}}}'
 ```
 
-`tools/list` returns all eighteen tools with their input schemas, so a client can read the arguments from there rather than hard-coding them. SDKs also send `Mcp-Protocol-Version` with the negotiated revision; the server only insists on that header for the newest protocol revisions.
+`tools/list` returns all eighteen tools with their argument schemas, so a client can read the arguments from there instead of hard-coding them. SDKs also send `Mcp-Protocol-Version`; the server only requires it for the newest protocol versions.
 
-A working client is about 30 lines — Node 22+, no dependencies (save as `isola-mcp.mjs`; top-level `await` needs an ES module):
+A working client takes about 30 lines of Node 22+ with no dependencies. Save it as `isola-mcp.mjs` (top-level `await` needs an ES module):
 
 ```js
 const URL = 'http://localhost:8080/mcp';
@@ -238,13 +232,13 @@ console.log(await call('snapshot', { session_id }));
 await call('close_session', { session_id });
 ```
 
-`close_session` is the one tool a client must not skip: it destroys the container. If a crash loses the `session_id`, the session still expires on its own TTL and the store's reaper destroys the container.
+Always call `close_session`; it deletes the container. If a crash loses the `session_id`, the session still expires when its time runs out and the container is deleted then.
 
-## Session WebSocket (Custom Clients)
+## Session WebSocket (custom clients)
 
-`GET /ws/{sessionId}` upgraded to WebSocket carries both directions. Open one socket with `channel=isola` for video/audio and a second with `channel=input` for input — they are separate so input is never blocked behind video. Both need a token (see [API → WebSocket](api.md#websocket)). The video socket's binary packets and `stream_init` / `stream_reset` are documented in [Transport](transport.md).
+`/ws/{sessionId}` is a WebSocket that carries traffic in both directions. Open one socket with `channel=isola` for video and audio, and a second with `channel=input` for input. They are separate so input never waits behind video. Both need a token (see [API → WebSocket](api.md#websocket)). The video socket's binary packets and the `stream_init` / `stream_reset` messages are described in [Transport](transport.md).
 
-The input socket speaks Isola's JSON input protocol. The bundled viewer is built on exactly these messages, so the protocol is stable enough to build on:
+The input socket uses isola's JSON input messages. The built-in viewer uses exactly these messages, so you can rely on them:
 
 ### Input events
 
@@ -255,16 +249,11 @@ The input socket speaks Isola's JSON input protocol. The bundled viewer is built
 | `{"type":"mousewheel","deltaX":..,"deltaY":..}`                             | Scroll.                                              |
 | `{"type":"type","text":"..."}`                                              | Type text.                                           |
 | `{"type":"chord","combo":"ctrl+a"}`                                         | Send a key chord.                                    |
-| `{"type":"clipboard_set"\|"clipboard_sync","text":"..."}`                    | Paste text into the focused field (the host→sandbox direction). |
+| `{"type":"clipboard_set"\|"clipboard_sync","text":"..."}`                    | Paste text into the focused field (from your machine into the sandbox). |
 
-`mousedown` and `mouseup` also accept `click_count` (default `1`): `2` makes
-Chromium select a word and fire `dblclick`, `3` selects a line. Send the same
-count on the press and the release.
+`mousedown` and `mouseup` also accept `click_count` (default `1`). `2` selects a word and fires `dblclick`; `3` selects a line. Send the same count on the press and the release.
 
-Synthetic chords reach the page, not the browser chrome: `F5` and `Ctrl+R` do
-not reload the tab and `Ctrl+T`/`Ctrl+W` do not open or close one, because
-Chromium does not run its own accelerators for CDP-dispatched keys. Use the
-`tab_reload` / `tab_new` / `tab_close` control messages instead.
+Key chords go to the page, not to the browser. `F5` and `Ctrl+R` do not reload the tab, and `Ctrl+T` and `Ctrl+W` do not open or close tabs, because Chromium ignores its own shortcuts for keys sent through CDP. Use the `tab_reload`, `tab_new` and `tab_close` messages instead.
 
 ### Control and tab messages
 
@@ -277,32 +266,34 @@ Some messages get a reply on the same socket:
 | `{"type":"select_range","x1":..,"y1":..,"x2":..,"y2":..}`                                          | —                                   |
 | `{"type":"tab_new"\|"tab_switch"\|"tab_close"\|"tab_navigate"\|"tab_back"\|"tab_reload"\|"tab_recover"\|"get_tabs"}` | Tab state                           |
 
-`tab_recover` replaces the tab's renderer and reloads the page, so it costs the page's state. A viewer's `tab_recover` always acts. The sandbox's own renderer watchdog asks the runner for recovery on the internal control socket with `"auto": true`, and that path is budgeted: at most one automatic recovery per URL in ten minutes, and at most three in ten minutes in total (`ISOLA_STALL_SAME_URL_MS`, `ISOLA_STALL_RECOVER_WINDOW_MS`, `ISOLA_STALL_RECOVER_MAX`). Once the budget is spent the picture stays frozen, `renderer_stall` keeps reporting it, and only a manual `tab_recover` replaces the renderer — a page that wedges every fresh renderer would otherwise be reloaded in a loop.
+`tab_recover` replaces the tab's renderer process and reloads the page, so the page loses its state. A `tab_recover` from a viewer always runs.
+
+The sandbox also has a watchdog that recovers stuck renderers by itself (it sends `"auto": true` on the internal control socket). Automatic recovery is limited to once per URL and three times in total within ten minutes (`ISOLA_STALL_SAME_URL_MS`, `ISOLA_STALL_RECOVER_WINDOW_MS`, `ISOLA_STALL_RECOVER_MAX`). After that the picture stays frozen, `renderer_stall` keeps reporting it, and only a manual `tab_recover` replaces the renderer. Without this limit, a page that freezes every new renderer would reload forever.
 
 ### Server pushes
 
-The socket is not only a request channel — the sandbox reports state on it as it happens. Unknown message types are ignored, so a client can safely skip pushes it does not understand.
+The sandbox also sends updates on the socket as things happen. Clients can ignore message types they do not know.
 
 | Message | Meaning |
 | :--- | :--- |
-| `{"type":"keepalive"}` | Liveness, sent periodically. |
+| `{"type":"keepalive"}` | Sent regularly to show the connection is alive. |
 | `{"type":"selection","text":"..."}` | Reply to `get_selection`. |
-| `{"type":"tabs","tabs":[{"id":1,"url":"...","title":"...","active":true}]}` | Tab strip state — after any tab command and once on attach. |
-| `{"type":"net_init","entries":[...]}` | Replay of everything captured before this client attached. |
-| `{"type":"net","e":{...}}` | One network entry as it completes: `id`, `url`, `m`, `s`, `t`, `ip`, `b` (bytes), `f` (failed), `e` (error), `tb` (browser tab), `ts`, `h` (SHA-1 of the body), `ut` (the URL was clipped to the wire budget). |
-| `{"type":"console","l":"error","t":"...","tb":1,"ts":...}` | Console line with its level and tab (text capped at 500 chars). `i` is a stable line id that survives a tab-attribution re-publish. |
+| `{"type":"tabs","tabs":[{"id":1,"url":"...","title":"...","active":true}]}` | Current tabs. Sent after any tab command and once when you connect. |
+| `{"type":"net_init","entries":[...]}` | Everything recorded before this client connected. |
+| `{"type":"net","e":{...}}` | One request, sent when it finishes: `id`, `url`, `m`, `s`, `t`, `ip`, `b` (bytes), `f` (failed), `e` (error), `tb` (browser tab), `ts`, `h` (SHA-1 of the body), `ut` (the URL was shortened to fit). |
+| `{"type":"console","l":"error","t":"...","tb":1,"ts":...}` | A console line with its level and tab (text limited to 500 characters). `i` is a line id that stays the same if the line is re-sent with a corrected tab. |
 | `{"type":"cookie","n":"name","v":"...","d":"domain","p":"/","ss":"Lax","exp":"...","h":true,"s":true}` | A cookie was set or changed. |
-| `{"type":"cursor","c":"text","u":"https://..."}` | Computed cursor shape under the pointer, plus the hovered URL. |
-| `{"type":"renderer_stall","stalled":true,"ms":...,"recoveries":...}` | The sandbox replaced a wedged renderer, or recovered from one. |
-| `{"type":"clipboard_sync","text":"..."}` | The sandbox clipboard changed (a copy happened inside the page). This is the sandbox→host direction; the client-side message of the same name pastes host text into the focused field. |
+| `{"type":"cursor","c":"text","u":"https://..."}` | Cursor shape under the pointer, and the link URL being hovered. |
+| `{"type":"renderer_stall","stalled":true,"ms":...,"recoveries":...}` | A renderer froze, was replaced, or recovered. |
+| `{"type":"clipboard_sync","text":"..."}` | The sandbox clipboard changed because something was copied in the page. This goes from the sandbox to you; the client message with the same name goes the other way and pastes into the focused field. |
 
-The `net` / `net_init` / `console` / `cookie` pushes exist only for a session created with `network_monitor`, and on a long-lived session they cover the most recent `session.network_log_max_entries` requests (default 1000) and 300 console lines.
+`net`, `net_init`, `console` and `cookie` are only sent for sessions created with `network_monitor`. They cover the most recent `session.network_log_max_entries` requests (default 1000) and 300 console lines.
 
-### Example: headless controller (input only)
+### Example: controller without video
 
-Driving a session without decoding a single frame — navigate, click, type, read the result. This uses the [`ws`](https://www.npmjs.com/package/ws) package (`npm i ws`).
+Control a session without decoding any video: navigate, click, type and read the result. This uses the [`ws`](https://www.npmjs.com/package/ws) package (`npm i ws`).
 
-Non-browser clients must set `Origin` to the host serving Isola: the relay refuses a handshake with a missing or foreign origin, which is what stops a random page from hijacking a local session ([Security](security.md)).
+Clients outside a browser must set `Origin` to the address serving isola. The relay refuses connections with a missing or different origin, which stops other web pages from taking over a local session ([Security](security.md)).
 
 ```js
 import WebSocket from 'ws';
@@ -365,11 +356,11 @@ console.log((await waitFor('selection')).text);
 ws.close();
 ```
 
-Coordinates are in **capture** space: with `resolution: '1280x720'` a click at `x:186` is 186 px from the left of the *page*, whatever size the window shows it at. A client that also opens the video socket should use `capture_width` / `capture_height` from `stream_init` instead, since ABR can shrink the encoded surface without changing the capture.
+Coordinates are in page pixels: with `resolution: '1280x720'`, `x:186` is 186 pixels from the left edge of the page, no matter how large the window shows it. A client that also opens the video socket should use `capture_width` and `capture_height` from `stream_init`, because adaptive bitrate can shrink the video without changing the page size.
 
-### Example: minimal custom viewer (browser)
+### Example: minimal viewer (browser)
 
-The bundled viewer is a few thousand lines because it also does ABR, stall recovery, cursor shaping and the tab strip. A viewer that paints and clicks is ~50. The packet layout, `stream_init` fields and the markers are in [Transport](transport.md#binary-packets-channelisola).
+The built-in viewer is a few thousand lines because it also handles adaptive bitrate, stall recovery, cursor shapes and tabs. A viewer that only shows the page and clicks is about 50 lines. The packet format, `stream_init` fields and markers are in [Transport](transport.md#binary-packets-channelisola).
 
 ```js
 const ID = '<session id>', TOKEN = '<session token>';
@@ -453,12 +444,12 @@ canvas.addEventListener('keydown', (e) => {
 canvas.tabIndex = 0;   // focusable, or keydown never fires
 ```
 
-Notes on the edges:
+Things to know:
 
-- **Audio is not a third channel.** Turn it on with `POST /api/sessions/{id}/audio` (`{"enabled":true}`); Opus packets then arrive on the video socket as marker `0x03`.
-- **A stalled decoder is fixed in place.** Send `{"type":"request_keyframe"}` on the video socket instead of reconnecting the session; the streamer replaces the encoder run and you get `stream_reset` + a fresh `stream_init`. It is budgeted: one request per 30 s and four per connection, so treat a refusal (no `stream_reset` follows) as "wait or reconnect" rather than retrying in a loop.
-- **The surface can change under you.** `POST /api/sessions/{id}/resize` (and a session restart) changes the capture; an ABR step changes the encoded `width` / `height`. Re-read both pairs on every `stream_init` rather than caching them once.
-- **`host=1` marks a socket as the host connection** — the bundled viewer sends it on both, and it keeps that connection out of the session's viewer count. Permission, however, comes from the token: a view-only share token gets `403` on `channel=input` / `host=1`, and on the video socket the relay forwards only `ping` and `request_keyframe` (the latter at most once per 30 s), so a viewer cannot even ask for a bitrate change.
-- **Input belongs on the input socket.** The video socket accepts some input types as a fallback, but a click sent there waits behind video frames.
+- **Audio uses the video socket.** Turn it on with `POST /api/sessions/{id}/audio` (`{"enabled":true}`). Opus packets then arrive on the video socket with marker `0x03`.
+- **A stuck decoder can be fixed without reconnecting.** Send `{"type":"request_keyframe"}` on the video socket. The streamer restarts the encoder and you get a `stream_reset` and a new `stream_init`. You can do this once every 30 seconds and four times per connection. If no `stream_reset` follows, the request was refused; wait or reconnect instead of retrying in a loop.
+- **Sizes can change at any time.** `POST /api/sessions/{id}/resize` (or a session restart) changes the page size, and adaptive bitrate changes the video `width` and `height`. Read both pairs again on every `stream_init`.
+- **`host=1` marks a socket as the host connection.** The built-in viewer sends it on both sockets, and it keeps the connection out of the viewer count. Permissions come from the token, though: a view-only share token gets `403` on `channel=input` or `host=1`, and on the video socket the relay only forwards `ping` and `request_keyframe` (at most once every 30 seconds), so a share viewer cannot change the bitrate.
+- **Send input on the input socket.** The video socket accepts some input as a fallback, but a click sent there waits behind video frames.
 
-The reference implementation of all of this is [`frontend/src/hooks/useIsolaStream.ts`](../frontend/src/hooks/useIsolaStream.ts), and the relay that forwards both channels is [`backend/pkg/wsproxy/proxy.go`](../backend/pkg/wsproxy/proxy.go).
+The full implementation is [`frontend/src/hooks/useIsolaStream.ts`](../frontend/src/hooks/useIsolaStream.ts). The relay that forwards both channels is [`backend/pkg/wsproxy/proxy.go`](../backend/pkg/wsproxy/proxy.go).

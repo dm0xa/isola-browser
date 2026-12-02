@@ -5,42 +5,45 @@ description: "How to drive isola over MCP: endpoint and handshake, the full tool
 
 # Driving isola over MCP
 
-isola is disposable browser sandboxes. `POST /mcp` (Streamable HTTP) exposes one
-fixed tool set that boots a throwaway Chromium container, lets you navigate,
-read and click, inspect everything the page loaded, and destroys the container on
-close. Every analysis surface in the viewer exists as a tool, so a script sees
-the same numbers as a human.
+isola runs throwaway browser sandboxes. `POST /mcp` (Streamable HTTP) has a
+fixed set of tools that start a Chromium container, navigate, read and click,
+show everything the page loaded, and delete the container when you close it.
+Everything the viewer's Analysis panel shows is available as a tool, so a script
+sees the same data as a person.
 
-Use it for: rendering a page you can't fetch, screenshots/visual proof, clicking
-through a flow, and network/OSINT evidence (hosts, headers, TLS, redirects,
-trackers, DNS, robots/security.txt, request graphs). For plain HTML, a normal
-HTTP client is cheaper.
+Use it to: load a page you can't fetch directly, take screenshots as proof,
+click through a flow, and collect network and OSINT evidence (hosts, headers,
+TLS, redirects, trackers, DNS, robots/security.txt, request graphs). For plain
+HTML, a normal HTTP client is cheaper.
 
 ## 1. Connect
 
-Endpoint: `http://<host>:8080/mcp` — same origin as UI/API, no separate SSE URL.
+Endpoint: `http://<host>:8080/mcp`, on the same origin as the UI and API. There
+is no separate SSE URL.
 
-Auth: every request needs `Authorization: Bearer <mcp token>`. MCP is opt-in;
-server side it is `mcp.enabled` + `mcp.token` (env `ISOLA_MCP_ENABLED`,
-`ISOLA_MCP_TOKEN`; tokens ≥ 32 chars or startup fails). Disabled → 404, missing
-or wrong bearer → 401. `ISOLA_API_TOKEN` does not apply to MCP calls.
+Auth: every request needs `Authorization: Bearer <mcp token>`. MCP is off by
+default. On the server it is turned on with `mcp.enabled` and `mcp.token` (env
+`ISOLA_MCP_ENABLED`, `ISOLA_MCP_TOKEN`; tokens must be at least 32 characters or
+the server will not start). MCP off → 404. Missing or wrong token → 401.
+`ISOLA_API_TOKEN` does not apply to MCP calls.
 
-Client config (Cursor/IDE, SDKs handle the handshake):
+Client config (Cursor, other IDEs and SDKs handle the handshake for you):
 
 ```json
 { "mcpServers": { "isola": { "url": "http://localhost:8080/mcp",
   "headers": { "Authorization": "Bearer ${env:ISOLA_MCP_TOKEN}" } } } }
 ```
 
-Speaking HTTP directly — three rules:
+Calling it over plain HTTP, three rules:
 
-1. Stateful: first request is `initialize`; take `Mcp-Session-Id` from the
-   response header and echo it on every later request.
-2. Send `Content-Type: application/json` — without it the server answers
-   `415` — and `Accept: application/json, text/event-stream` (SDK clients send
-   it; a missing `Accept` is tolerated by the server itself).
-3. Responses are SSE: parse the `data: {...}` line. A notification (no `id`,
-   e.g. `notifications/initialized`) returns `202` with an empty body.
+1. The endpoint keeps state. The first request is `initialize`. Take
+   `Mcp-Session-Id` from its response headers and send it on every later request.
+2. Send `Content-Type: application/json` (without it the server returns `415`)
+   and `Accept: application/json, text/event-stream`. SDK clients send `Accept`;
+   the server also works without it.
+3. Responses are SSE: read the `data: {...}` line. A notification (a message
+   without an `id`, such as `notifications/initialized`) returns `202` with an
+   empty body.
 
 ```bash
 TOKEN=...; H=(-H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -55,19 +58,19 @@ curl -s -X POST localhost:8080/mcp "${H[@]}" -H "Mcp-Session-Id: $SID" \
        "params":{"name":"create_session","arguments":{"url":"https://example.com"}}}'
 ```
 
-`tools/list` returns all tool input schemas — prefer it over hard-coding
-arguments. Tool results are JSON text, except `click`/`type` ("ok") and
-`close_session` ("terminated"). A failing tool returns `isError` with an
-actionable message (bad ref, session gone, too many bytes).
+`tools/list` returns every tool's argument schema; read it instead of
+hard-coding arguments. Tool results are JSON text, except `click` and `type`
+("ok") and `close_session` ("terminated"). A failing tool returns `isError`
+with a message saying what went wrong (bad ref, session gone, result too large).
 
 ## 2. The loop that always works
 
 `create_session` → `inspect_session`/`snapshot` → act (`click`/`type`/
 `navigate`) → `get_network`/`get_headers`/… → `close_session`.
 
-Each session is one UUID; tools take only `session_id` (ownership is stored
-server-side). A tool on a missing or non-running session fails with
-"session not found" / "session is not running".
+Each session has a UUID, and tools only need `session_id` (the server
+remembers who owns it). Calling a tool on a missing or stopped session fails
+with "session not found" or "session is not running".
 
 ## 3. Tools
 
@@ -77,33 +80,35 @@ server-side). A tool on a missing or non-running session fails with
 |---|---|---|
 | `create_session` | `url`; `tor` (false), `tor_country` ("se" or "se,no", requires `tor`), `wait_ready` (true), `wait_document` (true) | `session_id`, `url`, `tor_enabled`, `tor_country`, `automation_ready`, `document_seen`, `inspect` |
 | `navigate` | `session_id`, `url`; `wait_document` (true) | `inspect` + `document_seen`; retries while the control socket is still connecting (503) |
-| `close_session` | `session_id` | `terminated`; destroys the container |
+| `close_session` | `session_id` | `terminated`; deletes the container |
 
-- `create_session` waits for CDP readiness and a main-document network entry by
-  default. If the session never becomes usable it terminates it and returns the
-  error, so a failed launch leaves no orphan.
-- `tor: true` forces a cold start (never warm-pooled), waits for a live circuit,
-  and gives the browser **no** unproxied egress. `tor_country` is strict: no
-  reachable exit in that country = launch fails rather than leaking.
-- Always call `close_session`. A crashed client still has its session expire on
-  TTL, but the container burns resources until then.
+- By default `create_session` waits until CDP is connected and the main page
+  has loaded. If the session never becomes usable, it ends the session and
+  returns the error, so a failed launch does not leave a container running.
+- `tor: true` waits until Tor is connected, and the browser then has no direct
+  internet access. It uses a warm Tor container when the pool has one for the
+  same exit country (`warm_pool.tor_size`); otherwise it starts cold.
+  `tor_country` is strict: if no exit in that country is reachable, the launch
+  fails instead of using another country.
+- Always call `close_session`. If your client crashes, the session still expires
+  when its time runs out, but the container uses resources until then.
 
 ### Reading the page
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `inspect_session` | `session_id` | compact `{page_title, nodes, network:{entry_count, documents:[{url,status,method}]}}`, plus best-effort `posture:{score,total,grade}` (newest document) and `trackers:{third_party_hosts,beacons,trackers}` when the streamer supports them |
-| `snapshot` | `session_id` | accessibility tree nodes `{ref, role, name, x, y, w, h}` (geometry may be 0) |
-| `get_links` | `session_id`; `limit` (200, max 1000), `host_contains` (matches the link URL) | `{url, title, count, links:[{href, text, ref}]}` — `href` absolute, `ref` present when matchable |
+| `inspect_session` | `session_id` | short `{page_title, nodes, network:{entry_count, documents:[{url,status,method}]}}`, plus `posture:{score,total,grade}` (newest page) and `trackers:{third_party_hosts,beacons,trackers}` when the streamer supports them |
+| `snapshot` | `session_id` | accessibility tree nodes `{ref, role, name, x, y, w, h}` (position and size may be 0) |
+| `get_links` | `session_id`; `limit` (200, max 1000), `host_contains` (matches the link URL) | `{url, title, count, links:[{href, text, ref}]}`. `href` is absolute; `ref` is included when the link can be matched to a snapshot node |
 | `screenshot` | `session_id`; `format` `png` (default) or `jpeg`, `quality` 1–100 (85) | image block + `{format, mime, width, height, bytes}` |
 
-- `snapshot` is the automation view; `screenshot` is the human view. Use
-  `screenshot` for captchas, layout, canvas-only pages; use `snapshot` to pick
-  click targets.
-- `ref` values are **renumbered by every snapshot**. After `navigate` or a click
-  that replaces the page, snapshot again before the next `click`/`type`.
-- `get_links` is the crawl primitive: either `click` its `ref` or `navigate` to
-  its `href`.
+- `snapshot` is for automation; `screenshot` is what a person would see. Use
+  `screenshot` for CAPTCHAs, layout and pages drawn on a canvas. Use `snapshot`
+  to pick what to click.
+- Every `snapshot` renumbers the `ref` values. After `navigate`, or a click that
+  loads a new page, call `snapshot` again before the next `click` or `type`.
+- Use `get_links` to move around a site: `click` its `ref` or `navigate` to its
+  `href`.
 
 ### Acting
 
@@ -112,78 +117,83 @@ server-side). A tool on a missing or non-running session fails with
 | `click` | `session_id`, `ref` (from the latest snapshot) |
 | `type` | `session_id`, `text`; optional `ref` to focus first |
 
-- `type` inserts text only (`Input.insertText`); no key events or Enter are
-  exposed. To submit, snapshot after typing and `click` the submit button's ref.
-- Both `click` and `type` resolve the ref to its accessibility **centre** and
-  click there. A ref whose geometry is 0,0 (some AX backends omit layout) will
-  mis-target — confirm with `screenshot` and prefer `navigate`/`get_links`.
+- `type` only inserts text (`Input.insertText`). It cannot press keys or Enter.
+  To submit a form, call `snapshot` after typing and `click` the submit button's
+  `ref`.
+- `click` and `type` both click the centre of the element from the
+  accessibility tree. If an element's position is 0,0 (some pages have no layout
+  data there), the click lands in the wrong place. Check with `screenshot`, and
+  prefer `navigate` or `get_links`.
 
 ### Session data (cookies, headers, storage)
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `set_session_data` | `session_id`; any of `cookies` (`name`, `value`, `domain`? or `url`?, `path`?, `secure`?, `http_only`?, `same_site` = `strict`/`lax`/`none`, `expires` unix s?), `headers` (`name`, `value`, `domains`? suffix list), `local_storage` / `session_storage` (string maps, applied to the page's current origin), `reload` (false) | `{status, cookies, headers, storage, reloaded}` — applied counts only |
+| `set_session_data` | `session_id`, plus any of: `cookies` (`name`, `value`, and optional `domain` or `url`, `path`, `secure`, `http_only`, `same_site` = `strict`/`lax`/`none`, `expires` in Unix seconds), `headers` (`name`, `value`, optional `domains` list matched as suffixes), `local_storage` / `session_storage` (string maps for the page's current origin), `reload` (false) | `{status, cookies, headers, storage, reloaded}` with counts only |
 
-- A cookie with neither `domain` nor `url` is bound to the session's **target**
-  host, so `{"cookies":[{"name":"sid","value":"abc"}]}` is enough after
+- A cookie without `domain` or `url` is set for the session's starting host,
+  so `{"cookies":[{"name":"sid","value":"abc"}]}` is enough after
   `create_session`.
-- Cookies are domain cookies on a browser-level CDP connection: they apply to
-  the domain and its subdomains, from any tab, and survive navigation.
-  `__Host-`/`__Secure-` names are rejected (`400`): Chromium refuses them with
-  a `Domain` attribute, so applying them would be a silent no-op.
-- `headers` are per tab (`Network.setExtraHTTPHeaders`) and a second call
-  **replaces** the previous set; a tab opened later starts clean. `domains`
-  only gates inclusion against the page's current main-frame host — the set is
-  still sent on every request the tab makes, third-party subresources included.
-  The set is dropped when the viewer's input connection re-attaches (tab
-  switch): re-run the call. Duplicate header names are rejected, not collapsed.
-- `local_storage`/`session_storage` need the page already on that origin. On
-  `about:blank` or a different origin the tool fails (`409 seed_origin_mismatch`
-  in REST terms) — `navigate` first. Session storage is re-applied on each new
-  document by an init script.
-- `reload: true` discards in-page state but is often the difference between a
-  cookie that is set and an SPA that has already booted without it.
+- Cookies are domain cookies. They apply to the domain and its subdomains, in
+  every tab, and stay across page loads. Names starting with `__Host-` or
+  `__Secure-` are rejected (`400`), because Chromium would silently refuse them
+  on a domain cookie.
+- Headers are set per tab (`Network.setExtraHTTPHeaders`), and a second call
+  replaces the earlier set. A tab opened later starts without them. `domains`
+  only checks the page's current host; the headers are still sent with every
+  request the tab makes, including to other sites. They are lost when the
+  viewer's input connection reconnects (for example after switching tabs); call
+  it again to restore them. Duplicate header names are rejected.
+- `local_storage` and `session_storage` need the page to already be on that
+  origin. On `about:blank` or another origin the tool fails
+  (`409 seed_origin_mismatch` in the REST API), so `navigate` first. Session
+  storage is set again on each new page load by a script.
+- `reload: true` loses the page's current state, but a single-page app that
+  already started without a cookie often needs it.
 - Same limits and rules as `POST /api/sessions/{id}/seed`
   ([API → Send custom data](../../api.md#send-custom-data-to-the-page)):
-  50 cookies, 20 headers, 10 storage origins, 64 KiB, 4096 bytes per value;
+  50 cookies, 20 headers, 10 storage origins, 64 KiB, 4096 bytes per value.
   `same_site: "none"` needs `secure: true`. Values are never logged.
 
-The viewer exposes the same call as **Session actions → Custom data…** (owner
-only — a view-only share link has no session token).
+The viewer has the same feature under **Session actions → Custom data…**. Only
+the owner can use it; a view-only share link has no session token.
 
 ### Network and evidence
 
-All of these read the same capture as the viewer's Network panel, but with
-unclipped fields. The window holds the most recent
-`session.network_log_max_entries` requests (default 1000). `get_network` has a
-REST twin, `GET /api/sessions/{id}/network`, with the same document and the
-same `type`/`host_contains`/`url_contains`/`limit` filters — use it when MCP is
-not enabled or a plain HTTP client is cheaper (see §5).
+These tools read the same data as the viewer's Network panel, without the
+shortening the UI does. The log holds the most recent
+`session.network_log_max_entries` requests (default 1000). `get_network` is also
+available as `GET /api/sessions/{id}/network`, with the same data and the same
+`type`, `host_contains`, `url_contains` and `limit` filters. Use that when MCP is
+off or a plain HTTP client is simpler (see section 5).
 
 | Tool | Arguments | What it gives you |
 |---|---|---|
 | `get_network` | `session_id`; `type` (e.g. `Document`, `Script`), `host_contains` (hostname substring only), `url_contains` (anywhere in URL), `limit` | every captured request: `url`, `method`, `status`, `type`, `ip`, `protocol`, `connection_id`, `bytes`, `sha1`, `failed`, `error`, `tab`, `origin_host`, `headers`, `tls`, `redirects`, `posture`, `third_party`, `tracker` |
 | `get_headers` | `session_id`; `host_contains`, `url_contains`, `type`, `documents_only` (true), `limit` (50), `include_tls` (true) | response headers + TLS cert summary per request |
-| `get_posture` | `session_id`; `host` (URL substring filter) | per-document security-header audit: HSTS, CSP, frame protection, nosniff, Referrer-Policy, Permissions-Policy, COOP/COEP, 0–7 score, A–F grade; `tls_state`/`note` drive the transport verdict (untrusted/plaintext caps the grade at C) |
+| `get_posture` | `session_id`; `host` (text to match in the URL) | security-header check per page: HSTS, CSP, frame protection, nosniff, Referrer-Policy, Permissions-Policy, COOP/COEP, 0–7 score, A–F grade. `tls_state` and `note` describe the connection; an untrusted or plain-HTTP connection caps the grade at C |
 | `get_redirects` | `session_id`; `host_contains`, `url_contains`, `documents_only` (true), `limit` (20) | redirect chains with each hop's status |
 | `get_trackers` | `session_id`; `third_party_only`, `include_beacons` (true), `include_cookies` (true), `limit` (100) | per-host counts/bytes, known tracker families, beacon count, cookie-family fingerprints |
-| `host_intel` | `session_id`; `host` (omit = most recent document host), `include_cname` (true) | passive DNS: IPs, PTR, ASN/org/country, CNAME chain. Contacts no provider and never the target |
-| `probe_host` | `session_id`; `host` (omit = document host), `checks` `robots`,`securitytxt`,`sitemap`,`wellknown`,`favicon` (default first three) | active recon from inside the sandbox, one bounded fetch per check; favicon returns mmh3 + SHA-1. Requires `intel.enabled` (`ISOLA_INTEL_ENABLED`) |
-| `resource_graph` | `session_id`; `theme` `dark`/`light`, `direction` `horizontal`/`vertical`, `expand` `origin`/`all`/`collapsed`, `types` comma list (`document,script,stylesheet,image,font,xhr,media,other`), `failed_only`, `scale` 1–4 (2) | PNG of the capture tree: request → pages (visit order) → hosts → resource types → files, plus a metadata text block |
+| `host_intel` | `session_id`; `host` (leave out to use the most recent page's host), `include_cname` (true) | passive DNS: IPs, PTR, ASN, organisation, country, CNAME chain. Contacts no outside service and never the target |
+| `probe_host` | `session_id`; `host` (leave out to use the page's host), `checks` `robots`,`securitytxt`,`sitemap`,`wellknown`,`favicon` (default: the first three) | active recon from inside the sandbox, one limited request per check. `favicon` returns mmh3 and SHA-1 hashes. Requires `intel.enabled` (`ISOLA_INTEL_ENABLED`) |
+| `resource_graph` | `session_id`; `theme` `dark`/`light`, `direction` `horizontal`/`vertical`, `expand` `origin`/`all`/`collapsed`, `types` comma list (`document,script,stylesheet,image,font,xhr,media,other`), `failed_only`, `scale` 1–4 (2) | PNG of start → pages (in visit order) → hosts → resource types → files, plus a text block with details |
 
-Gotchas that cost real calls:
+Common mistakes:
 
-- `host_contains` is **hostname only** on `get_network`/`get_headers`/
-  `get_redirects`; a path, query or scheme silently matches nothing there. Put
-  the path in `url_contains`. `get_links` is the exception.
-- A filter narrows rows, not fields: a `limit`-ed `get_network` entry is still
-  complete, so `headers`/`tls`/`posture`/`connection_id` are safe to read.
-- `get_network` and `resource_graph` refuse payloads over 8 MiB with an
-  actionable error; `resource_graph` also has a 45 s deadline. Retry with
-  `limit`, `expand=collapsed`, `types=`, or `scale=1` — never assume truncation.
-- Host→host traffic is not a causal chain: `origin_host` is the main-frame
-  document host that loaded an entry (iframes inherit it), and pages keep visit
-  order. Don't claim "page X loaded host Y" beyond those fields.
+- On `get_network`, `get_headers` and `get_redirects`, `host_contains` only
+  matches the hostname. A path, query or scheme matches nothing there; use
+  `url_contains` for those. `get_links` is the exception.
+- Filters remove entries, not fields. An entry from a filtered `get_network`
+  call is still complete, so `headers`, `tls`, `posture` and `connection_id`
+  are all there.
+- `get_network` and `resource_graph` refuse results over 8 MiB with an error
+  saying how to narrow them, and `resource_graph` also times out after 45
+  seconds. Retry with `limit`, `expand=collapsed`, `types=` or `scale=1`.
+  Results are never silently cut off.
+- Requests between hosts do not show cause and effect. `origin_host` is the
+  host of the main page that loaded an entry (iframes count as their parent
+  page), and pages are listed in visit order. Do not claim "page X loaded host
+  Y" beyond what those fields say.
 
 ## 4. Recipes
 
@@ -198,7 +208,7 @@ screenshot {format: "jpeg", quality: 70}       # confirm what actually rendered
 close_session {}
 ```
 
-**Who is behind it / is it sketchy**
+**Who is behind it, and is it suspicious**
 
 ```
 get_network {limit: 200}                    # third_party, tracker, connection_id, ip
@@ -211,17 +221,17 @@ probe_host {checks: "robots,securitytxt,sitemap"}
 
 **Evidence for a report**
 
-`resource_graph {theme: "light", expand: "origin"}` for the request tree, plus
-`screenshot` for the pixels, plus `get_network` rows you can cite verbatim
-(`ip`, `sha1`, `status`, `origin_host`).
+`resource_graph {theme: "light", expand: "origin"}` for the request graph,
+`screenshot` for what the page looked like, and `get_network` entries you can
+quote exactly (`ip`, `sha1`, `status`, `origin_host`).
 
 **Click through a flow**
 
-`snapshot` → `click {ref}` → `snapshot` (new page = new refs) →
-`type {ref, text}` → `snapshot` → `click` the submit ref → `get_network` to see
-what the interaction actually sent.
+`snapshot` → `click {ref}` → `snapshot` (a new page has new refs) →
+`type {ref, text}` → `snapshot` → `click` the submit button's ref →
+`get_network` to see what the page sent.
 
-**Carry a session / seed a logged-in page**
+**Open a page as a logged-in user**
 
 ```
 create_session {url: "https://app.example.com"}
@@ -230,41 +240,43 @@ set_session_data {cookies: [{name: "sid", value: "<token>"}], reload: true}
 set_session_data {local_storage: {"auth": "<jwt>"}, reload: true}
 ```
 
-Cookie without `domain` lands on the session target; storage needs the page
-already on that origin. `reload: true` boots the SPA with the new state.
+A cookie without `domain` is set for the session's starting host. Storage
+needs the page to already be on that origin. `reload: true` restarts the app
+with the new values.
 
-**Anonymous / geo-pinned research**
+**Research through Tor, from a chosen country**
 
-`create_session {url, tor: true, tor_country: "se"}` — cold start, slower, and
-the failure mode is a launch error, not a silent direct connection.
+`create_session {url, tor: true, tor_country: "se"}`. It is slower to start. If
+it cannot connect through that country, the launch fails; it never falls back
+to a direct connection.
 
 ## 5. REST routes (when MCP is not enabled)
 
-Same origin, JSON, under `/api`. `GET /api/openapi.json` is the field-level
-source of truth.
+Same origin, JSON, under `/api`. `GET /api/openapi.json` lists every field.
 
 | Method | Path | Auth |
 |---|---|---|
-| `GET` | `/api/config` | none — feature flags, resolutions, `create_auth_required`, `max_sessions`, `intel_enabled` |
+| `GET` | `/api/config` | none: feature flags, resolutions, `create_auth_required`, `max_sessions`, `intel_enabled` |
 | `POST` | `/api/sessions` | optional bearer (`ISOLA_API_TOKEN`) |
-| `GET`/`PATCH`/`DELETE` | `/api/sessions/{id}` | `X-Session-Token` — details / extend TTL / terminate |
-| `POST` | `/api/sessions/{id}/resize` | `X-Session-Token` — change capture resolution |
-| `POST` | `/api/sessions/{id}/audio` | `X-Session-Token` — toggle audio |
-| `POST` | `/api/sessions/{id}/seed` | `X-Session-Token` — cookies/headers/storage into the live page; owner only |
-| `GET` | `/api/sessions/{id}/network` | `X-Session-Token` — the full traffic log; `type`, `host_contains` (hostname), `url_contains` (full URL), `limit` (1–1000). Same document, same filters and same 8 MiB cap as MCP `get_network` |
-| `GET` | `/api/sessions/{id}/graph.png` | `X-Session-Token` — resource graph PNG |
-| `GET` | `/api/sessions/{id}/intel` | `X-Session-Token` — passive DNS + active probes |
-| `POST`/`GET`/`DELETE` | `/api/sessions/{id}/shares[/{token}]` | `X-Session-Token` — view-only share links |
+| `GET`/`PATCH`/`DELETE` | `/api/sessions/{id}` | `X-Session-Token`: details / extend / end |
+| `POST` | `/api/sessions/{id}/resize` | `X-Session-Token`: change resolution |
+| `POST` | `/api/sessions/{id}/audio` | `X-Session-Token`: audio on or off |
+| `POST` | `/api/sessions/{id}/seed` | `X-Session-Token`: send cookies, headers and storage to the page; owner only |
+| `GET` | `/api/sessions/{id}/network` | `X-Session-Token`: the full network log; `type`, `host_contains` (hostname), `url_contains` (full URL), `limit` (1–1000). Same data, filters and 8 MiB limit as MCP `get_network` |
+| `GET` | `/api/sessions/{id}/graph.png` | `X-Session-Token`: request graph PNG |
+| `GET` | `/api/sessions/{id}/intel` | `X-Session-Token`: passive DNS and active probes |
+| `POST`/`GET`/`DELETE` | `/api/sessions/{id}/shares[/{token}]` | `X-Session-Token`: view-only share links |
 | `GET` | `/api/share/{token}` | none |
 | `WS` | `/ws/{sessionId}` | `session_token` query (handshake only) |
 
-`POST /api/sessions` returns `id` + `session_token`; keep the token for every
-later call. `429 max_sessions_reached` means the instance cap (`ISOLA_MAX_SESSIONS`)
-is hit — honour `Retry-After`. Never put `session_token` in an HTTP URL; only the
-WebSocket handshake accepts the query form. There is no raw CDP/BiDi passthrough
-(`cdp_url` resolves to isola's input channel, not DevTools).
+`POST /api/sessions` returns `id` and `session_token`; keep the token for every
+later call. `429 max_sessions_reached` means the instance has reached its limit
+(`ISOLA_MAX_SESSIONS`); wait for the `Retry-After` time. Never put
+`session_token` in an HTTP URL; only the WebSocket connection accepts it as a
+query parameter. There is no raw CDP or BiDi access (`cdp_url` points to isola's
+input channel, not DevTools).
 
-Traffic log without MCP — same entries, same filters as `get_network`:
+The network log without MCP, with the same entries and filters as `get_network`:
 
 ```bash
 ID=...; TOKEN=...
@@ -274,9 +286,9 @@ curl -s "http://localhost:8080/api/sessions/$ID/network?type=Document&limit=5" \
 #     origin_host, headers, tls:{security_state}, redirects, posture, ...}]}
 ```
 
-An unfiltered call returns the streamer's document unchanged; any filter returns
-`entries` + `count` with every field of an accepted entry kept. An unusable
-value (`limit=0`, a `host_contains` over 253 bytes) answers `400
-invalid_network_query` rather than being ignored; a document over 8 MiB answers
-`502 network_failed` (never a truncated 200). `host_contains` is hostname-only
-here too — a path belongs in `url_contains`.
+Without filters, the streamer's response is returned unchanged. With any
+filter, the response is `entries` and `count`, and each entry keeps all its
+fields. Invalid values (`limit=0`, a `host_contains` over 253 bytes) return
+`400 invalid_network_query` instead of being ignored. A log over 8 MiB returns
+`502 network_failed`, never a cut-off `200`. `host_contains` only matches the
+hostname here too; put a path in `url_contains`.
