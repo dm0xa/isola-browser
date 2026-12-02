@@ -214,7 +214,7 @@ When the page may be malicious, which is the point of using isola:
   50 cookies, 20 headers, 10 storage origins, 64 KiB, 4096 bytes per value.
   `same_site: "none"` needs `secure: true`. Values are never logged.
 
-The viewer has the same feature under **Session actions → Custom data…**. Only
+The viewer has the same feature under **Send custom data…**. Only
 the owner can use it; a view-only share link has no session token.
 
 ### Network and evidence

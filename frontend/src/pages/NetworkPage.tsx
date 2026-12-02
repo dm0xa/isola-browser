@@ -198,7 +198,7 @@ export default function NetworkPage() {
       <Notice
         sessionId={id}
         title="Control token required"
-        body="Opening this page outside the session is not allowed. This monitor needs the session's control token, which is never exposed by the URL alone. Open it from the session viewer: ⋮ menu → “Show network panel” → ↗ (new tab)."
+        body="Opening this page outside the session is not allowed. This monitor needs the session's control token, which is never exposed by the URL alone. Open it from the session viewer: ⋮ menu → “Network panel” → ↗ (new tab)."
       />
     );
   }
