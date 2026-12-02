@@ -21,6 +21,7 @@ export default function SharePage() {
   const [status, setStatus] = useState<string>('loading');
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [remainingSec, setRemainingSec] = useState(0);
+  const [connectGen, setConnectGen] = useState(0);
   const connectedRef = useRef(false);
 
   const isola = useIsolaStream();
@@ -66,7 +67,21 @@ export default function SharePage() {
         connectedRef.current = false;
       }
     };
-  }, [status, token]);
+  }, [status, token, connectGen]);
+
+  // The stream hook gives up after a few quick retries; a share viewer has no
+  // other recovery, so start over. The 10s share poll ends this once the link dies.
+  const streamError = isola.error;
+  useEffect(() => {
+    if (status !== 'running' || !streamError) return;
+    if (streamError === 'Session is no longer available') {
+      setStatus('error');
+      return;
+    }
+    if (streamError !== 'Connection lost after max reconnect attempts') return;
+    const t = setTimeout(() => setConnectGen((g) => g + 1), 3000);
+    return () => clearTimeout(t);
+  }, [status, streamError]);
 
   useEffect(() => {
     if (!token) return;
@@ -155,8 +170,10 @@ export default function SharePage() {
           <span className={`text-xs font-mono ${timerColor}`}>
             {remainingSec > 0 ? formatTime(remainingSec) : '...'}
           </span>
-          {isola.reconnecting && (
-            <span className="text-xs text-yellow-600 dark:text-yellow-400 font-mono animate-pulse">Reconnecting...</span>
+          {(isola.reconnecting || streamError) && (
+            <span className="text-xs text-yellow-600 dark:text-yellow-400 font-mono animate-pulse">
+              {streamError && streamError !== 'Connection lost after max reconnect attempts' ? streamError : 'Reconnecting...'}
+            </span>
           )}
           <span className={`w-1.5 h-1.5 rounded-full ${isola.connected ? 'bg-green-500' : isola.reconnecting ? 'bg-yellow-500 animate-pulse' : 'bg-yellow-500'}`} />
         </div>
@@ -198,8 +215,8 @@ export default function SharePage() {
         }
       `}</style>
 
-      {!isola.firstFrame && !isola.error && (
-        <LoadingOverlay status="running" isReconnecting={false} phases="connect" />
+      {!isola.firstFrame && (
+        <LoadingOverlay status="running" isReconnecting={isola.reconnecting || !!streamError} phases="connect" />
       )}
     </div>
   );
