@@ -6,6 +6,41 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+### Added
+
+- MCP can drive pages like a person: `press_key`, `scroll`, `wait_for`,
+  `history` and `tabs` (list, open, switch, close). Agents can fill and submit
+  forms and follow links that open a new tab.
+
+### Changed
+
+- MCP answers are smaller and clearer: `snapshot` lists one element per line
+  and can filter, actions report the page's url and title, stale refs say how
+  to recover, tools carry read-only/destructive hints, and `initialize` sends a
+  short workflow guide.
+- The landing page shows the next launch's resolution and Tor state beside the
+  settings gear, uses the shared icons, and fits two app tiles per row on
+  phones.
+
+### Fixed
+
+- Keyboard use of the session and landing settings menus: focus enters on open,
+  arrows move, Escape returns to the trigger, and those keys no longer reach
+  the remote page.
+- The landing page shows "Backend unreachable" under the address box, and
+  reduced-motion users skip the title animation.
+- The viewer's watcher count has an eye icon, and narrow screens hide the
+  session id, watcher count and "Synced" chip to leave room for stream status.
+- The debug panel's first-frame time no longer jumps after an encoder restart.
+
+### Security
+
+- An MCP token reaches only the sessions it created. A person hands theirs to an
+  agent with the new `attach_session` tool and session token.
+- Every MCP tool call is logged (tool, session, url, token fingerprint,
+  duration, outcome); text, cookies and tokens never are.
+- MCP `navigate` and `tabs new` use the same URL rules as session create.
+
 ## [1.9.3] - 2026-12-02
 
 ### Changed

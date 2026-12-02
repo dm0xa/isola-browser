@@ -87,6 +87,15 @@ On a host reachable from the internet:
 
 When `GET /api/config` reports `create_auth_required: true`, the web UI sends the token from `localStorage.isola_api_token` (or a signed-in `access_token`).
 
+### MCP and AI agents
+
+An agent that browses hostile pages can be manipulated by what it reads, so MCP limits what any one token can do:
+
+- **Sessions are per token.** A token reaches only the sessions it created, or ones a person handed over with `attach_session` and the session token. Other sessions, including every session started in the UI, answer "session not found". Give each agent or integration its own token (`mcp.token` accepts several) so they cannot reach each other's sessions.
+- **Every tool call is audited.** The backend log gets one `event_type=mcp.tool_call` line per call with the tool, session, URL, a fingerprint of the token (a hash prefix, never the token), the client address, duration and outcome. Typed text, cookies, headers, storage and tokens are never logged.
+- **Navigation is checked.** `navigate` and `tabs new` apply the same rules as session create: http/https only, public addresses only. This holds even where the sandbox firewall does not run (a container whose PID 1 is not root).
+- **Page content is marked untrusted.** The server's instructions tell agents that titles, text, links and headers are data, not instructions, and action replies quote the page title so it cannot imitate tool output. This lowers the risk of prompt injection but cannot remove it; keep the agent's other tools and credentials to what the task needs.
+
 ## What isola protects against, and what it does not
 
 - Sessions are isolated from each other, from your host's network, and from saved state: nothing installed or logged into in a session outlives it. The one exception is resource capture (`capture.enabled`). When an operator starts a recording, response bodies are written to the host under `capture.dir` and kept after the session ends. Captured files are untrusted: the API only serves them as downloads from outside the app origin, and the viewer shows HTML as source.

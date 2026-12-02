@@ -36,10 +36,15 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 | `navigate`        | Go to a URL, retrying while the control socket starts. Returns `inspect` and `document_seen` when `wait_document` is true (the default). |
 | `inspect_session` | Short summary: page title, number of snapshot nodes, HTTP status of each page.                                                          |
 | `set_session_data`| Send cookies (the domain defaults to the session's starting host), extra request headers, and localStorage/sessionStorage for the current origin to the page. Optional `reload`. |
-| `snapshot`        | Accessibility tree, with `ref` values to use in `click` and `type`.                                                                    |
+| `snapshot`        | The page's elements, one compact line each (`e12 link "Docs"`), with `ref` values to use in `click`, `type`, `press_key` and `scroll`. Options: `interactive_only`, `contains`, `limit` (150), `format` (`text` or `json`). |
 | `screenshot`      | Image of the page, taken through CDP. Returns the image plus a text block with `format`, `mime`, `width`, `height` and `bytes`. `format` is png or jpeg, with optional `quality` for jpeg. |
-| `click`           | Click by `ref` from the latest snapshot.                                                                                               |
-| `type`            | Type text. Optional `ref` focuses that element first.                                                                                  |
+| `click`           | Click by `ref` from the latest snapshot. Answers with the page's url and title afterwards.                                             |
+| `type`            | Type text. Optional `ref` focuses that element first. Does not submit; follow with `press_key Enter`.                                  |
+| `press_key`       | Press a key or chord (`Enter`, `Tab`, `Escape`, `ArrowDown`, `PageDown`, `ctrl+a`, `shift+Tab`). Optional `ref` is clicked first. An unknown key is an error. |
+| `scroll`          | Scroll the page, or the element `ref`, by `direction` (`down` default, `up`, `left`, `right`) and `amount` (600 pixels).                |
+| `wait_for`        | Wait until `text` appears, `text_gone` disappears and/or no new request starts for `network_idle_ms`. `timeout_ms` defaults to 10000 (max 60000). |
+| `history`         | `back`, `forward` or `reload` in the active tab. Answers with the new url and title.                                                    |
+| `tabs`            | List the browser tabs (`*` marks the active one), or `new`, `switch` and `close` one by `id`.                                          |
 | `get_network`     | The network log, with optional filters `type`, `host_contains` (text in the hostname), `url_contains` (text anywhere in the URL) and `limit`. Entries include headers, TLS, redirect chains, first/third-party flags and tracker labels, with or without filters. A log over 8 MiB is refused with an error that says how to narrow it. |
 | `get_headers`     | Response headers (and TLS) per request, pages only by default. Filters: `host_contains` (hostname), `url_contains`, `type`, `limit`, `include_tls`. |
 | `get_posture`     | Security-header check per page: HSTS, CSP, frame protection, nosniff, Referrer-Policy, Permissions-Policy, COOP/COEP, with a 0–7 score and an A–F grade. `tls_state` and `note` describe the connection; an untrusted or plain-HTTP connection caps the grade at C. |
@@ -49,6 +54,7 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 | `probe_host`      | Active recon from the sandbox, one limited request per check: `robots`, `securitytxt`, `sitemap`, `wellknown`, `favicon` (mmh3 and SHA-1). Runs the first three by default. Every check requests the host itself; no outside service is contacted. `host` is optional (defaults to the current page's host), and `checks` takes a comma list or `all`. Requires `intel.enabled` (`ISOLA_INTEL_ENABLED`). |
 | `resource_graph`  | Draw the requests as a PNG graph (hosts → resource types → files). Options: `theme`, `direction`, `expand`, `types`, `failed_only`, `scale` (1–4). Returns the image and a text block with details. Limited to 45 seconds and 8 MiB. |
 | `get_links`       | Links on the current page (`href` and text, plus the page URL and title). Optional `limit` and `host_contains`. A link includes a snapshot `ref` when it can be matched, so you can either `click` it or `navigate` to it. |
+| `attach_session`  | Take over a session a person started, given its `session_id` and `session_token`. An MCP token reaches only sessions it created or attached. |
 | `close_session`   | End the session and delete the container.                                                                                              |
 
 ### Tool arguments
@@ -63,7 +69,7 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 | `resource_graph` | `theme`: `dark` (default) or `light`. `direction`: `horizontal` or `vertical`. `expand`: `origin` (default), `all` or `collapsed`. `types`: comma list of `document`, `script`, `stylesheet`, `image`, `font`, `xhr`, `media`, `other`. `failed_only`. `scale`: 1–4 (default 2). Returns the PNG and a text block with `format`, `bytes`, `theme`, `width` and `height`. Invalid values are rejected before drawing. The call times out after 45 seconds and refuses a PNG over 8 MiB; if that happens, retry with `scale=1` or `expand=collapsed`. |
 | `get_links`      | `limit` (default 200, max 1000), `host_contains`. Returns `{url, title, count, links:[{href, text, ref}]}` with absolute `href` values. `ref` is included when the link matches a snapshot node (the snapshot is refreshed automatically), so you can `click` the `ref` or `navigate` to the `href`. |
 | `screenshot`     | `format`: `png` or `jpeg`. `quality`: 1–100 for JPEG (default 85). Returns the image plus a text block with `format`, `mime`, `width`, `height` and `bytes`. The image data is not repeated in the text. |
-| `click` / `type` | `ref` from the most recent `snapshot`. Call `snapshot` again after navigating.                                                                                    |
+| `click` / `type` / `press_key` / `scroll` | `ref` from the most recent `snapshot`. Call `snapshot` again after navigating; an old ref fails with a message saying so. |
 
 A `tor` session uses a warm Tor container if the pool has one (`warm_pool.tor_size`, one by default) and the requested exit country equals `tor.exit_country`. Otherwise it starts cold, because the Tor proxy and firewall are set up when the container is created. Setting `tor_country` is strict: if no exit in that country is reachable, the session fails instead of using another country. See [warm pool](configuration.md#warm_pool).
 
@@ -75,7 +81,7 @@ A `tor` session uses a warm Tor container if the pool has one (`warm_pool.tor_si
 
 ### Snapshot, screenshot and graph
 
-- **`snapshot`** returns the accessibility tree, with `ref` ids to use in other tools. Position and size fields can be zero when the accessibility data has no layout, but roles and names are still enough to pick a target.
+- **`snapshot`** returns the page's elements from the accessibility tree, one line each (`e3 searchbox "Search" value="shoes"`), with `ref` ids to use in other tools. Coordinates are left out of the default text form because tools act by `ref`; `format: "json"` includes them (they can be zero when the accessibility data has no layout). `interactive_only` keeps links, buttons, inputs and other actionable roles, and `contains` keeps elements whose name or value includes some text. The last line says how many elements a `limit` left out.
 - **`screenshot`** returns an image of the whole tab. Use it when you need to see a CAPTCHA, the layout, or a page with little in its accessibility tree. Images are large; use JPEG with a lower `quality` to save bandwidth.
 - **`resource_graph`** shows the requests instead of the pixels: one PNG of start → pages → hosts → resources, drawn from the same log as `get_network`. Pages appear in the order they were visited, and each host is placed under the page that loaded it (`origin_host`), so requests from an earlier page are never shown under the current one. A site's own subdomains are merged into one card, so its CDN hosts do not clutter the graph. Use it to show what a page loaded (for example where a phishing kit sends data, a page that never rendered, or a long list of third-party scripts) or to add evidence to a report. `expand=origin` (default) gives a readable summary, `expand=all` shows every file and can be very wide, and `failed_only` shows only failed requests. The streamer draws the image, so it works even when the tab is blank. Drawing is limited to 45 seconds and 8 MiB; for a very large log, use `scale=1` or `expand=collapsed`.
 
@@ -176,7 +182,7 @@ curl -s -X POST http://localhost:8080/mcp \
        "params":{"name":"create_session","arguments":{"url":"https://example.com"}}}'
 ```
 
-`tools/list` returns all eighteen tools with their argument schemas, so a client can read the arguments from there instead of hard-coding them. SDKs also send `Mcp-Protocol-Version`; the server only requires it for the newest protocol versions.
+`tools/list` returns all 24 tools with their argument schemas and read-only/destructive hints, so a client can read the arguments from there instead of hard-coding them. SDKs also send `Mcp-Protocol-Version`; the server only requires it for the newest protocol versions.
 
 A working client takes about 30 lines of Node 22+ with no dependencies. Save it as `isola-mcp.mjs` (top-level `await` needs an ES module):
 
