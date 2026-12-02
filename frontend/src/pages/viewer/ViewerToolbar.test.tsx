@@ -122,7 +122,7 @@ describe('ViewerToolbar capture row', () => {
     const onToggleCapture = vi.fn();
     renderToolbar({ onToggleCapture });
 
-    const row = screen.getByRole('menuitem', { name: /Record resources/ });
+    const row = screen.getByRole('menuitemcheckbox', { name: /Record resources/ });
     expect(row).toBeEnabled();
 
     fireEvent.click(row);
@@ -131,20 +131,20 @@ describe('ViewerToolbar capture row', () => {
 
   it('disables the row when capture is off or the stream is not connected', () => {
     renderToolbar({ captureEnabled: false });
-    expect(screen.getByRole('menuitem', { name: /Record resources/ })).toBeDisabled();
+    expect(screen.getByRole('menuitemcheckbox', { name: /Record resources/ })).toBeDisabled();
     cleanup();
 
     renderToolbar({ isConnected: false });
-    expect(screen.getByRole('menuitem', { name: /Record resources/ })).toBeDisabled();
+    expect(screen.getByRole('menuitemcheckbox', { name: /Record resources/ })).toBeDisabled();
   });
 
   it('disables the row while starting or stopping', () => {
     renderToolbar({ captureState: 'starting' });
-    expect(screen.getByRole('menuitem', { name: /Record resources/ })).toBeDisabled();
+    expect(screen.getByRole('menuitemcheckbox', { name: /Record resources/ })).toBeDisabled();
     cleanup();
 
     renderToolbar({ captureState: 'stopping' });
-    expect(screen.getByRole('menuitem', { name: /Record resources/ })).toBeDisabled();
+    expect(screen.getByRole('menuitemcheckbox', { name: /Record resources/ })).toBeDisabled();
   });
 
   it('shows Stop recording, a toggled row, and the REC chip while recording', () => {
@@ -160,7 +160,7 @@ describe('ViewerToolbar capture row', () => {
       },
     });
 
-    expect(screen.getByRole('menuitem', { name: /Stop recording/ })).toBeEnabled();
+    expect(screen.getByRole('menuitemcheckbox', { name: /Stop recording/ })).toBeEnabled();
     expect(screen.getByRole('button', { name: /REC 00:0[45] · 2\.0 KB/ })).toBeInTheDocument();
   });
 
@@ -180,7 +180,7 @@ describe('ViewerToolbar capture row', () => {
     const onToggleCapturePanel = vi.fn();
     renderToolbar({ onToggleCapturePanel });
 
-    const row = screen.getByRole('menuitem', { name: /Saved files/ });
+    const row = screen.getByRole('menuitemcheckbox', { name: /Saved files/ });
     expect(row).toBeEnabled();
 
     fireEvent.click(row);
@@ -191,18 +191,18 @@ describe('ViewerToolbar capture row', () => {
     renderToolbar({ capturePanel: 'side' });
     // The label flips to Hide while the panel is docked, matching the
     // network row's wording.
-    const row = screen.getByRole('menuitem', { name: /Hide saved files/ });
+    const row = screen.getByRole('menuitemcheckbox', { name: /Hide saved files/ });
     expect(row).toBeEnabled();
-    expect(screen.queryByRole('menuitem', { name: /^Saved files$/ })).toBeNull();
+    expect(screen.queryByRole('menuitemcheckbox', { name: /^Saved files$/ })).toBeNull();
   });
 
   it('disables the Saved files row without an archive key or capture support', () => {
     renderToolbar({ captureHasKey: false });
-    expect(screen.getByRole('menuitem', { name: /Saved files/ })).toBeDisabled();
+    expect(screen.getByRole('menuitemcheckbox', { name: /Saved files/ })).toBeDisabled();
     cleanup();
 
     renderToolbar({ captureEnabled: false });
-    expect(screen.getByRole('menuitem', { name: /Saved files/ })).toBeDisabled();
+    expect(screen.getByRole('menuitemcheckbox', { name: /Saved files/ })).toBeDisabled();
   });
 
   it('offers Custom data to the owner and calls the handler', () => {

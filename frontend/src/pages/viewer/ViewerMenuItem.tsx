@@ -47,7 +47,9 @@ export function ViewerMenuItem({
 
   return (
     <button
-      role="menuitem"
+      // A toggle row shows its state only by colour; expose it to assistive tech.
+      role={toggled === undefined ? 'menuitem' : 'menuitemcheckbox'}
+      aria-checked={toggled === undefined ? undefined : toggled}
       disabled={disabled}
       onClick={onClick}
       className={`${rowClass} transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
