@@ -818,10 +818,19 @@ func broadcastNetMessage(msg map[string]any) {
 	}
 }
 
-// isNetEventType filters the CDP events the monitor cares about (cheap
-// prefix check before JSON parse).
+// isNetEventType filters the CDP events applyNetEvent handles, before any lock,
+// tab lookup or JSON parse. Network.dataReceived alone fires once per body
+// chunk, so a prefix match parsed thousands of events per page for nothing.
 func isNetEventType(method string) bool {
-	return strings.HasPrefix(method, "Network.")
+	switch method {
+	case "Network.requestWillBeSent",
+		"Network.responseReceived",
+		"Network.responseReceivedExtraInfo",
+		"Network.loadingFinished",
+		"Network.loadingFailed":
+		return true
+	}
+	return false
 }
 
 // netDumpEntry is the full-fidelity shape returned by GET /network (MCP/API).
