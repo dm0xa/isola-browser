@@ -617,8 +617,10 @@ func sessionCreateErrorCode(err error) string {
 }
 
 // claimWarmContainer serves a session from the warm pool when the request is
-// eligible (exact resolution/fps/theme/tz/locale match, no bandwidth override —
-// env is baked). Tor is not a refusal: the pool keeps Tor-baked slots, because
+// eligible (exact resolution/fps/tor match, no bandwidth override — env is
+// baked). Theme, timezone and locale are applied over CDP after the claim
+// instead of being matched, so a light-theme request still claims a
+// dark-baked container. Tor is not a refusal: the pool keeps Tor-baked slots, because
 // a running container's Tor wiring (proxy + egress scoping) cannot be changed
 // after boot. Warm claims lose the --add-host DNS pin; the container egress
 // firewall remains the primary SSRF control. false = fall back to cold.
@@ -642,9 +644,9 @@ func (h *Handler) claimWarmContainer(
 		return nil, false
 	}
 
-	// Claim only returns a container whose resolution, theme, frame rate and
-	// Tor mode match the request exactly, so no reshape is needed here.
-	info, _ := h.warm.Claim(ctx, resolution, theme, effectiveFPS, torEnabled, torCountry)
+	// Claim only returns a container whose resolution, frame rate and Tor mode
+	// match the request exactly, so no reshape is needed here.
+	info, _ := h.warm.Claim(ctx, resolution, effectiveFPS, torEnabled, torCountry)
 	if info == nil {
 		return nil, false
 	}
@@ -661,7 +663,7 @@ func (h *Handler) claimWarmContainer(
 	// from needing a cold start. Before navigate, so the first document already
 	// carries the right Accept-Language.
 	identCtx, identCancel := context.WithTimeout(ctx, 5*time.Second)
-	identErr := h.orch.ApplyIdentity(identCtx, info.Host, info.Port, timezone, locale)
+	identErr := h.orch.ApplyIdentity(identCtx, info.Host, info.Port, timezone, locale, theme)
 	identCancel()
 	if identErr != nil {
 		log.Printf("create session: warm identity apply failed, cold fallback: %v", identErr)

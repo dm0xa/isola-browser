@@ -301,10 +301,11 @@ func (p *WarmPool) Start(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// Claim pops a matching warm container (nil = cold fallback). Resolution/theme/fps
-// must match exactly — a lazy reshape measured 3.2-3.7 s to first frame, worse than cold.
+// Claim pops a matching warm container (nil = cold fallback). Resolution/fps
+// must match exactly — a lazy reshape measured 3.2-3.7 s to first frame, worse
+// than cold. Theme is not matched: the claim applies it over CDP.
 // tor/torCountry select the baked mode: a container's Tor wiring is fixed at boot.
-func (p *WarmPool) Claim(ctx context.Context, resolution, theme string, fps int, tor bool, torCountry string) (*SessionInfo, string) {
+func (p *WarmPool) Claim(ctx context.Context, resolution string, fps int, tor bool, torCountry string) (*SessionInfo, string) {
 	mode := warmMode{tor: tor, country: torCountry}
 	if !tor {
 		mode.country = ""
@@ -319,7 +320,10 @@ func (p *WarmPool) Claim(ctx context.Context, resolution, theme string, fps int,
 	var claimed *warmContainer
 	baked := ""
 	for i, wc := range p.warm {
-		if wc.info.Theme != theme || wc.info.FPS != fps || wc.info.Mode != mode {
+		// Theme is deliberately not matched: the runner's prefers-color-scheme
+		// is applied over CDP at claim time (ApplyIdentity), so a light-theme
+		// request can claim a dark-baked container instead of cold-starting.
+		if wc.info.FPS != fps || wc.info.Mode != mode {
 			continue
 		}
 		if wc.info.Resolution != resolution {

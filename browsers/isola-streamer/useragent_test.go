@@ -390,6 +390,7 @@ func nextIdentityCommand(t *testing.T, commands <-chan identityCommand, method, 
 func TestSetIdentityReappliesToAttachedTargets(t *testing.T) {
 	t.Setenv("ISOLA_SESSION_TZ", "")
 	t.Setenv("ISOLA_SESSION_LOCALE", "")
+	t.Setenv("BROWSER_THEME", "")
 
 	commands := make(chan identityCommand, 64)
 	srv := fakeIdentityBrowser(t, commands)
@@ -408,7 +409,7 @@ func TestSetIdentityReappliesToAttachedTargets(t *testing.T) {
 		t.Fatalf("initial acceptLanguage = %v, want en-US,en", first.params["acceptLanguage"])
 	}
 
-	targets, err := c.SetIdentity("Europe/Berlin", "de-DE")
+	targets, err := c.SetIdentity("Europe/Berlin", "de-DE", "dark")
 	if err != nil {
 		t.Fatalf("SetIdentity: %v", err)
 	}
@@ -427,9 +428,13 @@ func TestSetIdentityReappliesToAttachedTargets(t *testing.T) {
 	if loc.params["locale"] != "de-DE" {
 		t.Fatalf("locale = %v, want de-DE", loc.params["locale"])
 	}
+	media := nextIdentityCommand(t, commands, "Emulation.setEmulatedMedia", "S1")
+	if got := mediaFeatures(media.params); got != "prefers-color-scheme=dark" {
+		t.Fatalf("emulated media = %q, want prefers-color-scheme=dark", got)
+	}
 
 	// An empty value must remove the override, not leave the old one in place.
-	if _, err := c.SetIdentity("", ""); err != nil {
+	if _, err := c.SetIdentity("", "", ""); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
 	ua = nextIdentityCommand(t, commands, "Emulation.setUserAgentOverride", "S1")
@@ -444,6 +449,31 @@ func TestSetIdentityReappliesToAttachedTargets(t *testing.T) {
 	if loc.params["locale"] != "" {
 		t.Fatalf("locale after reset = %v, want an empty override", loc.params["locale"])
 	}
+	media = nextIdentityCommand(t, commands, "Emulation.setEmulatedMedia", "S1")
+	if got := mediaFeatures(media.params); got != "" {
+		t.Fatalf("emulated media after reset = %q, want an empty feature list", got)
+	}
+}
+
+// mediaFeatures flattens the Emulation.setEmulatedMedia payload so a test can
+// compare it without knowing the shape, and so the reset (empty list) is
+// distinguishable from a stale value.
+func mediaFeatures(params map[string]interface{}) string {
+	raw, ok := params["features"].([]interface{})
+	if !ok {
+		return "?"
+	}
+	out := make([]string, 0, len(raw))
+	for _, f := range raw {
+		m, ok := f.(map[string]interface{})
+		if !ok {
+			return "?"
+		}
+		name, _ := m["name"].(string)
+		value, _ := m["value"].(string)
+		out = append(out, name+"="+value)
+	}
+	return strings.Join(out, ",")
 }
 
 func TestHandleIdentityContract(t *testing.T) {
@@ -467,6 +497,7 @@ func TestHandleIdentityContract(t *testing.T) {
 		`{"timezone":"Europe/Stockholm","locale":"sv_SE"}`,
 		`{"timezone":"../etc/passwd"}`,
 		`{"timezone":"Europe/Stockholm","bogus":1}`,
+		`{"theme":"purple"}`,
 	} {
 		rec = httptest.NewRecorder()
 		handleIdentity(rec, httptest.NewRequest(http.MethodPost, "/identity", strings.NewReader(body)))

@@ -66,7 +66,7 @@ func TestWarmPoolDisabledByDefault(t *testing.T) {
 	t.Parallel()
 	cfg := &config.Config{WarmPoolEnabled: false, WarmPoolSize: 1, Resolution: "1920x1080", BrowserTheme: "dark"}
 	p := NewWarmPool(nil, cfg)
-	if got, _ := p.Claim(context.Background(), "1920x1080", "dark", 30, false, ""); got != nil {
+	if got, _ := p.Claim(context.Background(), "1920x1080", 30, false, ""); got != nil {
 		t.Fatalf("Claim on disabled pool = %+v, want nil", got)
 	}
 }
@@ -80,16 +80,14 @@ func TestWarmPoolClaimMatchesExactParams(t *testing.T) {
 		t.Fatalf("provisioner calls = %d, want 1", len(*created))
 	}
 
-	// Wrong theme must not claim and must not kill the container.
-	if got, _ := p.Claim(context.Background(), "1920x1080", "light", 30, false, ""); got != nil {
-		t.Fatalf("Claim with mismatched theme = %+v, want nil", got)
-	}
 	// A box larger than the pooled one cannot be served by this container.
-	if got, _ := p.Claim(context.Background(), "2560x1440", "dark", 30, false, ""); got != nil {
+	if got, _ := p.Claim(context.Background(), "2560x1440", 30, false, ""); got != nil {
 		t.Fatalf("Claim for a larger resolution = %+v, want nil", got)
 	}
-	// Matching params claim the container.
-	if got, _ := p.Claim(context.Background(), "1920x1080", "dark", 30, false, ""); got == nil {
+	// Matching params claim the container. Theme is not part of the match: it
+	// is applied over CDP at claim time (ApplyIdentity), so a light-theme
+	// request must claim a dark-baked container rather than cold-start.
+	if got, _ := p.Claim(context.Background(), "1920x1080", 30, false, ""); got == nil {
 		t.Fatal("Claim with matching params = nil, want container")
 	}
 	if len(*terminated) != 0 {
@@ -150,21 +148,21 @@ func TestWarmPoolClaimMatchesTorMode(t *testing.T) {
 
 	ctx := context.Background()
 	// A pinned exit country the pool was not built for must not borrow the box.
-	if got, _ := p.Claim(ctx, "1920x1080", "dark", 30, true, "no"); got != nil {
+	if got, _ := p.Claim(ctx, "1920x1080", 30, true, "no"); got != nil {
 		t.Fatalf("Claim with a different Tor exit country = %+v, want nil", got)
 	}
 	// The plain container must not serve a Tor session (it has no proxy).
-	plain, _ := p.Claim(ctx, "1920x1080", "dark", 30, false, "")
+	plain, _ := p.Claim(ctx, "1920x1080", 30, false, "")
 	if plain == nil {
 		t.Fatal("Claim for the plain mode = nil, want the plain container")
 	}
-	tor, _ := p.Claim(ctx, "1920x1080", "dark", 30, true, "se")
+	tor, _ := p.Claim(ctx, "1920x1080", 30, true, "se")
 	if tor == nil {
 		t.Fatal("Claim for the Tor mode = nil, want the Tor-baked container")
 	}
 	// Both are now claimed and must never be handed out twice. A replacement a
 	// claim's own refill lands is legitimate, so only the identity is asserted.
-	if again, _ := p.Claim(ctx, "1920x1080", "dark", 30, true, "se"); again != nil {
+	if again, _ := p.Claim(ctx, "1920x1080", 30, true, "se"); again != nil {
 		if again.ContainerID == plain.ContainerID || again.ContainerID == tor.ContainerID {
 			t.Fatalf("Claim returned the already-claimed container %s", again.ContainerID)
 		}
@@ -246,7 +244,7 @@ func TestWarmPoolClaimRequiresExactResolution(t *testing.T) {
 	// viewer attaches costs seconds (Chromium applies the resize lazily), which
 	// measured worse than the cold start it was meant to save — so a smaller
 	// request cold-starts instead of claiming.
-	if info, _ := p.Claim(context.Background(), "1728x1080", "dark", 30, false, ""); info != nil {
+	if info, _ := p.Claim(context.Background(), "1728x1080", 30, false, ""); info != nil {
 		t.Fatalf("Claim for a smaller resolution = %+v, want nil (must not reshape)", info)
 	}
 	if len(*terminated) != 0 {
@@ -256,7 +254,7 @@ func TestWarmPoolClaimRequiresExactResolution(t *testing.T) {
 		t.Fatalf("pool = %d, want the container kept", len(p.warm))
 	}
 
-	info, baked := p.Claim(context.Background(), "1920x1080", "dark", 30, false, "")
+	info, baked := p.Claim(context.Background(), "1920x1080", 30, false, "")
 	if info == nil {
 		t.Fatal("Claim at the baked resolution = nil, want the pooled container")
 	}
@@ -274,7 +272,7 @@ func TestWarmPoolClaimRejectsResolutionsItCannotServe(t *testing.T) {
 	// Wider, taller, or unparsable: none of these can be clamped inside the
 	// baked box, so they must cold-start and leave the container pooled.
 	for _, res := range []string{"1920x1200", "2560x1440", "nonsense", ""} {
-		if got, _ := p.Claim(context.Background(), res, "dark", 30, false, ""); got != nil {
+		if got, _ := p.Claim(context.Background(), res, 30, false, ""); got != nil {
 			t.Fatalf("Claim for %q = %+v, want nil", res, got)
 		}
 	}
@@ -297,7 +295,7 @@ func TestWarmPoolEmptyPoolClaimMisses(t *testing.T) {
 
 	p.reconcile(context.Background())
 
-	if got, _ := p.Claim(context.Background(), "1920x1080", "dark", 30, false, ""); got != nil {
+	if got, _ := p.Claim(context.Background(), "1920x1080", 30, false, ""); got != nil {
 		t.Fatalf("Claim on empty pool = %+v, want nil", got)
 	}
 	if len(*terminated) != 0 {
@@ -315,7 +313,7 @@ func TestWarmPoolClaimDropsDeadContainer(t *testing.T) {
 	claimID := p.warm[0].info.ContainerID
 	*terminated = append(*terminated, claimID)
 
-	if got, _ := p.Claim(context.Background(), "1920x1080", "dark", 30, false, ""); got != nil {
+	if got, _ := p.Claim(context.Background(), "1920x1080", 30, false, ""); got != nil {
 		t.Fatalf("Claim of dead container = %+v, want nil", got)
 	}
 	// The claim probe retries once, then tears the container down.
@@ -346,7 +344,7 @@ func TestWarmPoolTeardownWithoutStopHookDoesNotPanic(t *testing.T) {
 
 	// Claim path: the last-mile probe fails, so the claimed container is
 	// discarded and the pool refills.
-	if got, _ := p.Claim(context.Background(), "1920x1080", "dark", 30, false, ""); got != nil {
+	if got, _ := p.Claim(context.Background(), "1920x1080", 30, false, ""); got != nil {
 		t.Fatalf("Claim of dead container = %+v, want nil", got)
 	}
 
@@ -429,7 +427,7 @@ func TestWarmPoolDisableOnUnsupportedNavigate(t *testing.T) {
 	if !p.Disabled() {
 		t.Fatal("pool should be disabled after NotifyNavigateDisabled")
 	}
-	if got, _ := p.Claim(context.Background(), "1920x1080", "dark", 30, false, ""); got != nil {
+	if got, _ := p.Claim(context.Background(), "1920x1080", 30, false, ""); got != nil {
 		t.Fatalf("Claim on disabled pool = %+v, want nil", got)
 	}
 }
@@ -472,7 +470,7 @@ func TestWarmPoolDrainStopsAll(t *testing.T) {
 	if !p.Disabled() {
 		t.Fatal("pool should be disabled after Drain")
 	}
-	if got, _ := p.Claim(context.Background(), "1920x1080", "dark", 30, false, ""); got != nil {
+	if got, _ := p.Claim(context.Background(), "1920x1080", 30, false, ""); got != nil {
 		t.Fatalf("Claim after Drain = %+v, want nil", got)
 	}
 	// A second Drain is a no-op, not a double-stop of the same container.
@@ -717,7 +715,7 @@ func TestWarmPoolClaimKeepsContainerWhenPublishPathIsDown(t *testing.T) {
 		return nil
 	}
 
-	if got, _ := p.Claim(context.Background(), "1920x1080", "dark", 30, false, ""); got != nil {
+	if got, _ := p.Claim(context.Background(), "1920x1080", 30, false, ""); got != nil {
 		t.Fatalf("Claim with publish path down = %+v, want nil (cold fallback)", got)
 	}
 	if !poolTracks(p, id) {
@@ -734,7 +732,7 @@ func TestWarmPoolClaimKeepsContainerWhenPublishPathIsDown(t *testing.T) {
 	probeMu.Lock()
 	before := probes
 	probeMu.Unlock()
-	if got, _ := p.Claim(context.Background(), "1920x1080", "dark", 30, false, ""); got != nil {
+	if got, _ := p.Claim(context.Background(), "1920x1080", 30, false, ""); got != nil {
 		t.Fatalf("Claim while degraded = %+v, want nil", got)
 	}
 	probeMu.Lock()
@@ -751,7 +749,7 @@ func TestWarmPoolClaimKeepsContainerWhenPublishPathIsDown(t *testing.T) {
 	publishDown = false
 	p.reconcile(context.Background())
 
-	got, _ := p.Claim(context.Background(), "1920x1080", "dark", 30, false, "")
+	got, _ := p.Claim(context.Background(), "1920x1080", 30, false, "")
 	if got == nil || got.ContainerID != id {
 		t.Fatalf("Claim after recovery = %+v, want container %s", got, id)
 	}

@@ -96,13 +96,13 @@ func TestApplyIdentityPostsTheDeclaredValues(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := o.ApplyIdentity(ctx, host, port, "Europe/Stockholm", "sv-SE"); err != nil {
+	if err := o.ApplyIdentity(ctx, host, port, "Europe/Stockholm", "sv-SE", "dark"); err != nil {
 		t.Fatalf("ApplyIdentity: %v", err)
 	}
 	if gotMethod != http.MethodPost || gotPath != "/identity" {
 		t.Fatalf("upstream = %s %s, want POST /identity", gotMethod, gotPath)
 	}
-	if gotBody["timezone"] != "Europe/Stockholm" || gotBody["locale"] != "sv-SE" {
+	if gotBody["timezone"] != "Europe/Stockholm" || gotBody["locale"] != "sv-SE" || gotBody["theme"] != "dark" {
 		t.Fatalf("upstream body = %v, want the declared identity verbatim", gotBody)
 	}
 }
@@ -120,11 +120,11 @@ func TestApplyIdentitySurfacesUpstreamFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = o.ApplyIdentity(context.Background(), host, port, "Europe/Atlantis", "sv-SE")
+	err = o.ApplyIdentity(context.Background(), host, port, "Europe/Atlantis", "sv-SE", "")
 	if err == nil || !strings.Contains(err.Error(), "400") {
 		t.Fatalf("err = %v, want a status-bearing failure", err)
 	}
-	if err := o.ApplyIdentity(context.Background(), "", 0, "UTC", "en-US"); err == nil {
+	if err := o.ApplyIdentity(context.Background(), "", 0, "UTC", "en-US", ""); err == nil {
 		t.Fatal("missing streamer address must be an error")
 	}
 }

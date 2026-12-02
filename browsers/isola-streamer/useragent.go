@@ -50,6 +50,12 @@ type identityClient struct {
 	// that declares nothing behaves exactly as before.
 	timezone string
 	locale   string
+	// theme is the page-visible prefers-color-scheme, normalized to light or
+	// dark. The runner bakes BROWSER_THEME at boot (nativeTheme.themeSource),
+	// which is why a warm container used to be claimable only by a request
+	// with the identical theme; applying it here makes theme a value a claim
+	// can change, like timezone and locale.
+	theme string
 
 	mu      sync.Mutex
 	conn    *websocket.Conn
@@ -72,6 +78,7 @@ func newIdentityClient() *identityClient {
 		nextID:   1,
 		timezone: strings.TrimSpace(os.Getenv("ISOLA_SESSION_TZ")),
 		locale:   strings.TrimSpace(os.Getenv("ISOLA_SESSION_LOCALE")),
+		theme:    normalizeTheme(os.Getenv("BROWSER_THEME")),
 		sessions: map[string]bool{},
 	}
 }
@@ -107,7 +114,7 @@ func (c *identityClient) Start() {
 // describe summarizes the overrides for the one attach log line.
 func (c *identityClient) describe() string {
 	c.mu.Lock()
-	timezone, locale := c.timezone, c.locale
+	timezone, locale, theme := c.timezone, c.locale, c.theme
 	c.mu.Unlock()
 	out := "ua override " + c.versionOf()
 	if timezone != "" {
@@ -115,6 +122,9 @@ func (c *identityClient) describe() string {
 	}
 	if locale != "" {
 		out += ", locale " + locale
+	}
+	if theme != "" {
+		out += ", theme " + theme
 	}
 	return out
 }
@@ -208,7 +218,7 @@ func (c *identityClient) readPump() {
 		c.mu.Lock()
 		c.sessions[p.SessionID] = true
 		c.mu.Unlock()
-		if err := c.applyTo(p.SessionID, false, false); err != nil {
+		if err := c.applyTo(p.SessionID, false, false, false); err != nil {
 			c.warnOnce(err)
 		}
 	}
@@ -219,9 +229,9 @@ func (c *identityClient) readPump() {
 // set earlier; attach never clears (a new target has nothing to clear).
 // Order matters only in that the UA carries the locale's language list; the
 // timezone/locale overrides are independent Emulation state.
-func (c *identityClient) applyTo(sessionID string, clearTimezone, clearLocale bool) error {
+func (c *identityClient) applyTo(sessionID string, clearTimezone, clearLocale, clearTheme bool) error {
 	c.mu.Lock()
-	version, timezone, locale := c.version, c.timezone, c.locale
+	version, timezone, locale, theme := c.version, c.timezone, c.locale, c.theme
 	c.mu.Unlock()
 	if version == "" {
 		return fmt.Errorf("identity not connected")
@@ -243,6 +253,11 @@ func (c *identityClient) applyTo(sessionID string, clearTimezone, clearLocale bo
 			return err
 		}
 	}
+	if theme != "" || clearTheme {
+		if err := c.sendSession("Emulation.setEmulatedMedia", emulatedMediaParams(theme), sessionID); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -251,9 +266,10 @@ func (c *identityClient) applyTo(sessionID string, clearTimezone, clearLocale bo
 // later. A warm container is created with the pool's identity, so this is what
 // lets a claim serve any zone/locale without a cold start. An empty value
 // resets that dimension to Chromium's own default.
-func (c *identityClient) SetIdentity(timezone, locale string) (int, error) {
+func (c *identityClient) SetIdentity(timezone, locale, theme string) (int, error) {
 	timezone = strings.TrimSpace(timezone)
 	locale = strings.TrimSpace(locale)
+	theme = normalizeTheme(theme)
 
 	c.mu.Lock()
 	if c.conn == nil || c.version == "" {
@@ -262,7 +278,8 @@ func (c *identityClient) SetIdentity(timezone, locale string) (int, error) {
 	}
 	clearTimezone := c.timezone != "" && timezone == ""
 	clearLocale := c.locale != "" && locale == ""
-	c.timezone, c.locale = timezone, locale
+	clearTheme := c.theme != "" && theme == ""
+	c.timezone, c.locale, c.theme = timezone, locale, theme
 	sessions := make([]string, 0, len(c.sessions))
 	for id := range c.sessions {
 		sessions = append(sessions, id)
@@ -270,7 +287,7 @@ func (c *identityClient) SetIdentity(timezone, locale string) (int, error) {
 	c.mu.Unlock()
 
 	for _, id := range sessions {
-		if err := c.applyTo(id, clearTimezone, clearLocale); err != nil {
+		if err := c.applyTo(id, clearTimezone, clearLocale, clearTheme); err != nil {
 			return 0, err
 		}
 	}
@@ -409,6 +426,29 @@ func timezoneOverrideParams(timezone string) map[string]interface{} {
 // target.
 func localeOverrideParams(locale string) map[string]interface{} {
 	return map[string]interface{}{"locale": locale}
+}
+
+// normalizeTheme accepts only the two values prefers-color-scheme defines.
+// "auto" (the deployment default before resolution) and anything else keep the
+// container's own setting: an invalid override would be worse than the bake.
+func normalizeTheme(theme string) string {
+	switch strings.ToLower(strings.TrimSpace(theme)) {
+	case "light":
+		return "light"
+	case "dark":
+		return "dark"
+	}
+	return ""
+}
+
+// emulatedMediaParams sets prefers-color-scheme for the target. An empty theme
+// clears the override (an empty feature list), which is how CDP removes it.
+func emulatedMediaParams(theme string) map[string]interface{} {
+	features := []map[string]string{}
+	if theme != "" {
+		features = append(features, map[string]string{"name": "prefers-color-scheme", "value": theme})
+	}
+	return map[string]interface{}{"media": "", "features": features}
 }
 
 // userAgentOverrideParams builds the default (en-US) override payload.

@@ -839,16 +839,18 @@ func identityRequestURL(host string, port int) string {
 
 // ApplyIdentity changes the page-visible identity of a running session.
 //
-// A warm-pool container is created with the pool's timezone/locale (container
-// env is read once at boot), so a claim uses this to give the session the
-// values the request asked for instead of cold-starting for them. The streamer
-// re-applies the overrides to every attached target and to every target that
-// attaches later, so the chrome and any later tab share one identity.
-func (o *Orchestrator) ApplyIdentity(ctx context.Context, containerHost string, containerPort int, timezone, locale string) error {
+// A warm-pool container is created with the pool's timezone/locale/theme
+// (container env is read once at boot for the first two; the runner's
+// prefers-color-scheme is fixed by nativeTheme.themeSource), so a claim uses
+// this to give the session the values the request asked for instead of
+// cold-starting for them. The streamer re-applies the overrides to every
+// attached target and to every target that attaches later, so the chrome and
+// any later tab share one identity.
+func (o *Orchestrator) ApplyIdentity(ctx context.Context, containerHost string, containerPort int, timezone, locale, theme string) error {
 	if containerHost == "" || containerPort == 0 {
 		return fmt.Errorf("streamer address unknown")
 	}
-	body, err := json.Marshal(map[string]string{"timezone": timezone, "locale": locale})
+	body, err := json.Marshal(map[string]string{"timezone": timezone, "locale": locale, "theme": theme})
 	if err != nil {
 		return err
 	}

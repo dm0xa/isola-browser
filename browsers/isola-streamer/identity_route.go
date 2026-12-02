@@ -12,7 +12,7 @@ import (
 )
 
 // POST /identity — change the page-visible identity (IANA timezone, BCP-47
-// locale) of a live session.
+// locale, prefers-color-scheme theme) of a live session.
 //
 // The container env (ISOLA_SESSION_TZ / ISOLA_SESSION_LOCALE) is read once at
 // boot, so a warm-pool container is baked with the pool's identity. The backend
@@ -54,6 +54,7 @@ func handleIdentity(w http.ResponseWriter, r *http.Request) {
 	var payload struct {
 		Timezone string `json:"timezone"`
 		Locale   string `json:"locale"`
+		Theme    string `json:"theme"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
@@ -75,13 +76,18 @@ func handleIdentity(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid locale", http.StatusBadRequest)
 		return
 	}
+	theme := normalizeTheme(payload.Theme)
+	if theme == "" && strings.TrimSpace(payload.Theme) != "" {
+		http.Error(w, "invalid theme", http.StatusBadRequest)
+		return
+	}
 	if activeIdentity == nil {
 		http.Error(w, "identity unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	targets, err := activeIdentity.SetIdentity(timezone, locale)
+	targets, err := activeIdentity.SetIdentity(timezone, locale, theme)
 	if err != nil {
-		log.Printf("identity: set %q/%q: %v", timezone, locale, err)
+		log.Printf("identity: set %q/%q/%q: %v", timezone, locale, theme, err)
 		http.Error(w, truncateForLog(err.Error()), http.StatusBadGateway)
 		return
 	}
@@ -89,6 +95,7 @@ func handleIdentity(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"timezone": timezone,
 		"locale":   locale,
+		"theme":    theme,
 		"targets":  targets,
 	})
 }
