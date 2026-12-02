@@ -31,6 +31,9 @@ export type ViewerToolbarProps = {
   status: string;
   torEnabled?: boolean;
   torCountry?: string;
+  /** Exit relay the Tor circuit uses (empty when unknown). */
+  torExitIp?: string;
+  torExitCountry?: string;
   /** Stored launch parameters, shown on hover over the session id. */
   sessionParams: SessionParams;
   extendAvailable: boolean;
@@ -82,7 +85,7 @@ export type ViewerToolbarProps = {
 export function ViewerToolbar(props: ViewerToolbarProps) {
   const {
     hideToolbar, id, showOverlay, statusText, isReconnecting, isConnected, isola, viewerCount,
-    remainingSec, isUnlimited, status, torEnabled, torCountry, sessionParams, extendAvailable, viewOnly, onExtend, isFullscreen,
+    remainingSec, isUnlimited, status, torEnabled, torCountry, torExitIp, torExitCountry, sessionParams, extendAvailable, viewOnly, onExtend, isFullscreen,
     tabBarSlotRef, rendererStallVisible, rendererStalledSec, captureStallVisible, clipboardSynced,
     menuOpen, setMenuOpen, audioMuted, toggleAudio, toggleFullscreen, debugEnabled,
     toggleDebug, networkCaptureEnabled, captureEnabled, captureState, captureStatus,
@@ -172,7 +175,9 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
               className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-mono uppercase tracking-wider text-purple-700 ring-1 ring-inset ring-purple-500/40 bg-purple-500/10 dark:text-purple-300 shrink-0 transition-opacity duration-700 ease-out motion-reduce:transition-none ${
                 torVisible ? 'opacity-100' : 'opacity-0'
               }`}
-              title={`This session's traffic is routed through Tor${torCountry ? ` (exit: ${torCountry})` : ''}`}
+              title={torExitIp
+                ? `This session's traffic exits Tor at ${torExitIp}${torExitCountry ? ` (${torExitCountry.toUpperCase()})` : ''}, as of session start`
+                : `This session's traffic is routed through Tor${torCountry ? ` (exit: ${torCountry})` : ''}`}
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -187,7 +192,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                 <circle cx="12" cy="12" r="6" />
                 <circle cx="12" cy="12" r="2" />
               </svg>
-              Tor{torCountry ? ` · ${torCountry}` : ''}
+              Tor{torExitCountry || torCountry ? ` · ${torExitCountry || torCountry}` : ''}
             </span>
           )}
           {showOverlay && (

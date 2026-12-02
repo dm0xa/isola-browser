@@ -75,6 +75,10 @@ export default function ViewerPage() {
   // but a ref cannot re-render the badge).
   const [torEnabled, setTorEnabled] = useState(false);
   const [torCountry, setTorCountry] = useState('');
+  // The exit relay the circuit actually uses, read when the session became
+  // ready. Empty until known; the badge then falls back to the requested country.
+  const [torExitIp, setTorExitIp] = useState('');
+  const [torExitCountry, setTorExitCountry] = useState('');
   // Launch parameters as the server stored them: the id chip's hover text and
   // the debug report read this one object, so they cannot disagree.
   const [sessionParams, setSessionParams] = useState<SessionParams>(EMPTY_SESSION_PARAMS);
@@ -470,6 +474,8 @@ export default function ViewerPage() {
         if (typeof data.tor_country === 'string') {
           setTorCountry(data.tor_country);
         }
+        setTorExitIp(typeof data.tor_exit_ip === 'string' ? data.tor_exit_ip : '');
+        setTorExitCountry(typeof data.tor_exit_country === 'string' ? data.tor_exit_country : '');
         // Latest stored launch parameters (toolbar hover + debug report). The
         // helper returns the previous object when nothing changed, so the 1 Hz
         // poll does not re-render the toolbar on every tick.
@@ -1025,6 +1031,8 @@ export default function ViewerPage() {
         status={status}
         torEnabled={torEnabled}
         torCountry={torCountry}
+        torExitIp={torExitIp}
+        torExitCountry={torExitCountry}
         sessionParams={sessionParams}
         extendAvailable={extendAvailable}
         viewOnly={viewOnly}
