@@ -54,6 +54,10 @@ type Orchestrator struct {
 	// channels can fail at the same instant, and two finalizations would stop
 	// the container twice and write the terminate audit twice.
 	reaping sync.Map // sessionID -> struct{}
+
+	// finalizing: a DELETE, a reaper and the health checker can all reach one
+	// session; only the first runs the teardown and its hooks.
+	finalizing sync.Map // sessionID -> struct{}
 }
 
 // containerMissLimit is how many consecutive probes must report a container
@@ -347,7 +351,9 @@ func (o *Orchestrator) CreateSession(ctx context.Context, params CreateSessionPa
 		image = config.DefaultBrowserImage
 	}
 
-	cmdArgs := []string{"run", "-d", "--rm",
+	// No --rm: a container that dies on its own keeps its logs until
+	// TerminateSession removes it, so logContainerExit can record why.
+	cmdArgs := []string{"run", "-d",
 		"--name", name,
 		"-e", "START_URL=" + params.TargetURL,
 		"-e", "SESSION_ID=" + params.SessionID,
@@ -547,6 +553,15 @@ func (o *Orchestrator) FinalizeRunningSession(ctx context.Context, st *store.Mem
 		return
 	}
 	sid := sess.ID.String()
+	if _, busy := o.finalizing.LoadOrStore(sid, struct{}{}); busy {
+		log.Debug().Str("session_id", sid).Msg("session: terminate already in progress")
+		return
+	}
+	defer o.finalizing.Delete(sid)
+	o.containerMisses.Delete(sid)
+	if cur, _ := st.GetSession(ctx, sess.ID); cur != nil && cur.Status == models.SessionStatusTerminated {
+		return // a caller holding a stale copy; the teardown already ran
+	}
 	log.Info().Str("session_id", sid).Msg("session: terminate")
 
 	// The container is still alive here: capture (or another consumer) gets its
@@ -603,6 +618,7 @@ func (o *Orchestrator) FinalizeIfContainerGone(ctx context.Context, st *store.Me
 
 	log.Warn().Str("session_id", sid).Str("container_id", sess.ContainerID).
 		Msg("relay: refused, finalizing")
+	o.logContainerExit(ctx, sess.ContainerID, sid)
 	o.containerMisses.Delete(sid)
 	s := *sess
 	o.FinalizeRunningSession(ctx, st, cache, &s)
@@ -619,22 +635,30 @@ func (o *Orchestrator) TerminateSession(ctx context.Context, containerID string)
 
 	log.Info().Str("container_id", containerID).Msg("container: terminate")
 
-	cmd := o.dockerCmd(ctx, "stop", "-t", "3", containerID)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
+	if out, err := o.dockerCmd(ctx, "stop", "-t", "3", containerID).CombinedOutput(); err != nil && !containerAbsent(string(out)) {
 		log.Warn().Err(err).Str("output", string(out)).Str("container_id", containerID).Msg("docker stop: force remove")
-	} else {
-		// Containers run with --rm, so a successful stop already removed it.
-		// `rm -f` on a vanished container is safe but costs another CLI spawn
-		// (~35 ms measured) on every session teardown.
-		return nil
 	}
-
-	// Force remove to ensure cleanup (safe even if already removed via --rm)
-	rmCmd := o.dockerCmd(ctx, "rm", "-f", containerID)
-	rmCmd.CombinedOutput()
-
+	if out, err := o.dockerCmd(ctx, "rm", "-f", containerID).CombinedOutput(); err != nil && !containerAbsent(string(out)) {
+		log.Warn().Err(err).Str("output", string(out)).Str("container_id", containerID).Msg("docker rm")
+	}
 	return nil
+}
+
+// logContainerExit records why a container stopped on its own: exit code,
+// OOM kill and its last log lines. Call it before TerminateSession removes it.
+func (o *Orchestrator) logContainerExit(ctx context.Context, containerID, sessionID string) {
+	if containerID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	state, _ := o.dockerCmd(ctx, "inspect", "--format",
+		"exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}} finished={{.State.FinishedAt}}", containerID).Output()
+	logs, _ := o.dockerCmd(ctx, "logs", "--tail", "30", containerID).CombinedOutput()
+	log.Warn().Str("session_id", sessionID).Str("container_id", containerID).
+		Str("state", strings.TrimSpace(string(state))).
+		Str("last_logs", strings.TrimSpace(string(logs))).
+		Msg("container exited on its own")
 }
 
 // ResizeSessionDisplay talks to the streamer's HTTP port: the sandbox image ships no curl.
@@ -670,7 +694,7 @@ func (o *Orchestrator) ResizeSessionDisplay(ctx context.Context, containerHost s
 // WaitForStream waits until the isola-streamer health endpoint is ready. A
 // non-empty containerID turns the wait into a liveness check as well: the
 // sandbox entrypoint can exit on its own (Tor bootstrap gate, browser crash),
-// and a --rm container is then gone long before the deadline, so polling the
+// and the container is then stopped long before the deadline, so polling the
 // published port would only burn the rest of the budget and report the wrong
 // cause.
 func (o *Orchestrator) WaitForStream(ctx context.Context, containerID, host string, port int, streamMode string, browserType string, timeout time.Duration) error {

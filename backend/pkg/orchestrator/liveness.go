@@ -11,7 +11,7 @@ import (
 // ErrSandboxExited classifies a launch failure where the sandbox container
 // stopped on its own while the backend was still waiting for its streamer. The
 // entrypoint is what exits: the Tor bootstrap gate fails closed after its
-// deadline, or the browser process dies. A --rm container is then gone, so
+// deadline, or the browser process dies. The container has then stopped, so
 // without this check the streamer wait would spend the rest of its deadline
 // dialing a container that no longer exists and blame the streamer.
 var ErrSandboxExited = errors.New("sandbox exited before its stream was ready")
@@ -52,7 +52,7 @@ func (o *Orchestrator) containerExited(ctx context.Context, containerID string) 
 		// Docker answered: only an explicit "false" is a dead container.
 		return strings.TrimSpace(string(out)) == "false"
 	}
-	// Docker failed. "No such container" is the --rm aftermath of an exit;
+	// Docker failed. "No such container" means it was already removed;
 	// every other error (daemon down, context deadline) says nothing about
 	// this sandbox.
 	return containerAbsent(string(out))

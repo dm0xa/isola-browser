@@ -364,6 +364,9 @@ func (p *WarmPool) Claim(ctx context.Context, resolution string, fps int, tor bo
 		}
 		log.Warn().Err(err).Str("container_id", claimed.info.ContainerID).
 			Msg("warm pool: claim probe, discarded")
+		if p.orch != nil {
+			p.orch.logContainerExit(ctx, claimed.info.ContainerID, "")
+		}
 		p.clearPending(claimed.info.ContainerID)
 		p.terminate(context.Background(), claimed.info.ContainerID)
 		p.replenish(ctx)
