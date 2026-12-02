@@ -6,6 +6,8 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-02
+
 ### Fixed
 
 - The viewer's session menu is grouped with dividers, its rows name what they
@@ -808,7 +810,8 @@ publishes the section matching the tag.
 Initial release: a Go control plane that boots a disposable Docker sandbox
 running offscreen Chromium.
 
-[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.10.1...HEAD
+[1.10.1]: https://github.com/dm0xa/isola-browser/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/dm0xa/isola-browser/compare/v1.9.3...v1.10.0
 [1.9.3]: https://github.com/dm0xa/isola-browser/compare/v1.9.2...v1.9.3
 [1.9.2]: https://github.com/dm0xa/isola-browser/compare/v1.9.1...v1.9.2
