@@ -12,7 +12,7 @@ import type { ToolbarButton } from '../../plugins/types';
 import type { CaptureStatus, CaptureStopResult } from '../../lib/captureApi';
 import { formatBytes, formatDuration } from '../../lib/captureFormat';
 import type { CaptureState } from '../../hooks/useCaptureRecording';
-import { ViewerMenuItem } from './ViewerMenuItem';
+import { MenuDivider, ViewerMenuItem } from './ViewerMenuItem';
 import { useArmedClick } from './useArmedClick';
 import { useRecordingElapsed } from './useRecordingElapsed';
 import { sessionParamsTooltip, type SessionParams } from '../../lib/sessionParams';
@@ -355,7 +355,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                   )}
                   <ViewerMenuItem
                     icon={<Bug size={15} />}
-                    label={debugEnabled ? 'Hide debug overlay' : 'Show debug overlay'}
+                    label="Debug overlay"
                     dimmed
                     toggled={debugEnabled}
                     onClick={() => { setMenuOpen(false); toggleDebug(); }}
@@ -371,7 +371,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                       <div className="min-w-0 flex-1">
                         <ViewerMenuItem
                           icon={<Activity size={15} />}
-                          label={netPanel !== 'off' ? 'Hide network panel' : 'Show network panel'}
+                          label="Network panel"
                           dimmed
                           toggled={netPanel !== 'off'}
                           onClick={() => {
@@ -394,6 +394,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                       </button>
                     </div>
                   )}
+                  <MenuDivider />
                   {/* Resource capture: downloads every response body the
                       sandbox fetches into a host-side archive, reviewable
                       after the session is gone. Disabled (not hidden) when the
@@ -405,6 +406,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                       label={captureState === 'recording' ? 'Stop recording' : captureState === 'stopped' ? 'Recording saved' : 'Record resources'}
                       dimmed
                       toggled={captureState === 'recording'}
+                      title={!captureEnabled ? 'Resource capture is off on this deployment' : !isConnected ? 'Available once the stream connects' : undefined}
                       disabled={
                         !captureEnabled ||
                         !isConnected ||
@@ -424,9 +426,10 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                       <div className="min-w-0 flex-1">
                         <ViewerMenuItem
                           icon={<Download size={15} />}
-                          label={capturePanel !== 'off' ? 'Hide saved files' : 'Saved files'}
+                          label="Saved files"
                           dimmed
                           toggled={capturePanel !== 'off'}
+                          title={!captureHasKey ? 'Record resources first to save files here' : 'Show the saved files beside the stream'}
                           disabled={!captureEnabled || !captureHasKey}
                           onClick={() => { setMenuOpen(false); onToggleCapturePanel(); }}
                         />
@@ -443,39 +446,31 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                       </button>
                     </div>
                   )}
+                  <MenuDivider />
                   {/* Live custom data: cookies, request headers and web
                       storage pushed into the running page. Owner-only —
                       a view-only share link has no session token. */}
                   {!viewOnly && (
                     <ViewerMenuItem
                       icon={<Cookie size={15} />}
-                      label="Custom data…"
+                      label="Send custom data…"
                       dimmed
                       disabled={!isConnected}
+                      title={isConnected ? undefined : 'Available once the stream connects'}
                       onClick={() => { setMenuOpen(false); onOpenSessionData(); }}
                     />
-                  )}
-                  {/* Stream quality (isola): adaptive Auto is the only mode
-                      exposed, so the row is informational — no selected state. */}
-                  {/* Stream quality is adaptive (Auto only), so this is a status
-                      line rather than a selectable row. */}
-                  {isConnected && (
-                    <div role="none" className="px-3 py-1.5 text-[11px] tabular-nums text-zinc-500 dark:text-gray-500">
-                      Quality: Auto · {isola.metrics.netQuality}
-                      {isola.metrics.rttMs !== null ? ` · RTT ${isola.metrics.rttMs} ms` : ''}
-                    </div>
                   )}
                   {!viewOnly && (
                     <ViewerMenuItem
                       icon={shareCopied ? <Check size={15} /> : <Share2 size={15} />}
-                      label={shareCopied ? 'Share link copied' : 'Share session link'}
+                      label={shareCopied ? 'Link copied' : 'Copy share link'}
                       dimmed
                       onClick={() => { setMenuOpen(false); void handleShare(); }}
                     />
                   )}
                   {/* Dynamic plugin toolbar buttons (kept in the menu, same order as before) */}
                   {toolbarButtons.length > 0 && (
-                    <div className="my-1 h-px bg-zinc-200/70 dark:bg-gray-700/70" />
+                    <MenuDivider />
                   )}
                   {toolbarButtons.map((btn) => (
                     <div key={btn.id} className="px-1 py-0.5">
@@ -484,7 +479,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                   ))}
                   {!viewOnly && (
                     <>
-                      <div className="my-1 h-px bg-zinc-200/70 dark:bg-gray-700/70" />
+                      <MenuDivider />
                       <ViewerMenuItem
                         icon={<RotateCw size={15} className={restarting ? 'animate-spin' : ''} />}
                         label={restarting ? 'Restarting session…' : 'Restart session'}
@@ -493,6 +488,14 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                         onClick={() => { setMenuOpen(false); void handleRestart(); }}
                       />
                     </>
+                  )}
+                  {/* Stream status: adaptive quality is Auto-only, so it is
+                      a read-out, not a row. */}
+                  {isConnected && (
+                    <div className="mt-1 border-t border-zinc-200/70 dark:border-gray-700/70 px-3 py-1.5 text-[11px] tabular-nums text-zinc-500 dark:text-gray-500">
+                      Auto quality · {isola.metrics.netQuality}
+                      {isola.metrics.rttMs !== null ? ` · RTT ${isola.metrics.rttMs} ms` : ''}
+                    </div>
                   )}
                 </div>
               </>
@@ -528,7 +531,6 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
               }`}
             >
               <X size={16} />
-              {endArmed && <span className="ml-1 text-[11px] font-medium leading-none">End?</span>}
             </button>
           )}
         </div>

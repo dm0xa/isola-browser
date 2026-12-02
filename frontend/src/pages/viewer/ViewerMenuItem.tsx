@@ -8,6 +8,7 @@ export function ViewerMenuItem({
   toggled,
   disabled,
   static: isStatic,
+  title,
   onClick,
 }: {
   icon: ReactNode;
@@ -18,6 +19,8 @@ export function ViewerMenuItem({
   disabled?: boolean;
   /** Informational row: same look as dimmed, no hover or click. */
   static?: boolean;
+  /** Hover hint; use it to say why a disabled row is unavailable. */
+  title?: string;
   onClick?: () => void;
 }) {
   const labelColor = destructive
@@ -45,12 +48,13 @@ export function ViewerMenuItem({
     );
   }
 
-  return (
+  const row = (
     <button
       // A toggle row shows its state only by colour; expose it to assistive tech.
       role={toggled === undefined ? 'menuitem' : 'menuitemcheckbox'}
       aria-checked={toggled === undefined ? undefined : toggled}
       disabled={disabled}
+      title={title}
       onClick={onClick}
       className={`${rowClass} transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
         toggled ? '' : 'hover:bg-zinc-100 dark:hover:bg-gray-800'
@@ -62,4 +66,20 @@ export function ViewerMenuItem({
       <span className="flex-1 truncate">{label}</span>
     </button>
   );
+
+  // A disabled button swallows hover, so some browsers never show its title.
+  // The wrapper carries the hint instead.
+  if (disabled && title) {
+    return (
+      <span className="block" title={title}>
+        {row}
+      </span>
+    );
+  }
+  return row;
+}
+
+/** Rule between menu groups; `role="separator"` keeps it out of the item count. */
+export function MenuDivider() {
+  return <div role="separator" className="my-1 h-px bg-zinc-200/70 dark:bg-gray-700/70" />;
 }

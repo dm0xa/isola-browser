@@ -189,11 +189,10 @@ describe('ViewerToolbar capture row', () => {
 
   it('marks the Saved files row toggled while the panel is open', () => {
     renderToolbar({ capturePanel: 'side' });
-    // The label flips to Hide while the panel is docked, matching the
-    // network row's wording.
-    const row = screen.getByRole('menuitemcheckbox', { name: /Hide saved files/ });
+    // The label stays fixed; the checked state shows the panel is docked.
+    const row = screen.getByRole('menuitemcheckbox', { name: /Saved files/ });
     expect(row).toBeEnabled();
-    expect(screen.queryByRole('menuitemcheckbox', { name: /^Saved files$/ })).toBeNull();
+    expect(row).toHaveAttribute('aria-checked', 'true');
   });
 
   it('disables the Saved files row without an archive key or capture support', () => {
@@ -209,7 +208,7 @@ describe('ViewerToolbar capture row', () => {
     const onOpenSessionData = vi.fn();
     renderToolbar({ onOpenSessionData });
 
-    const row = screen.getByRole('menuitem', { name: /Custom data/ });
+    const row = screen.getByRole('menuitem', { name: /Send custom data/ });
     expect(row).toBeEnabled();
 
     fireEvent.click(row);
@@ -218,11 +217,11 @@ describe('ViewerToolbar capture row', () => {
 
   it('hides Custom data from a view-only share and disables it while disconnected', () => {
     renderToolbar({ viewOnly: true });
-    expect(screen.queryByRole('menuitem', { name: /Custom data/ })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /Send custom data/ })).toBeNull();
     cleanup();
 
     renderToolbar({ isConnected: false });
-    expect(screen.getByRole('menuitem', { name: /Custom data/ })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: /Send custom data/ })).toBeDisabled();
   });
 
   it('shows the stored launch parameters on hover over the session id', () => {

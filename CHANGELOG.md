@@ -6,6 +6,12 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- The viewer's session menu is grouped with dividers, its rows name what they
+  toggle ("Debug overlay", "Network panel", "Saved files"), disabled rows say
+  why on hover, and the stream quality reads out at the bottom.
+
 ## [1.10.0] - 2026-12-02
 
 ### Added
