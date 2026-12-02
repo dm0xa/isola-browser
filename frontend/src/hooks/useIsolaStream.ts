@@ -2442,6 +2442,9 @@ export function useIsolaStream(defaultTargetUrl?: string) {
         // The strip is local chrome: its chips are focusable (role=tab), and a
         // key aimed at a chip must never be relayed into the remote page.
         if (t && t.closest('#isola-tabbar')) return;
+        // The session menu is local chrome too: its arrow/Escape keys drive
+        // focus and must not be relayed into the remote page.
+        if (t && t.closest('[role="menu"]')) return;
         if (t && !onIme && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) {
           return;
         }

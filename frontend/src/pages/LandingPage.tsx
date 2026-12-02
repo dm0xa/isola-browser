@@ -1,6 +1,6 @@
 import { useCallback, useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { MonitorDown, X } from 'lucide-react';
+import { ChevronDown, Moon, MonitorDown, Settings, Sun, X } from 'lucide-react';
 import { useConfig } from '../hooks/useConfig';
 import { useInstallPrompt } from '../hooks/useInstallPrompt';
 import { useTheme } from '../lib/ThemeContext';
@@ -109,6 +109,8 @@ export default function LandingPage() {
   const { available: installAvailable, install: promptInstall, dismiss: dismissInstall } = useInstallPrompt();
   const { theme, toggle: toggleTheme } = useTheme();
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuPanelRef = useRef<HTMLDivElement>(null);
+  const settingsBtnRef = useRef<HTMLButtonElement>(null);
   const searchError = searchParams.get('error');
   useEffect(() => {
     // Do NOT keep stale launch-paste errors across page reloads / navigations.
@@ -213,6 +215,11 @@ export default function LandingPage() {
 
   useEffect(() => {
     const text = 'isola';
+    // Reduced-motion users get the finished word at once, without the typing.
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setDisplayedText(text);
+      return;
+    }
     let i = 0;
     const interval = setInterval(() => {
       if (i <= text.length) {
@@ -226,6 +233,8 @@ export default function LandingPage() {
   }, []);
 
   useEffect(() => {
+    // Reduced-motion users keep a steady cursor instead of a blink.
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     const interval = setInterval(() => setShowCursor((c) => !c), 530);
     return () => clearInterval(interval);
   }, []);
@@ -239,6 +248,30 @@ export default function LandingPage() {
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
+  }, [menuOpen]);
+
+  // Keyboard use of the settings menu: Escape closes it and returns focus to
+  // the gear; arrow keys move between its buttons.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        settingsBtnRef.current?.focus();
+        return;
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const items = Array.from(menuPanelRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
+      if (items.length === 0) return;
+      e.preventDefault();
+      const i = items.indexOf(document.activeElement as HTMLButtonElement);
+      const next = e.key === 'ArrowDown'
+        ? (i + 1) % items.length
+        : i <= 0 ? items.length - 1 : i - 1;
+      items[next].focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, [menuOpen]);
 
   useEffect(() => {
@@ -316,16 +349,7 @@ export default function LandingPage() {
           className="text-zinc-500 hover:text-zinc-700 dark:text-gray-600 dark:hover:text-gray-300 transition-colors"
           title={theme === 'dark' ? 'Switch to light' : 'Switch to dark'}
         >
-          {theme === 'dark' ? (
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-5 h-5">
-              <circle cx="12" cy="12" r="5" />
-              <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
-            </svg>
-          ) : (
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-5 h-5">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-            </svg>
-          )}
+          {theme === 'dark' ? <Sun className="w-5 h-5" aria-hidden /> : <Moon className="w-5 h-5" aria-hidden />}
         </button>
       </div>
       <div className="text-center mb-2">
@@ -363,23 +387,30 @@ export default function LandingPage() {
             placeholder="Enter URL..."
             value={url}
             onChange={(e) => { setUrl(e.target.value); setError(''); if (searchParams.has('error')) setSearchParams({}); }}
-            className="flex-1 bg-transparent text-zinc-800 dark:text-[#aea2a2] text-sm placeholder-zinc-500 dark:placeholder-white/50 focus:outline-hidden py-1"
+            className="flex-1 bg-transparent text-zinc-800 dark:text-[#aea2a2] text-base sm:text-sm placeholder-zinc-500 dark:placeholder-white/50 focus:outline-hidden py-1"
             autoFocus={!(me && me.apps.length > 0)}
           />
+          <span
+            className="shrink-0 max-w-[9rem] truncate pb-1 text-[10px] tabular-nums text-zinc-500 dark:text-gray-600"
+            title="Settings for the next launch"
+          >
+            {resolutions.find((r) => r.value === resolution)?.label ?? resolution}
+            {torEnabled ? ' · Tor' : ''}
+          </span>
           <div className="relative" ref={menuRef}>
             <button
+              ref={settingsBtnRef}
               type="button"
               onClick={() => setMenuOpen(!menuOpen)}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
               className="text-gray-400 hover:text-gray-700 dark:text-gray-500 dark:hover:text-white transition-colors pb-0.5"
               title="Settings"
             >
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
+              <Settings className="w-4 h-4" aria-hidden />
             </button>
             {menuOpen && (
-              <div className="absolute bottom-full left-0 mb-1 bg-zinc-200 dark:bg-gray-800 border border-zinc-400 dark:border-gray-700 rounded-lg py-1 shadow-xl z-50 min-w-[240px]">
+              <div ref={menuPanelRef} role="menu" className="absolute bottom-full left-0 mb-1 bg-zinc-200 dark:bg-gray-800 border border-zinc-400 dark:border-gray-700 rounded-lg py-1 shadow-xl z-50 min-w-[240px]">
                 {resolutionVisible && (
                   <>
                     <div className="px-3 py-1 text-[10px] text-gray-500 dark:text-gray-600 uppercase tracking-wider">Resolution</div>
@@ -481,19 +512,7 @@ export default function LandingPage() {
                   <span className={`truncate text-[10px] ${advancedOpen ? 'opacity-70' : 'opacity-50'}`}>
                     {identitySummary(locale, timezone)}
                   </span>
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    className={`h-3 w-3 shrink-0 transition-transform ${advancedOpen ? 'rotate-180' : ''}`}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden
-                  >
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
+                  <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${advancedOpen ? 'rotate-180' : ''}`} aria-hidden />
                 </button>
                 {advancedOpen && (
                   <div id="isola-advanced" className="flex flex-col gap-1.5 px-3 pt-1 pb-2">
@@ -535,7 +554,7 @@ export default function LandingPage() {
             <button
               type="submit"
               disabled={!url.trim() || !backendOk}
-              className="text-sm text-zinc-700 hover:text-zinc-900 dark:text-[#aea2a2] dark:hover:text-white disabled:opacity-40 transition-colors pb-1"
+              className="text-sm text-zinc-700 hover:text-zinc-900 dark:text-[#aea2a2] dark:hover:text-white disabled:opacity-40 transition-colors pb-1 px-2 py-1 rounded focus-visible:ring-2 focus-visible:ring-zinc-500 focus:outline-hidden"
               title={backendOk ? '' : 'Backend unreachable — start the server or check your connection'}
             >
               Open →
@@ -557,12 +576,17 @@ export default function LandingPage() {
           </span>
         </div>
         )}
+        {!backendOk && (
+          <p role="status" className="mt-3 text-red-400 text-sm text-center">
+            Backend unreachable — start the server or check your connection
+          </p>
+        )}
         {error && (
           <p className="mt-3 text-red-400 text-sm text-center">{error}</p>
         )}
 
         {me && me.apps.length > 0 && (
-          <div className={`grid gap-3 ${me.hide_address_bar ? 'grid-cols-3 mt-4' : 'grid-cols-3 mt-8'}`}>
+          <div className={`grid gap-3 grid-cols-2 sm:grid-cols-3 ${me.hide_address_bar ? 'mt-4' : 'mt-8'}`}>
             {me.apps.map((app) => {
               const launch = (e: React.MouseEvent) => {
                 e.preventDefault();
@@ -574,7 +598,7 @@ export default function LandingPage() {
                   href={app.url}
                   onClick={launch}
                   className="flex flex-col items-center gap-2 px-3 py-4 rounded-xl border border-zinc-300 dark:border-gray-800
-                             bg-zinc-100/60 dark:bg-gray-900/60 hover:border-zinc-500 dark:hover:border-gray-600
+                             bg-zinc-100/60 dark:bg-gray-900/60 hover:border-zinc-500 dark:hover:border-gray-600 focus-visible:ring-2 focus-visible:ring-zinc-500 focus:outline-hidden
                              transition-colors"
                   title={app.url}
                 >
@@ -595,9 +619,6 @@ export default function LandingPage() {
             }`}
             title={backendOk ? 'Backend reachable' : 'Backend unreachable — start the server or check your connection'}
           />
-          <span className={backendOk ? '' : 'text-red-400/80 dark:text-red-500/70'}>
-            {backendOk ? '' : ''}
-          </span>
           {/* Absolutely positioned on purpose: the chip must not take part in
               the footer's flex layout, or the centred version line would slide
               sideways as it fades in. */}

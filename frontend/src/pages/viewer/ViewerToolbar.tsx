@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import {
   Share2, X, Check, RotateCw, Bug, Maximize2, Minimize2, MoreVertical,
-  Activity, Gauge, SignalHigh, SignalLow, SignalMedium, ExternalLink, AlertTriangle, Circle, Download, Cookie,
+  Activity, SignalHigh, SignalLow, SignalMedium, ExternalLink, AlertTriangle, Circle, Download, Cookie, Eye,
 } from 'lucide-react';
 import { AudioToggleButton } from '../../components/AudioToggleButton';
 import { IsolaLogo } from '../../components/IsolaLogo';
@@ -10,9 +10,11 @@ import SessionTimeControl from '../../components/SessionTimeControl';
 import type { useIsolaStream } from '../../hooks/useIsolaStream';
 import type { ToolbarButton } from '../../plugins/types';
 import type { CaptureStatus, CaptureStopResult } from '../../lib/captureApi';
-import { elapsedSeconds, formatBytes, formatDuration } from '../../lib/captureFormat';
+import { formatBytes, formatDuration } from '../../lib/captureFormat';
 import type { CaptureState } from '../../hooks/useCaptureRecording';
 import { ViewerMenuItem } from './ViewerMenuItem';
+import { useArmedClick } from './useArmedClick';
+import { useRecordingElapsed } from './useRecordingElapsed';
 import { sessionParamsTooltip, type SessionParams } from '../../lib/sessionParams';
 
 export type ViewerToolbarProps = {
@@ -110,16 +112,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
   }, [torEnabled]);
   // The REC chip counts up locally between status polls (the hook only polls
   // every 5 s); `now` re-renders it once a second while recording.
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => {
-    if (captureState !== 'recording') return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [captureState]);
-  const recElapsed = captureState === 'recording'
-    ? elapsedSeconds(captureStatus?.started_at, now)
-    : null;
+  const recElapsed = useRecordingElapsed(captureState === 'recording', captureStatus?.started_at);
   // A recording is one-shot per session. After Stop (or after reloading a
   // viewer for a recording started elsewhere) the archive is final, so the row
   // reports it as saved instead of offering a start the backend refuses.
@@ -129,37 +122,34 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
   // it stays armed, actually ends. A stray single click no longer kills the
   // session. A quick double-click still counts, because the first click arms
   // and the second lands inside the window.
-  const [endArmed, setEndArmed] = React.useState(false);
-  const endArmedRef = React.useRef(false);
-  const endBtnRef = React.useRef<HTMLButtonElement>(null);
-  const disarmEnd = React.useCallback(() => {
-    endArmedRef.current = false;
-    setEndArmed(false);
-  }, []);
+  const { armed: endArmed, buttonRef: endBtnRef, onClick: onEndClick } = useArmedClick(handleEndSession);
+  // Keyboard use of the session menu: focus moves into it on open, Escape
+  // closes it and returns focus to the ⋮ trigger, arrow keys walk its rows.
+  const menuTriggerRef = React.useRef<HTMLButtonElement>(null);
+  const menuPanelRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
-    if (!endArmed) return;
-    const timer = setTimeout(disarmEnd, 1800);
-    const onPointer = (e: MouseEvent) => {
-      if (endBtnRef.current && endBtnRef.current.contains(e.target as Node)) return;
-      disarmEnd();
+    if (!menuOpen) return;
+    const rows = () => Array.from(menuPanelRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
+    rows()[0]?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        menuTriggerRef.current?.focus();
+        return;
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const items = rows();
+      if (items.length === 0) return;
+      e.preventDefault();
+      const i = items.indexOf(document.activeElement as HTMLButtonElement);
+      const next = e.key === 'ArrowDown'
+        ? (i + 1) % items.length
+        : i <= 0 ? items.length - 1 : i - 1;
+      items[next].focus();
     };
-    window.addEventListener('mousedown', onPointer, true);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('mousedown', onPointer, true);
-    };
-  }, [endArmed, disarmEnd]);
-  const onEndClick = () => {
-    // Ref, not state: the second click of a double-click can arrive before
-    // the re-render that would show the armed state.
-    if (!endArmedRef.current) {
-      endArmedRef.current = true;
-      setEndArmed(true);
-      return;
-    }
-    disarmEnd();
-    handleEndSession();
-  };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen, setMenuOpen]);
   if (hideToolbar) return null;
   return (
         <div className="flex items-center px-4 py-1 bg-zinc-100 dark:bg-gray-900 shrink-0 relative z-50">
@@ -169,7 +159,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
         </Link>
         <div className="flex items-center gap-2">
           <span
-            className="cursor-help font-mono text-xs text-zinc-600 dark:text-gray-500"
+            className="hidden sm:inline cursor-help font-mono text-xs text-zinc-600 dark:text-gray-500"
             title={sessionParamsTooltip(id, sessionParams)}
           >
             {id?.slice(0, 8)}
@@ -225,7 +215,8 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
             </span>
           )}
           {viewerCount > 0 && (
-            <span className="text-xs text-zinc-500 dark:text-gray-400 font-mono ml-1" title={`${viewerCount} watcher${viewerCount !== 1 ? 's' : ''}`}>
+            <span className="hidden sm:flex items-center gap-1 text-xs text-zinc-500 dark:text-gray-400 font-mono ml-1" title={`${viewerCount} watcher${viewerCount !== 1 ? 's' : ''}`}>
+              <Eye size={12} aria-hidden />
               {viewerCount}
             </span>
           )}
@@ -312,7 +303,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
             </span>
           )}
           {clipboardSynced && (
-            <span className="text-xs text-emerald-600 dark:text-emerald-400 font-mono transition-opacity mr-1">Synced</span>
+            <span className="hidden sm:inline text-xs text-emerald-600 dark:text-emerald-400 font-mono transition-opacity mr-1">Synced</span>
           )}
 
           <AudioToggleButton
@@ -328,6 +319,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
               out. */}
           <div className="relative">
             <button
+              ref={menuTriggerRef}
               onClick={() => setMenuOpen((v) => !v)}
               title="Session actions"
               aria-label="Session actions"
@@ -349,6 +341,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                   onContextMenu={(e) => { e.preventDefault(); setMenuOpen(false); }}
                 />
                 <div
+                  ref={menuPanelRef}
                   role="menu"
                   className="absolute right-0 top-full z-50 mt-1 w-52 overflow-hidden rounded-xl border border-zinc-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 py-1 shadow-2xl backdrop-blur-sm text-[13px]"
                 >
@@ -464,13 +457,13 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                   )}
                   {/* Stream quality (isola): adaptive Auto is the only mode
                       exposed, so the row is informational — no selected state. */}
+                  {/* Stream quality is adaptive (Auto only), so this is a status
+                      line rather than a selectable row. */}
                   {isConnected && (
-                    <ViewerMenuItem
-                      icon={<Gauge size={15} />}
-                      label="Quality (Auto)"
-                      dimmed
-                      static
-                    />
+                    <div role="none" className="px-3 py-1.5 text-[11px] tabular-nums text-zinc-500 dark:text-gray-500">
+                      Quality: Auto · {isola.metrics.netQuality}
+                      {isola.metrics.rttMs !== null ? ` · RTT ${isola.metrics.rttMs} ms` : ''}
+                    </div>
                   )}
                   {!viewOnly && (
                     <ViewerMenuItem
@@ -535,6 +528,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
               }`}
             >
               <X size={16} />
+              {endArmed && <span className="ml-1 text-[11px] font-medium leading-none">End?</span>}
             </button>
           )}
         </div>

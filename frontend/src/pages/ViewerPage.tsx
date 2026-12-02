@@ -12,6 +12,7 @@ import { fetchSessionIntel, type DocumentHeaders, type IntelFetch } from '../lib
 import { clearSessionToken, consumeSessionTokenFromUrl, getSessionToken, storeSessionToken } from '../lib/sessionToken';
 import { endLaunch, setLaunchStatus, useLaunchProgress } from '../lib/launchProgress';
 import { useSessionTimer } from './viewer/useSessionTimer';
+import { useFullscreen } from './viewer/useFullscreen';
 import { useCaptureRecording } from '../hooks/useCaptureRecording';
 import { getArchiveKey } from '../lib/captureApi';
 import { useIsolaMonitorEvents } from './viewer/useIsolaMonitorEvents';
@@ -59,7 +60,9 @@ export default function ViewerPage() {
   };
   const [shareCopied, setShareCopied] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  // Lets the toolbar add an exit control and fold the browser chrome (tabs +
+  // address bar) into its own row.
+  const { isFullscreen, toggleFullscreen } = useFullscreen();
   // Slot in the toolbar row that hosts the isola tab strip while fullscreen,
   // folding the browser chrome into a single line with the session controls.
   const tabBarSlotRef = useRef<HTMLDivElement>(null);
@@ -305,26 +308,6 @@ export default function ViewerPage() {
       setConnectionGeneration((g) => g + 1);
     }
   }, [streamError, isConnected, isFirstFrame, id]);
-
-  const toggleFullscreen = useCallback(() => {
-    if (document.fullscreenElement) {
-      void document.exitFullscreen();
-    } else {
-      // Refused in iframes without allow="fullscreen" and on browsers with no
-      // element fullscreen (iOS Safari); the button then simply does nothing
-      // instead of leaving an unhandled rejection in the console.
-      void document.documentElement.requestFullscreen().catch(() => {});
-    }
-  }, []);
-
-  // Track fullscreen so the toolbar can add an exit control and fold the
-  // browser chrome (tabs + address bar) into its own row.
-  useEffect(() => {
-    const onChange = () => setIsFullscreen(!!document.fullscreenElement);
-    document.addEventListener('fullscreenchange', onChange);
-    onChange();
-    return () => document.removeEventListener('fullscreenchange', onChange);
-  }, []);
 
   // In fullscreen, host the isola tab strip in the toolbar slot so the session
   // id, tabs, address bar and action buttons all sit on one line. Otherwise
