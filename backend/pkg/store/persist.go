@@ -1,10 +1,12 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 
@@ -34,7 +36,10 @@ type snapshotFile struct {
 	SavedAt  time.Time                      `json:"saved_at"`
 }
 
-var snapshotMu sync.Mutex // serializes concurrent snapshot writes
+var (
+	snapshotMu   sync.Mutex // serializes concurrent snapshot writes
+	lastSnapshot []byte     // state of the last write, without SavedAt
+)
 
 // WriteSnapshot atomically persists MemStore sessions and MemCache entries.
 func WriteSnapshot(path string, ms *MemStore, c *MemCache) error {
@@ -44,8 +49,19 @@ func WriteSnapshot(path string, ms *MemStore, c *MemCache) error {
 	snap := snapshotFile{
 		Sessions: ms.SnapshotSessions(),
 		Cache:    c.SnapshotEntries(),
-		SavedAt:  time.Now(),
 	}
+	sort.Slice(snap.Sessions, func(i, j int) bool {
+		return snap.Sessions[i].ID.String() < snap.Sessions[j].ID.String()
+	})
+	state, err := json.Marshal(snap)
+	if err != nil {
+		return err
+	}
+	// The saver ticks every 10s; an idle backend should not rewrite the file.
+	if bytes.Equal(state, lastSnapshot) {
+		return nil
+	}
+	snap.SavedAt = time.Now()
 	b, err := json.Marshal(snap)
 	if err != nil {
 		return err
@@ -54,7 +70,11 @@ func WriteSnapshot(path string, ms *MemStore, c *MemCache) error {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	lastSnapshot = state
+	return nil
 }
 
 // LoadSnapshot restores sessions (running/provisioning, unexpired) and

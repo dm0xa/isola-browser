@@ -1019,61 +1019,89 @@ func (o *Orchestrator) StartHealthChecker(ctx context.Context, st *store.MemStor
 			log.Info().Msg("health: stop")
 			return
 		case <-ticker.C:
-			sessions, err := st.ListRunningSessions(ctx)
-			if err != nil {
-				log.Warn().Err(err).Msg("health: list")
-				continue
-			}
-			for _, sess := range sessions {
-				if sess.ContainerID == "" {
-					continue
-				}
-
-				// Check if container is still running via docker inspect, with its own
-				// deadline so a hung daemon cannot stall the whole checker.
-				probeCtx, cancelProbe := context.WithTimeout(ctx, healthProbeTimeout)
-				cmd := o.dockerCmd(probeCtx, "inspect", "--format", "{{.State.Running}}", sess.ContainerID)
-				out, inspectErr := cmd.CombinedOutput()
-				cancelProbe()
-				running := inspectErr == nil && strings.TrimSpace(string(out)) == "true"
-
-				if !running && runtimeUnreachable(string(out)) {
-					// Runtime unreachable: skip the round, re-probe next tick.
-					log.Warn().Err(inspectErr).Str("session_id", sess.ID.String()).
-						Str("container_id", sess.ContainerID).
-						Msg("health: runtime unreachable")
-					continue
-				}
-				if running {
-					o.containerMisses.Delete(sess.ID.String())
-					continue
-				}
-				// A miss is destructive: count only a positive answer (stopped
-				// or containerAbsent); unrecognized failures go to the TTL reapers.
-				if inspectErr != nil && !containerAbsent(string(out)) {
-					log.Warn().Err(inspectErr).Str("session_id", sess.ID.String()).
-						Str("container_id", sess.ContainerID).
-						Str("output", strings.TrimSpace(string(out))).
-						Msg("health: inconclusive probe")
-					continue
-				}
-				// The runtime answered, and not with "running": the container is
-				// stopped or gone. Require consecutive confirmations so one false
-				// negative does not finalize a live session.
-				misses := o.noteContainerMiss(sess.ID.String())
-				if misses < containerMissLimit {
-					log.Debug().Str("session_id", sess.ID.String()).
-						Str("container_id", sess.ContainerID).Int("misses", misses).
-						Msg("health: down, confirming")
-					continue
-				}
-				log.Warn().Str("session_id", sess.ID.String()).Str("container_id", sess.ContainerID).Msg("health: container dead")
-				o.containerMisses.Delete(sess.ID.String())
-				s := sess
-				o.FinalizeRunningSession(ctx, st, cache, &s)
-			}
+			o.checkHealth(ctx, st, cache)
 		}
 	}
+}
+
+func (o *Orchestrator) checkHealth(ctx context.Context, st *store.MemStore, cache *store.MemCache) {
+	sessions, err := st.ListRunningSessions(ctx)
+	if err != nil {
+		log.Warn().Err(err).Msg("health: list")
+		return
+	}
+	// One `docker ps` clears every running session; only the rest are inspected.
+	listed := o.runningContainerIDs(ctx)
+	for _, sess := range sessions {
+		if sess.ContainerID == "" {
+			continue
+		}
+		if containerIDIn(listed, sess.ContainerID) {
+			o.containerMisses.Delete(sess.ID.String())
+			continue
+		}
+
+		// Check if container is still running via docker inspect, with its own
+		// deadline so a hung daemon cannot stall the whole checker.
+		probeCtx, cancelProbe := context.WithTimeout(ctx, healthProbeTimeout)
+		cmd := o.dockerCmd(probeCtx, "inspect", "--format", "{{.State.Running}}", sess.ContainerID)
+		out, inspectErr := cmd.CombinedOutput()
+		cancelProbe()
+		running := inspectErr == nil && strings.TrimSpace(string(out)) == "true"
+
+		if !running && runtimeUnreachable(string(out)) {
+			// Runtime unreachable: skip the round, re-probe next tick.
+			log.Warn().Err(inspectErr).Str("session_id", sess.ID.String()).
+				Str("container_id", sess.ContainerID).
+				Msg("health: runtime unreachable")
+			continue
+		}
+		if running {
+			o.containerMisses.Delete(sess.ID.String())
+			continue
+		}
+		// A miss is destructive: count only a positive answer (stopped
+		// or containerAbsent); unrecognized failures go to the TTL reapers.
+		if inspectErr != nil && !containerAbsent(string(out)) {
+			log.Warn().Err(inspectErr).Str("session_id", sess.ID.String()).
+				Str("container_id", sess.ContainerID).
+				Str("output", strings.TrimSpace(string(out))).
+				Msg("health: inconclusive probe")
+			continue
+		}
+		// The runtime answered, and not with "running": the container is
+		// stopped or gone. Require consecutive confirmations so one false
+		// negative does not finalize a live session.
+		misses := o.noteContainerMiss(sess.ID.String())
+		if misses < containerMissLimit {
+			log.Debug().Str("session_id", sess.ID.String()).
+				Str("container_id", sess.ContainerID).Int("misses", misses).
+				Msg("health: down, confirming")
+			continue
+		}
+		log.Warn().Str("session_id", sess.ID.String()).Str("container_id", sess.ContainerID).Msg("health: container dead")
+		o.logContainerExit(ctx, sess.ContainerID, sess.ID.String())
+		o.containerMisses.Delete(sess.ID.String())
+		s := sess
+		o.FinalizeRunningSession(ctx, st, cache, &s)
+	}
+}
+
+// runningContainerIDs returns nil if the listing fails, so every session falls back to inspect.
+func (o *Orchestrator) runningContainerIDs(ctx context.Context) map[string]bool {
+	ctx, cancel := context.WithTimeout(ctx, healthProbeTimeout)
+	defer cancel()
+	out, err := o.dockerCmd(ctx, "ps", "-q", "--no-trunc", "--filter", "status=running").Output()
+	if err != nil {
+		return nil
+	}
+	ids := map[string]bool{}
+	for _, line := range strings.Split(string(out), "\n") {
+		if id := strings.TrimSpace(line); id != "" {
+			ids[id] = true
+		}
+	}
+	return ids
 }
 
 type labeledContainer struct {

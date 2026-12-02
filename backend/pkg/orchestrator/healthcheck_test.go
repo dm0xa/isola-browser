@@ -216,3 +216,34 @@ func TestHealthCheckerFinalizesAbsentContainer(t *testing.T) {
 		return !ids[id]
 	})
 }
+
+// A container `docker ps` lists as running is not inspected. Every inspect
+// would answer "no such object" and finalize the session.
+func TestHealthCheckerTrustsRunningListing(t *testing.T) {
+	const full = "033214aab4ab171c54a82427eb6ad346ff78b47655c9831e4a9e008267737b09"
+	calls := stubDockerCounting(t, `case "$1" in
+  ps) echo `+full+`; exit 0 ;;
+esac
+echo 'Error: no such object' >&2; exit 125
+`)
+
+	ms := store.NewMemStore()
+	defer ms.Close()
+	cache := store.NewMemCache()
+	defer cache.Close()
+	id := seedRestored(t, ms, models.SessionStatusRunning, full[:12]) // truncated, as a warm claim stores it
+
+	o, err := New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i <= containerMissLimit; i++ {
+		o.checkHealth(context.Background(), ms, cache)
+	}
+	if got, want := calls(), containerMissLimit+1; got != want {
+		t.Fatalf("docker ran %d times, want %d (one ps per round, no inspect)", got, want)
+	}
+	if !activeIDs(t, ms)[id] {
+		t.Fatal("a container listed as running was finalized")
+	}
+}
