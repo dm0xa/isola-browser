@@ -6,6 +6,10 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+### Added
+
+- Tor sessions report the exit relay their circuit uses: `tor_exit_ip` and `tor_exit_country`, and the viewer's Tor badge shows the exit country (IP on hover). The values are read once when the session becomes ready; the country is a GeoIP estimate. The sandbox image now ships `tor-geoipdb`, which the country lookup needs.
+
 ## [1.10.1] - 2026-12-02
 
 ### Fixed
