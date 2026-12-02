@@ -68,6 +68,8 @@ Base URL for a local deployment: `http://localhost:8080`.
 | `network_monitor` | bool | Send CDP network events to the viewer's Network tab. |
 | `fingerprint` | string | Client fingerprint, used for rate limiting. |
 
+`GET /api/sessions/{id}` on a Tor session also returns `tor_exit_ip` and `tor_exit_country`: the exit relay its circuit used when the session became ready, read from the sandbox's Tor control port. The country is a GeoIP estimate. Both are captured once and omitted when unknown; Tor may rotate circuits afterwards.
+
 ```bash
 curl -s -X POST http://localhost:8080/api/sessions \
   -H "Content-Type: application/json" \

@@ -78,6 +78,8 @@ var openAPISpec = []byte(`{
           "transport": { "type": "string", "enum": ["isola"], "description": "Streaming transport protocol" },
           "tor_enabled": { "type": "boolean", "default": false, "description": "Whether session traffic is routed through Tor SOCKS5 proxy" },
           "tor_country": { "type": "string", "description": "Pinned Tor exit country/countries (ISO 3166-1 alpha-2, comma-separated) when Tor is enabled" },
+          "tor_exit_ip": { "type": "string", "description": "Tor exit relay IP the session's circuit used when it became ready. Omitted when unknown. Not refreshed; Tor may rotate circuits." },
+          "tor_exit_country": { "type": "string", "description": "GeoIP country of tor_exit_ip (ISO 3166-1 alpha-2), an estimate. Omitted when unknown." },
           "timezone": { "type": "string", "description": "Page-visible IANA timezone the session launched with (e.g. Europe/Stockholm)" },
           "locale": { "type": "string", "description": "Page-visible BCP-47 locale the session launched with (e.g. sv-SE)" },
           "created_at": { "type": "string", "format": "date-time" },

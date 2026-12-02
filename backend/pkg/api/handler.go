@@ -514,6 +514,19 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		// Tor sessions record the exit relay the circuit actually uses (the
+		// requested country is only a pin). Best effort: an unknown exit leaves
+		// the fields empty rather than failing the launch.
+		if req.TorEnabled {
+			if exit, ok := h.orch.TorExit(bgCtx, info.ContainerID); ok {
+				if raw, err := json.Marshal(exit); err == nil {
+					h.cache.Set(bgCtx, fmt.Sprintf("session:%s:tor_exit", session.ID.String()), string(raw), sessionDuration)
+				}
+			} else {
+				log.Printf("create session: tor exit unknown session=%s", session.ID.String())
+			}
+		}
+
 		// Cache before "running": the frontend connects WS on seeing running.
 		key := fmt.Sprintf("session:%s", session.ID.String())
 		streamAddr := net.JoinHostPort(info.Host, fmt.Sprintf("%d", info.Port))
@@ -770,6 +783,11 @@ func (h *Handler) GetSession(w http.ResponseWriter, r *http.Request) {
 		// enabled — the viewer can surface a toggle for the traffic panel.
 		// Currently always true for isola transport.
 		NetworkMonitor bool `json:"network_monitor"`
+		// Exit relay of a Tor session's circuit, as read when the session became
+		// ready. Empty when unknown. Not refreshed afterwards: Tor may rotate
+		// circuits, so the value is the exit at session start.
+		TorExitIP      string `json:"tor_exit_ip,omitempty"`
+		TorExitCountry string `json:"tor_exit_country,omitempty"`
 	}
 
 	// Populate transport from the cache (set at session activation time)
@@ -778,6 +796,16 @@ func (h *Handler) GetSession(w http.ResponseWriter, r *http.Request) {
 		session.Transport = t
 	} else if session.Transport == "" {
 		session.Transport = "isola"
+	}
+
+	var torExitIP, torExitCountry string
+	if session.TorEnabled {
+		if raw, err := h.cache.Get(r.Context(), fmt.Sprintf("session:%s:tor_exit", session.ID.String())); err == nil {
+			var exit models.TorExit
+			if json.Unmarshal([]byte(raw), &exit) == nil {
+				torExitIP, torExitCountry = exit.IP, exit.Country
+			}
+		}
 	}
 
 	remainingMin := 0
@@ -837,6 +865,8 @@ func (h *Handler) GetSession(w http.ResponseWriter, r *http.Request) {
 		ViewerCount:     getViewerCount(r.Context(), h.cache, session.ID.String()),
 		// Network capture is always on for Isola (in-viewer panel toggle).
 		NetworkMonitor: true,
+		TorExitIP:      torExitIP,
+		TorExitCountry: torExitCountry,
 	})
 }
 
@@ -956,6 +986,7 @@ func (h *Handler) ExtendSession(w http.ResponseWriter, r *http.Request) {
 	if remaining > 0 {
 		applySessionTTL(r.Context(), h.cache, fmt.Sprintf("session:%s", session.ID.String()), remaining)
 		applySessionTTL(r.Context(), h.cache, fmt.Sprintf("session:%s:transport", session.ID.String()), remaining)
+		applySessionTTL(r.Context(), h.cache, fmt.Sprintf("session:%s:tor_exit", session.ID.String()), remaining)
 		applySessionTTL(r.Context(), h.cache, controlTokenKey(session.ID.String()), remaining)
 	}
 

@@ -45,6 +45,14 @@ type Session struct {
 	ErrorCode string `json:"error_code,omitempty"`
 }
 
+// TorExit is the Tor exit relay a session's circuit leaves through, read from
+// the sandbox's own control port. Country is Tor's GeoIP estimate and may be
+// empty when the address is unknown to it.
+type TorExit struct {
+	IP      string `json:"ip"`
+	Country string `json:"country,omitempty"`
+}
+
 // CreateSessionRequest is the payload for POST /api/sessions.
 type CreateSessionRequest struct {
 	URL            string `json:"url"`

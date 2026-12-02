@@ -19,6 +19,7 @@ func TestSessionCacheKeys(t *testing.T) {
 	want := []string{
 		"session:" + sid,
 		"session:" + sid + ":transport",
+		"session:" + sid + ":tor_exit",
 		"session:" + sid + ":cdp",
 		"session:" + sid + ":control_token",
 		"session:" + sid + ":view_password",

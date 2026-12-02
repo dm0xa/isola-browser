@@ -522,6 +522,7 @@ func sessionCacheKeys(sid string) []string {
 	return []string{
 		"session:" + sid,
 		"session:" + sid + ":transport",
+		"session:" + sid + ":tor_exit",
 		"session:" + sid + ":cdp",
 		"session:" + sid + ":control_token",
 		"session:" + sid + ":view_password",
