@@ -20,10 +20,20 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// 64 KiB write buffers: at 4 KiB every keyframe went out as dozens of frames
+// and write syscalls. Pooled, so idle viewers hold none.
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  4096,
-	WriteBufferSize: 4096,
+	WriteBufferSize: 64 << 10,
+	WriteBufferPool: &sync.Pool{},
 	CheckOrigin:     CheckOrigin,
+}
+
+// websocket.DefaultDialer with a larger read buffer for the video side.
+var containerDialer = &websocket.Dialer{
+	Proxy:            http.ProxyFromEnvironment,
+	HandshakeTimeout: 45 * time.Second,
+	ReadBufferSize:   64 << 10,
 }
 
 // CheckOrigin: browsers always send Origin; a missing one is rejected, host
@@ -286,7 +296,7 @@ func (p *Proxy) dialContainer(addr string, r *http.Request, isInput bool) (*webs
 	if isInput {
 		target = "ws://" + addr + "/input"
 	}
-	conn, _, err := websocket.DefaultDialer.Dial(target, nil)
+	conn, _, err := containerDialer.Dial(target, nil)
 	return conn, err
 }
 
