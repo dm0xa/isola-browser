@@ -150,10 +150,24 @@ func audioToggleHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
 	}
+	available := audioSupervisor != nil && audioSupervisor.enabled()
+	if !available {
+		// Nothing to capture into: say so instead of reporting audio that will
+		// never produce a packet.
+		audioOn.Store(false)
+		if req.Enabled {
+			log.Printf("audio: toggle refused, capture unavailable in this container")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"audio_enabled": false, "available": false})
+		return
+	}
 	prev := audioOn.Swap(req.Enabled)
 	if prev != req.Enabled {
 		log.Printf("audio: %s", map[bool]string{true: "ON", false: "OFF"}[req.Enabled])
 	}
+	// Start the bridge on the click instead of at the next supervisor tick.
+	audioSupervisor.Kick()
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"audio_enabled": req.Enabled})
+	_ = json.NewEncoder(w).Encode(map[string]any{"audio_enabled": req.Enabled, "available": true})
 }

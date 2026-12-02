@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -54,6 +55,15 @@ func main() {
 	startInputTargetWatchdog()
 	startRendererWatchdog()
 	go readAudioRTP()
+
+	// The Opus bridge is spawned on demand (viewer attached + audio enabled)
+	// rather than at boot: an idle warm container must not pay an encoder.
+	// PulseAudio stays up from boot so page audio and the toggle always work.
+	audioSupervisor = newAudioCapture()
+	if !audioSupervisor.enabled() {
+		log.Printf("audio: capture unavailable (no PulseAudio sink or ffmpeg); /audio will report unavailable")
+	}
+	go audioSupervisor.runEvery(500 * time.Millisecond)
 
 	l, err := setupMux(port, handleRoot)
 	if err != nil {

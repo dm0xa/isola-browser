@@ -887,6 +887,10 @@ func (p *WarmPool) provisionWarm(ctx context.Context, params WarmPoolParams) (*S
 		BrowserTheme: params.Theme,
 		StreamMode:   params.StreamMode,
 		FrameRate:    params.FPS,
+		// Audio capture (a PulseAudio sink; the Opus bridge is spawned on
+		// demand by the streamer) is baked on: a claimed container must be
+		// able to serve the viewer's audio toggle exactly like a cold one.
+		AudioEnabled: true,
 		// isola sessions always run with CDP capture on (the handler forces
 		// this for the transport); baking it in keeps claims identical.
 		NetworkMonitor:       true,

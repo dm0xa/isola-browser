@@ -118,7 +118,7 @@ var openAPISpec = []byte(`{
           "locale": { "type": "string", "description": "Page-visible BCP-47 locale (e.g. 'sv-SE'). Drives navigator.languages, Intl formatting and Accept-Language. Overrides session.locale; empty keeps the deployment default (en-US when unset).", "example": "sv-SE" },
           "frame_rate": { "type": "integer", "minimum": 0, "maximum": 120, "default": 30, "description": "Capture framerate; 0 uses the default" },
           "bandwidth_kbps": { "type": "integer", "minimum": 0, "description": "Encoder bitrate cap in kbps; 0 derives it from the resolution" },
-          "audio_enabled": { "type": "boolean", "default": false, "description": "Capture Opus audio alongside the video stream" },
+          "audio_enabled": { "type": "boolean", "default": true, "description": "Allow Opus audio capture; capture runs only while a viewer enables it" },
           "network_monitor": { "type": "boolean", "default": false, "description": "Stream CDP network events to the viewer" },
           "fingerprint": { "type": "string", "description": "Client fingerprint for rate limiting" }
         }

@@ -442,13 +442,17 @@ if [ "$ISOLA_BITRATE_KBPS" -lt 2000 ]; then ISOLA_BITRATE_KBPS=2000; fi
 if [ "$ISOLA_BITRATE_KBPS" -gt 60000 ]; then ISOLA_BITRATE_KBPS=60000; fi
 export BROWSER_THEME="${BROWSER_THEME:-light}"
 
-# ── Audio pipeline: PulseAudio null sink → ffmpeg Opus RTP :5006 ──────
-# Electron plays into the sink; ffmpeg captures the monitor so the stream
-# carries page audio. The streamer gates forwarding via its /audio toggle
-# (default off — the viewer's audio button flips it).
+# ── Audio: PulseAudio null sink (the Opus bridge is spawned on demand) ─
+# Electron plays into the sink and the streamer's supervisor runs ffmpeg over
+# the monitor only while a viewer is attached with audio enabled (POST /audio);
+# an unwatched container must not pay for an encoder (measured 2.8-3.2% of a
+# core). The sink itself is cheap when nobody reads it (0.00% measured), so it
+# starts with the container and the page always has an output device.
+# ISOLA_AUDIO=0 removes audio from the deployment; ENABLE_AUDIO=false is a
+# session that asked for no audio capture and gets no sink at all.
 PULSE_SOCKET="/tmp/pulse-socket"
 PULSE_COOKIE="/tmp/pulse-cookie"
-if [ "${ISOLA_AUDIO:-1}" = "1" ]; then
+if [ "${ISOLA_AUDIO:-1}" = "1" ] && [ "${ENABLE_AUDIO:-1}" != "false" ] && [ "${ENABLE_AUDIO:-1}" != "0" ]; then
     echo "[browser-node-electron] Starting PulseAudio null sink (as isolauser)"
     dd if=/dev/urandom of="${PULSE_COOKIE}" bs=256 count=1 2>/dev/null
     chmod 666 "${PULSE_COOKIE}"
@@ -474,25 +478,9 @@ if [ "${ISOLA_AUDIO:-1}" = "1" ]; then
     if ! pgrep -x pulseaudio >/dev/null 2>&1; then
         echo "[browser-node-electron] WARNING: PulseAudio failed to start — audio capture disabled"
     else
+        # PULSE_SERVER is also the streamer's signal that capture is possible.
         export PULSE_SERVER="unix:${PULSE_SOCKET}"
         export PULSE_COOKIE="${PULSE_COOKIE}"
-        echo "[browser-node-electron] Starting audio capture (monitor → Opus RTP :5006)"
-        if [ -n "$RUN_AS_USER" ]; then
-            $RUN_AS_USER ffmpeg -y -loglevel warning \
-                -f pulse -i browser_out.monitor \
-                -c:a libopus -application lowdelay -frame_duration 20 \
-                -b:a 32k -packet_loss 10 -fec on -ar 48000 -ac 2 \
-                -f rtp udp://127.0.0.1:5006 \
-                >/tmp/audio-ffmpeg.err 2>&1 &
-        else
-            ffmpeg -y -loglevel warning \
-                -f pulse -i browser_out.monitor \
-                -c:a libopus -application lowdelay -frame_duration 20 \
-                -b:a 32k -packet_loss 10 -fec on -ar 48000 -ac 2 \
-                -f rtp udp://127.0.0.1:5006 \
-                >/tmp/audio-ffmpeg.err 2>&1 &
-        fi
-        AUDIO_FFMPEG_PID=$!
     fi
 fi
 
@@ -595,7 +583,6 @@ cleanup() {
     kill -9 ${SOCAT_PID} 2>/dev/null || true
     kill -9 ${ISOLA_STREAMER_PID} 2>/dev/null || true
     kill -9 ${XVFB_PID} 2>/dev/null || true
-    kill -9 ${AUDIO_FFMPEG_PID} 2>/dev/null || true
     kill -9 ${TOR_PID} 2>/dev/null || true
     pulseaudio -k 2>/dev/null || true
     wait 2>/dev/null

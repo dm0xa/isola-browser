@@ -456,7 +456,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 				BrowserTheme:  browserTheme,
 				BrowserFlags:  h.cfg.BrowserFlagsFor(req.BrowserType),
 				StreamMode:    "isola",
-				AudioEnabled:  req.AudioEnabled != nil && *req.AudioEnabled, // default false (toggled online)
+				AudioEnabled:  req.AudioEnabled == nil || *req.AudioEnabled, // default true: the viewer's audio button can always turn capture on
 				BandwidthKbps: req.BandwidthKbps,
 				FrameRate: func() int {
 					if req.FrameRate > 0 {
