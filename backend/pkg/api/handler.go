@@ -875,6 +875,9 @@ func (h *Handler) DeleteSession(w http.ResponseWriter, r *http.Request) {
 	// cancel `docker stop` and leave a live container behind a terminated row.
 	teardownCtx, cancelTeardown := context.WithTimeout(context.WithoutCancel(r.Context()), 60*time.Second)
 	defer cancelTeardown()
+	// The capture pull and `docker stop` can outlast the server's 15s WriteTimeout,
+	// which would drop the response of a delete that succeeded.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(65 * time.Second))
 	h.orch.FinalizeRunningSession(teardownCtx, h.store, h.cache, session)
 
 	respondJSON(w, http.StatusOK, map[string]string{"status": models.SessionStatusTerminated})

@@ -7,7 +7,9 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // TestReachabilityStreamEndpoint pins the launch verdict against the four states the
@@ -66,6 +68,10 @@ func TestReachabilityStreamEndpoint(t *testing.T) {
 			wantCDP:       internalCDPPort,
 		},
 	}
+
+	origSettle := publishSettle
+	publishSettle = 300 * time.Millisecond
+	t.Cleanup(func() { publishSettle = origSettle })
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -132,5 +138,27 @@ func TestReachabilityStreamEndpoint(t *testing.T) {
 					host, port, cdpPort, tc.wantHost, tc.wantPort, tc.wantCDP)
 			}
 		})
+	}
+}
+
+// Docker Desktop forwards a published port a moment after the container
+// starts: a port that opens within publishSettle is used, not reported down.
+func TestStreamEndpointWaitsForLatePublishedPort(t *testing.T) {
+	origSettle, origDialable, origAlive := publishSettle, dialable, containerStreamAliveProbe
+	t.Cleanup(func() { publishSettle, dialable, containerStreamAliveProbe = origSettle, origDialable, origAlive })
+	publishSettle = 2 * time.Second
+	var dials atomic.Int32
+	dialable = func(_ context.Context, hostPort string) bool {
+		return hostPort == "127.0.0.1:32778" && dials.Add(1) >= 3
+	}
+	containerStreamAliveProbe = func(context.Context, string, string) bool { return true }
+
+	o := &Orchestrator{}
+	host, port, _, err := o.streamEndpoint(context.Background(), "c0ffee", 32778, 32779, "")
+	if err != nil {
+		t.Fatalf("streamEndpoint() error = %v, want the late published port", err)
+	}
+	if host != "127.0.0.1" || port != 32778 {
+		t.Fatalf("got %s:%d", host, port)
 	}
 }

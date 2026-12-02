@@ -56,6 +56,9 @@ const (
 	livenessProbeTimeout = 3 * time.Second
 )
 
+// publishSettle is how long a published port may lag a live container. A var for tests.
+var publishSettle = 3 * time.Second
+
 // dialable reports whether this process can open a TCP connection to hostPort.
 // A var so tests can drive published-port and bridge reachability without a
 // container runtime.
@@ -120,6 +123,17 @@ func (o *Orchestrator) streamEndpoint(ctx context.Context, containerID string, p
 	}
 
 	if containerStreamAliveProbe(ctx, o.host, containerID) {
+		// Docker Desktop starts forwarding a published port a moment after the
+		// container starts; give it publishSettle before calling it down.
+		if publishedPort > 0 {
+			deadline := time.Now().Add(publishSettle)
+			for time.Now().Before(deadline) && ctx.Err() == nil {
+				time.Sleep(250 * time.Millisecond)
+				if dialable(ctx, publishedAddr) {
+					return "127.0.0.1", publishedPort, publishedCDPPort, nil
+				}
+			}
+		}
 		return "", 0, 0, &PublishUnreachableError{
 			ContainerID:   containerID,
 			PublishedAddr: publishedAddr,
