@@ -7,6 +7,8 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"strings"
+	"time"
 
 	chimw "github.com/go-chi/chi/v5/middleware"
 )
@@ -45,7 +47,27 @@ type redactLogEntryFormatter struct {
 	inner chimw.LogFormatter
 }
 
+// quietWSDenial drops the request line for a rejected WebSocket upgrade; the
+// relay logs those itself, throttled, with a count of what it skipped.
+type quietWSDenial struct {
+	chimw.LogEntry
+}
+
+func (e quietWSDenial) Write(status, bytes int, header http.Header, elapsed time.Duration, extra interface{}) {
+	if status == http.StatusUnauthorized {
+		return
+	}
+	e.LogEntry.Write(status, bytes, header, elapsed, extra)
+}
+
 func (f redactLogEntryFormatter) NewLogEntry(r *http.Request) chimw.LogEntry {
+	if r.URL != nil && strings.HasPrefix(r.URL.Path, "/ws/") {
+		return quietWSDenial{f.newLogEntry(r)}
+	}
+	return f.newLogEntry(r)
+}
+
+func (f redactLogEntryFormatter) newLogEntry(r *http.Request) chimw.LogEntry {
 	if r.URL == nil {
 		return f.inner.NewLogEntry(r)
 	}

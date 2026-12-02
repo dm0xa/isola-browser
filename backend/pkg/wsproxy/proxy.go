@@ -99,6 +99,49 @@ type Proxy struct {
 	orch          *orchestrator.Orchestrator
 	// Presence is what the flusher needs; sync.Map keeps the per-message path lock-free (25-50/s per viewer).
 	activity sync.Map // sessionID → *atomic.Int64 (unix nanos)
+	// A client retrying with a dead token logged two lines per attempt
+	// (400k on one install); denials are logged once a minute per session and host.
+	denied sync.Map // sessionID+"|"+host → *deniedLog
+}
+
+type deniedLog struct {
+	mu         sync.Mutex
+	last       time.Time
+	suppressed int
+}
+
+const deniedLogEvery = time.Minute
+
+// noteDenied reports whether to log this denial, and how many were skipped since the last one.
+func (p *Proxy) noteDenied(sessionID, remoteAddr string, now time.Time) (bool, int) {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	v, _ := p.denied.LoadOrStore(sessionID+"|"+host, &deniedLog{})
+	d := v.(*deniedLog)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.last.IsZero() && now.Sub(d.last) < deniedLogEvery {
+		d.suppressed++
+		return false, 0
+	}
+	skipped := d.suppressed
+	d.last, d.suppressed = now, 0
+	return true, skipped
+}
+
+func (p *Proxy) pruneDenied(now time.Time) {
+	p.denied.Range(func(k, v any) bool {
+		d := v.(*deniedLog)
+		d.mu.Lock()
+		stale := now.Sub(d.last) > 2*deniedLogEvery
+		d.mu.Unlock()
+		if stale {
+			p.denied.Delete(k)
+		}
+		return true
+	})
 }
 
 // New creates a new Proxy.
@@ -135,6 +178,7 @@ func (p *Proxy) StartActivityFlusher(ctx context.Context, interval time.Duration
 			return
 		case <-ticker.C:
 			p.flushActivity()
+			p.pruneDenied(time.Now())
 		}
 	}
 }
@@ -214,12 +258,15 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !canView {
-		log.Warn().
-			Str("event_type", "session.access_denied").
-			Str("session_id", sessionID).
-			Str("remote_addr", r.RemoteAddr).
-			Bool("has_share_token", shareToken != "").
-			Msg("audit: websocket access denied (invalid or missing token)")
+		if ok, skipped := p.noteDenied(sessionID, r.RemoteAddr, time.Now()); ok {
+			log.Warn().
+				Str("event_type", "session.access_denied").
+				Str("session_id", sessionID).
+				Str("remote_addr", r.RemoteAddr).
+				Bool("has_share_token", shareToken != "").
+				Int("suppressed_since_last", skipped).
+				Msg("audit: websocket access denied (invalid or missing token)")
+		}
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}

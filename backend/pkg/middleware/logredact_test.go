@@ -111,3 +111,28 @@ func TestRedactingLoggerRedactsSharePathToken(t *testing.T) {
 		t.Fatalf("session id path was redacted: %q", buf.String())
 	}
 }
+
+// The relay logs rejected WebSocket upgrades itself, throttled; the access
+// log must not add a line per retry. Other statuses and paths still log.
+func TestRedactingLoggerSkipsRejectedWebSocket(t *testing.T) {
+	for _, tc := range []struct {
+		path   string
+		status int
+		logged bool
+	}{
+		{"/ws/sess-1?channel=input&session_token=x", http.StatusUnauthorized, false},
+		{"/ws/sess-1?channel=input", http.StatusSwitchingProtocols, true},
+		{"/ws/sess-1", http.StatusNotFound, true},
+		{"/api/sessions/sess-1", http.StatusUnauthorized, true},
+	} {
+		var buf bytes.Buffer
+		formatter := redactLogEntryFormatter{
+			inner: &chimw.DefaultLogFormatter{Logger: log.New(&buf, "", 0), NoColor: true},
+		}
+		formatter.NewLogEntry(httptest.NewRequest(http.MethodGet, tc.path, nil)).
+			Write(tc.status, 0, http.Header{}, time.Millisecond, nil)
+		if got := buf.Len() > 0; got != tc.logged {
+			t.Errorf("%s %d: logged=%v, want %v", tc.path, tc.status, got, tc.logged)
+		}
+	}
+}
