@@ -70,7 +70,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # isola infra (pulseaudio: audio sink + monitor capture for the stream)
     # iproute2: entrypoint's session_peer_ip falls back to `ip route show
     # default` when the orchestrator runs on the host (no ISOLA_PROXY_IP).
-    ffmpeg socat tor iptables iproute2 pulseaudio pulseaudio-utils \
+    # tor-geoipdb: without it the control port answers "GeoIP data not loaded",
+    # so a session cannot report its exit country (ip-to-country returns nothing).
+    ffmpeg socat tor tor-geoipdb iptables iproute2 pulseaudio pulseaudio-utils \
     xvfb ca-certificates \
     # Text and colour emoji. Until now the image named no font at all and glyph
     # coverage depended on whatever the GTK stack happened to pull in through a
