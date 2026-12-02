@@ -6,6 +6,8 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+## [1.9.3] - 2026-12-02
+
 ### Changed
 
 - Audio now starts when you turn it on and stops a few seconds after you turn
@@ -763,7 +765,8 @@ publishes the section matching the tag.
 Initial release: a Go control plane that boots a disposable Docker sandbox
 running offscreen Chromium.
 
-[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.9.2...HEAD
+[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.9.3...HEAD
+[1.9.3]: https://github.com/dm0xa/isola-browser/compare/v1.9.2...v1.9.3
 [1.9.2]: https://github.com/dm0xa/isola-browser/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/dm0xa/isola-browser/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/dm0xa/isola-browser/compare/v1.8.0...v1.9.0
