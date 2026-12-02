@@ -127,7 +127,10 @@ export function useCaptureRecording(sessionId: string | undefined): UseCaptureRe
       for (const item of archive.items) {
         if (item.sha1 && item.state === 'captured') hashes.add(item.sha1);
       }
-      setSavedHashes(hashes);
+      // Same contents, same Set: a new identity every 15s re-rendered every
+      // row of the network panel.
+      setSavedHashes((prev) =>
+        prev.size === hashes.size && [...hashes].every((h) => prev.has(h)) ? prev : hashes);
     } catch {
       // Manifest refresh is best-effort; the recording itself is unaffected.
     }

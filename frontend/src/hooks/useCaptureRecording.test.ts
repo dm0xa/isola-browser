@@ -176,6 +176,39 @@ describe('useCaptureRecording', () => {
     expect(getArchive).toHaveBeenCalledWith('sess-1', 'key-1');
   });
 
+  it('keeps the saved-hash set identity when the manifest has not changed', async () => {
+    vi.useFakeTimers();
+    vi.mocked(startCapture).mockResolvedValue({ archive_id: 'sess-1', archive_key: 'key-1' });
+    vi.mocked(getCaptureStatus).mockResolvedValue({ recording: true, items: 1, bytes: 1, deduped: 0, truncated: false });
+    const archive = emptyArchive([
+      { id: 'r1', url: 'https://a.example/app.js', sha256: 'a'.repeat(64), sha1: 'h1', state: 'captured' },
+    ]);
+    vi.mocked(getArchive).mockResolvedValue(archive);
+    const { result } = renderHook(() => useCaptureRecording('sess-1'));
+    await act(async () => {
+      await result.current.start();
+    });
+    await act(async () => {});
+    const first = result.current.savedHashes;
+    expect(first.has('h1')).toBe(true);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15000);
+    });
+    expect(vi.mocked(getArchive).mock.calls.length).toBeGreaterThan(1);
+    expect(result.current.savedHashes).toBe(first);
+
+    vi.mocked(getArchive).mockResolvedValue(emptyArchive([
+      ...archive.items,
+      { id: 'r2', url: 'https://a.example/b.js', sha256: 'b'.repeat(64), sha1: 'h2', state: 'captured' },
+    ]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15000);
+    });
+    expect(result.current.savedHashes).not.toBe(first);
+    expect(result.current.savedHashes.has('h2')).toBe(true);
+  });
+
   it('stops polling on unmount and never stops the recording implicitly', async () => {
     vi.useFakeTimers();
     vi.mocked(startCapture).mockResolvedValue({ archive_id: 'sess-1', archive_key: 'key-1' });

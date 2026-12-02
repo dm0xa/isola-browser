@@ -14,7 +14,11 @@ import type { NetEntry } from '../components/IsolaNetworkPanel';
 // each copy is a thousand elements. The caller publishes a new array on its own
 // render cadence, so the render still sees a fresh identity.
 export function mergeNetEntryInPlace(list: NetEntry[], entry: NetEntry): void {
-  const idx = list.findIndex((e) => e.id === entry.id);
+  // Search from the end: a request's later snapshots arrive soon after its
+  // first, so the match is near the tail. findIndex scanned the whole list
+  // per event, quadratic over a page load at the 10000-entry cap.
+  let idx = list.length - 1;
+  while (idx >= 0 && list[idx].id !== entry.id) idx--;
   if (idx < 0) list.push(entry);
   // Later snapshots carry what earlier ones did not; a field the wire omits
   // (the hash until it is computed) keeps its previous value.

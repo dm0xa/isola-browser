@@ -1223,14 +1223,16 @@ export function ResourceGraph({ entries, originHost, onSelect }: Props) {
   const fullGraph = useMemo(() => buildGraph(entries, originHost), [entries, originHost]);
 
   const { graph, viewGraph } = useMemo(() => {
-    const source = onlyFailed ? entries.filter((e) => e.f) : entries;
-    const g = buildGraph(source, originHost, typeFilter);
+    const unfiltered = !onlyFailed && typeFilter.size === 0;
+    const g = unfiltered
+      ? fullGraph
+      : buildGraph(onlyFailed ? entries.filter((e) => e.f) : entries, originHost, typeFilter);
     // A single-type facet is already an explicit “show only this kind” drill
     // down, and a failed spotlight is a filtered leaf view: both bypass the
     // summary grouping. Every other view is summary-first.
     const shaped = !onlyFailed && typeFilter.size !== 1 ? applyExpansion(g, expansion) : g;
     return { graph: g, viewGraph: shaped };
-  }, [entries, originHost, typeFilter, onlyFailed, expansion]);
+  }, [fullGraph, entries, originHost, typeFilter, onlyFailed, expansion]);
 
   // Layout is a pure function of the shaped graph and the canvas size. It is
   // keyed separately so panning and zooming (view state) never recompute it.

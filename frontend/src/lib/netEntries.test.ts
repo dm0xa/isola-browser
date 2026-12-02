@@ -58,3 +58,13 @@ describe('mergeNetEntryInPlace', () => {
     expect(list[0].s).toBe(304);
   });
 });
+
+describe('mergeNetEntryInPlace with repeated ids near the tail', () => {
+  it('updates the existing row and appends new ones', () => {
+    const list = [{ id: 'a', s: 0 }, { id: 'b', s: 0 }] as unknown as NetEntry[];
+    mergeNetEntryInPlace(list, { id: 'b', s: 200 } as unknown as NetEntry);
+    mergeNetEntryInPlace(list, { id: 'a', s: 304 } as unknown as NetEntry);
+    mergeNetEntryInPlace(list, { id: 'c', s: 0 } as unknown as NetEntry);
+    expect(list.map((e) => `${e.id}:${e.s}`)).toEqual(['a:304', 'b:200', 'c:0']);
+  });
+});

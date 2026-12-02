@@ -15,6 +15,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>isola — Remote Browser</title>
     <script>
+      // Start the config request now instead of after the app bundle loads; main.tsx awaits it.
+      window.__isolaConfig = fetch('/api/config').catch(function() { return null; });
       (function() {
         var stored = localStorage.getItem('isola_theme');
         if (stored === 'light') {

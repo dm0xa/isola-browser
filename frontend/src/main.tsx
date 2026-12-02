@@ -1,8 +1,15 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import * as ReactJSXRuntime from 'react/jsx-runtime';
-import * as ReactRouterDOM from 'react-router-dom';
-import { BrowserRouter } from 'react-router-dom';
+import {
+  Await, BrowserRouter, Link, NavLink, Navigate, NavigationType, Outlet, Route, Routes,
+  createPath, createRoutesFromChildren, createRoutesFromElements, createSearchParams,
+  generatePath, href, isRouteErrorResponse, matchPath, matchRoutes, parsePath,
+  renderMatches, resolvePath, useAsyncError, useAsyncValue, useBeforeUnload, useHref,
+  useInRouterContext, useLinkClickHandler, useLocation, useMatch, useNavigate,
+  useNavigationType, useOutlet, useOutletContext, useParams, useResolvedPath, useRoutes,
+  useSearchParams,
+} from 'react-router-dom';
 import App from './App';
 import { initAppConfig, setBackendReachable } from './lib/config';
 import { api } from './lib/api';
@@ -22,12 +29,23 @@ import './index.css';
 (window as unknown as Record<string, unknown>).__isolaApi = api;
 (window as unknown as Record<string, unknown>).React = React;
 (window as unknown as Record<string, unknown>).ReactJSXRuntime = ReactJSXRuntime;
-(window as unknown as Record<string, unknown>).ReactRouterDOM = ReactRouterDOM;
+// Named exports, not a namespace import: the namespace kept all of react-router-dom
+// in the entry chunk. Data-router APIs are left out; they throw under BrowserRouter.
+(window as unknown as Record<string, unknown>).ReactRouterDOM = {
+  Await, Link, NavLink, Navigate, NavigationType, Outlet, Route, Routes,
+  createPath, createRoutesFromChildren, createRoutesFromElements, createSearchParams,
+  generatePath, href, isRouteErrorResponse, matchPath, matchRoutes, parsePath,
+  renderMatches, resolvePath, useAsyncError, useAsyncValue, useBeforeUnload, useHref,
+  useInRouterContext, useLinkClickHandler, useLocation, useMatch, useNavigate,
+  useNavigationType, useOutlet, useOutletContext, useParams, useResolvedPath, useRoutes,
+  useSearchParams,
+};
 
 async function bootstrap() {
   let configPlugins: { name: string; config?: { chunk?: string } }[] = [];
   try {
-    const res = await fetch('/api/config');
+    const early = (window as unknown as { __isolaConfig?: Promise<Response | null> }).__isolaConfig;
+    const res = (await early) ?? await fetch('/api/config');
     const config = await res.json();
     initAppConfig(config);
     configPlugins = Array.isArray(config.plugins) ? config.plugins : [];

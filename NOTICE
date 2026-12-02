@@ -74,7 +74,7 @@ Chromium's `LICENSES.chromium.html` for the full set.
 
 ## 4. Frontend — npm runtime dependencies
 
-38 packages bundled into the frontend build. License mix: MIT × 37, ISC × 1.
+37 packages bundled into the frontend build. License mix: MIT × 36, ISC × 1.
 
 | Package | Version | License | Copyright |
 |---|---|---|---|
@@ -115,7 +115,6 @@ Chromium's `LICENSES.chromium.html` for the full set.
 | `react-router-dom` | `7.18.5` | MIT | Copyright (c) React Training LLC 2015-2019; Copyright (c) Remix Software Inc. 2020-2021; Copyright (c) Shopify Inc. 2022-2023 |
 | `scheduler` | `0.28.0` | MIT | Copyright (c) Meta Platforms, Inc. and affiliates. |
 | `set-cookie-parser` | `2.7.3` | MIT | Copyright (c) 2015 Nathan Friedly <nathan@nfriedly.com> (http://nfriedly.com/) |
-| `zustand` | `5.0.16` | MIT | Copyright (c) 2019 Paul Henschel |
 
 ## 5. Frontend — npm build/development dependencies
 
