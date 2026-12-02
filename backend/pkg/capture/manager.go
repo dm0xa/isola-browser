@@ -44,12 +44,15 @@ type recording struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 
+	// ingestMu serializes ingest (poller, Stop, Finalize). mu guards the state
+	// below and is released while a blob downloads, so Status never waits on it.
+	ingestMu   sync.Mutex
 	mu         sync.Mutex
 	seen       map[string]bool   // streamer item id -> ingested (captured or not)
+	cursor     int               // manifest rows before this index are all ingested
 	paths      map[string]string // files/<rel> -> sha256 stored there
 	files      map[string]string // sha256 -> first archive-relative rel holding it
 	items      []Item
-	counts     map[string]int64
 	bytes      int64
 	deduped    int64
 	captured   int
@@ -202,7 +205,6 @@ func (m *Manager) Start(ctx context.Context, sessionID, targetURL, streamerAddr 
 		paths:     make(map[string]string),
 		files:     make(map[string]string),
 		items:     make([]Item, 0),
-		counts:    make(map[string]int64),
 	}
 	rec.mu.Lock()
 	err = m.writeMetaLocked(rec)
@@ -809,8 +811,13 @@ func (m *Manager) ingest(ctx context.Context, rec *recording) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	rec.ingestMu.Lock()
+	defer rec.ingestMu.Unlock()
 	client := newStreamerClient(rec.addr)
-	manifest, err := client.manifest(ctx)
+	rec.mu.Lock()
+	cursor := rec.cursor
+	rec.mu.Unlock()
+	manifest, err := client.manifest(ctx, cursor)
 	if err != nil {
 		return err
 	}
@@ -820,11 +827,17 @@ func (m *Manager) ingest(ctx context.Context, rec *recording) error {
 	if rec.stopped {
 		return nil
 	}
+	// Advance past the leading rows that are done; an item left unseen for a
+	// retry (transient blob error, quota stop) holds the cursor at its row.
+	defer func() {
+		n := 0
+		for n < len(manifest.Items) && rec.seen[manifest.Items[n].ID] {
+			n++
+		}
+		rec.cursor = manifest.From + n
+	}()
 
 	changed := false
-	for key, value := range manifest.Meta.Counts {
-		rec.counts[key] = value
-	}
 	if manifest.Meta.Truncated {
 		rec.truncated = true
 	}
@@ -847,7 +860,6 @@ func (m *Manager) ingest(ctx context.Context, rec *recording) error {
 			}
 			rec.items = append(rec.items, item)
 			rec.seen[raw.ID] = true
-			rec.counts[item.State]++
 			changed = true
 			continue
 		}
@@ -857,7 +869,6 @@ func (m *Manager) ingest(ctx context.Context, rec *recording) error {
 			item.State = "failed"
 			rec.items = append(rec.items, item)
 			rec.seen[raw.ID] = true
-			rec.counts["failed"]++
 			changed = true
 			continue
 		}
@@ -868,13 +879,11 @@ func (m *Manager) ingest(ctx context.Context, rec *recording) error {
 			item.File = ""
 			rec.items = append(rec.items, item)
 			rec.seen[raw.ID] = true
-			rec.counts["failed"]++
 			changed = true
 			continue
 		}
 
 		if raw.SizeDecoded > 0 && raw.SizeDecoded > m.cfg.MaxFileBytes {
-			rec.counts["too_large"]++
 			item.State = "too_large"
 			rec.items = append(rec.items, item)
 			rec.seen[raw.ID] = true
@@ -905,48 +914,50 @@ func (m *Manager) ingest(ctx context.Context, rec *recording) error {
 			}
 			rec.deduped++
 		} else {
+			// Download, verify and write without holding mu; ingestMu keeps
+			// every other ingest out, so rec.bytes cannot change meanwhile.
+			rec.mu.Unlock()
 			data, err := client.blob(ctx, raw.SHA256, m.cfg.MaxFileBytes)
-			if err != nil {
-				if errors.Is(err, errBlobTooLarge) {
-					rec.counts["too_large"]++
-					item.State = "too_large"
-					rec.items = append(rec.items, item)
-					rec.seen[raw.ID] = true
-					changed = true
-					continue
-				}
+			outcome := ""
+			switch {
+			case errors.Is(err, errBlobTooLarge), err == nil && int64(len(data)) > m.cfg.MaxFileBytes:
+				outcome = "too_large"
+			case err != nil:
 				// Transient: leave the item unseen so the next poll retries.
 				m.log.Debug().Err(err).Str("session_id", rec.sessionID).
 					Str("sha256", raw.SHA256).Msg("capture: fetch blob")
-				continue
+				outcome = "retry"
+			case rec.bytes+int64(len(data)) > m.cfg.MaxRecordBytes:
+				outcome = "truncated"
+			default:
+				if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != raw.SHA256 {
+					m.log.Warn().Str("session_id", rec.sessionID).Str("sha256", raw.SHA256).
+						Msg("capture: blob hash mismatch")
+					outcome = "failed"
+				} else if err := storeBytes(rec.dir, rel, data); err != nil {
+					m.log.Debug().Err(err).Str("session_id", rec.sessionID).
+						Str("file", rel).Msg("capture: store file")
+					outcome = "retry"
+				}
 			}
-			if int64(len(data)) > m.cfg.MaxFileBytes {
-				rec.counts["too_large"]++
-				item.State = "too_large"
-				rec.items = append(rec.items, item)
-				rec.seen[raw.ID] = true
-				changed = true
-				continue
+			rec.mu.Lock()
+			if rec.stopped {
+				return nil
 			}
-			if rec.bytes+int64(len(data)) > m.cfg.MaxRecordBytes {
+			switch outcome {
+			case "retry":
+				continue
+			case "truncated":
 				rec.truncated = true
-				break
-			}
-			sum := sha256.Sum256(data)
-			if hex.EncodeToString(sum[:]) != raw.SHA256 {
-				m.log.Warn().Str("session_id", rec.sessionID).Str("sha256", raw.SHA256).
-					Msg("capture: blob hash mismatch")
-				rec.counts["failed"]++
-				item.State = "failed"
+			case "too_large", "failed":
+				item.State = outcome
 				rec.items = append(rec.items, item)
 				rec.seen[raw.ID] = true
 				changed = true
 				continue
 			}
-			if err := storeBytes(rec.dir, rel, data); err != nil {
-				m.log.Debug().Err(err).Str("session_id", rec.sessionID).
-					Str("file", rel).Msg("capture: store file")
-				continue
+			if outcome == "truncated" {
+				break
 			}
 			rec.bytes += int64(len(data))
 			first = rel
@@ -957,7 +968,6 @@ func (m *Manager) ingest(ctx context.Context, rec *recording) error {
 		rec.captured++
 		rec.items = append(rec.items, item)
 		rec.seen[raw.ID] = true
-		rec.counts["captured"] = int64(rec.captured)
 		changed = true
 	}
 
@@ -1059,11 +1069,18 @@ func linkFile(dir, srcRel, dstRel string) error {
 }
 
 func (m *Manager) writeMetaLocked(rec *recording) error {
-	counts := make(map[string]int64, len(rec.counts)+4)
-	for k, v := range rec.counts {
-		counts[k] = v
+	// Counts describe this archive's own items. Mixing in the streamer's
+	// running totals, which already include every row, double-counted the
+	// non-captured states until the next poll overwrote them.
+	counts := map[string]int64{
+		"captured": 0, "too_large": 0, "missing_body": 0,
+		"excluded_type": 0, "failed": 0, "hash_only": 0,
 	}
-	counts["captured"] = int64(rec.captured)
+	for _, it := range rec.items {
+		if it.State != "" {
+			counts[it.State]++
+		}
+	}
 	counts["deduped"] = rec.deduped
 	counts["requests"] = int64(len(rec.items))
 	meta := &metaFile{

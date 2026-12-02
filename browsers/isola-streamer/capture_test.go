@@ -869,3 +869,26 @@ func sha1Hex(b []byte) string {
 	sum := sha1.Sum(b)
 	return fmt.Sprintf("%x", sum)
 }
+
+func TestManifestFromSkipsProcessedRows(t *testing.T) {
+	s := newCaptureStore(t.TempDir())
+	mustStart(t, s, "sess-from", 1<<20, 1<<20)
+	for i := 0; i < 5; i++ {
+		s.AppendRow(captureItem{URL: "https://example.com/" + strconv.Itoa(i), State: captureItemStateFailed})
+	}
+	full := manifestOf(t, s)
+	if len(full.Items) != 5 || full.From != 0 {
+		t.Fatalf("full manifest: from=%d items=%d", full.From, len(full.Items))
+	}
+	tail, err := s.ManifestFrom(3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tail.From != 3 || len(tail.Items) != 2 || tail.Items[0].URL != full.Items[3].URL {
+		t.Fatalf("tail: from=%d items=%+v", tail.From, tail.Items)
+	}
+	past, _ := s.ManifestFrom(99)
+	if len(past.Items) != 0 {
+		t.Fatalf("from past the end returned %d items", len(past.Items))
+	}
+}

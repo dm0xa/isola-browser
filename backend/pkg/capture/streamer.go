@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -65,6 +66,7 @@ type streamerItem struct {
 
 type streamerManifest struct {
 	Meta  streamerMeta   `json:"meta"`
+	From  int            `json:"from"` // absent on older streamers, which always send every row
 	Items []streamerItem `json:"items"`
 }
 
@@ -166,8 +168,8 @@ func (c *streamerClient) status(ctx context.Context) (streamerStatus, error) {
 	return out, nil
 }
 
-func (c *streamerClient) manifest(ctx context.Context) (streamerManifest, error) {
-	resp, err := c.do(ctx, http.MethodGet, "/capture/manifest", nil)
+func (c *streamerClient) manifest(ctx context.Context, from int) (streamerManifest, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/capture/manifest?from="+strconv.Itoa(from), nil)
 	if err != nil {
 		return streamerManifest{}, err
 	}

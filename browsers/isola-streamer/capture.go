@@ -131,6 +131,7 @@ type captureItem struct {
 
 type captureManifest struct {
 	Meta  captureMeta   `json:"meta"`
+	From  int           `json:"from"` // index of Items[0] in items.jsonl
 	Items []captureItem `json:"items"`
 }
 
@@ -652,6 +653,13 @@ func (s *captureStore) truncateLocked(reason string) {
 // every item) plus the rows as they were fsynced, so a crash never hides an
 // item the backend may already have pulled.
 func (s *captureStore) Manifest() (captureManifest, error) {
+	return s.ManifestFrom(0)
+}
+
+// ManifestFrom returns the rows from index from on. The backend polls every
+// 10s; sending only rows it has not processed keeps a poll from costing the
+// whole recording.
+func (s *captureStore) ManifestFrom(from int) (captureManifest, error) {
 	s.mu.Lock()
 	dir := s.dir
 	meta := s.metaLocked()
@@ -659,11 +667,11 @@ func (s *captureStore) Manifest() (captureManifest, error) {
 	if dir == "" {
 		return captureManifest{}, errCaptureNotActive
 	}
-	items, err := readCaptureItems(dir)
+	items, err := readCaptureItemsFrom(dir, from)
 	if err != nil {
 		return captureManifest{}, err
 	}
-	return captureManifest{Meta: meta, Items: items}, nil
+	return captureManifest{Meta: meta, From: from, Items: items}, nil
 }
 
 // readCaptureManifest rebuilds the whole manifest from disk, as a restart
@@ -684,6 +692,11 @@ func readCaptureManifest(dir string) (captureManifest, error) {
 // readCaptureItems parses items.jsonl. A torn trailing append is ignored
 // rather than fatal.
 func readCaptureItems(dir string) ([]captureItem, error) {
+	return readCaptureItemsFrom(dir, 0)
+}
+
+// readCaptureItemsFrom skips the first from rows without parsing them.
+func readCaptureItemsFrom(dir string, from int) ([]captureItem, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "items.jsonl"))
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -692,8 +705,13 @@ func readCaptureItems(dir string) ([]captureItem, error) {
 		return nil, err
 	}
 	items := []captureItem{}
+	row := 0
 	for _, line := range bytes.Split(raw, []byte{'\n'}) {
 		if len(line) == 0 {
+			continue
+		}
+		row++
+		if row <= from {
 			continue
 		}
 		var it captureItem
@@ -1086,7 +1104,11 @@ func registerCaptureRoutes(mux *http.ServeMux) {
 			http.Error(w, "GET only", http.StatusMethodNotAllowed)
 			return
 		}
-		m, err := s.Manifest()
+		from, _ := strconv.Atoi(r.URL.Query().Get("from"))
+		if from < 0 {
+			from = 0
+		}
+		m, err := s.ManifestFrom(from)
 		if err != nil {
 			http.Error(w, "no record", http.StatusNotFound)
 			return

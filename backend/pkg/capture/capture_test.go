@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +33,13 @@ type fakeStreamer struct {
 	meta     streamerMeta
 	stopResp streamerStop
 	blobHits int
+	// honorFrom makes the fake serve ?from= like a current streamer; froms
+	// records each requested cursor. Unset, it behaves like an older streamer.
+	honorFrom bool
+	froms     []int
+	// blobGate, when set, holds every blob response until it is closed.
+	blobGate    chan struct{}
+	blobWaiting int
 }
 
 func newFakeStreamer(items []streamerItem, blobs map[string][]byte) *fakeStreamer {
@@ -80,10 +88,27 @@ func (f *fakeStreamer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/capture/manifest":
 		f.mu.Lock()
 		resp := streamerManifest{Meta: f.meta, Items: append([]streamerItem(nil), f.items...)}
+		if f.honorFrom {
+			from, _ := strconv.Atoi(r.URL.Query().Get("from"))
+			f.froms = append(f.froms, from)
+			if from > len(resp.Items) {
+				from = len(resp.Items)
+			}
+			resp.From, resp.Items = from, resp.Items[from:]
+		}
 		f.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(resp)
 	case r.Method == http.MethodGet && r.URL.Path == "/capture/blob":
 		sha := r.URL.Query().Get("sha256")
+		f.mu.Lock()
+		gate := f.blobGate
+		if gate != nil {
+			f.blobWaiting++
+		}
+		f.mu.Unlock()
+		if gate != nil {
+			<-gate
+		}
 		f.mu.Lock()
 		data, ok := f.blobs[sha]
 		f.blobHits++
@@ -1152,5 +1177,134 @@ func TestStartRefusesExistingArchiveWithoutRecorder(t *testing.T) {
 	_, err := m.Start(context.Background(), "session-old", "https://a.example/", "127.0.0.1:1")
 	if !errors.Is(err, ErrArchiveExists) {
 		t.Fatalf("start over an existing archive err = %v, want ErrArchiveExists", err)
+	}
+}
+
+// The poller asks only for rows it has not ingested; an item whose blob is not
+// fetchable yet holds the cursor so a later poll retries it.
+func TestPollerManifestCursor(t *testing.T) {
+	a, b := []byte("first"), []byte("second")
+	items := []streamerItem{
+		{ID: "r1", URL: "https://a.example/a.js", Mime: "text/javascript", SizeDecoded: int64(len(a)), SHA256: shaOf(a), State: "captured"},
+		{ID: "r2", URL: "https://a.example/b.js", Mime: "text/javascript", SizeDecoded: int64(len(b)), SHA256: shaOf(b), State: "captured"},
+		{ID: "r3", URL: "https://a.example/c.bin", State: "too_large"},
+	}
+	fake := newFakeStreamer(items, map[string][]byte{shaOf(a): a}) // b's blob not there yet
+	fake.honorFrom = true
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	m := newTestManager(t, Config{Enabled: true})
+	if _, err := m.Start(context.Background(), "session-cur", "https://a.example/", strings.TrimPrefix(srv.URL, "http://")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "r1 and r3 ingested", func() bool {
+		meta, err := readMeta(archiveDir(m.cfg.Dir, "session-cur"))
+		return err == nil && len(meta.Items) == 2
+	})
+	waitFor(t, "a few polls", func() bool {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		return len(fake.froms) >= 4
+	})
+	fake.mu.Lock()
+	for _, from := range fake.froms[1:] {
+		if from != 1 {
+			fake.mu.Unlock()
+			t.Fatalf("cursors = %v; must stop at r2, whose blob failed", fake.froms)
+		}
+	}
+	fake.blobs[shaOf(b)] = b
+	fake.mu.Unlock()
+
+	waitFor(t, "r2 retried and ingested", func() bool {
+		meta, err := readMeta(archiveDir(m.cfg.Dir, "session-cur"))
+		return err == nil && len(meta.Items) == 3
+	})
+	waitFor(t, "cursor past every row", func() bool {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		return fake.froms[len(fake.froms)-1] == 3
+	})
+}
+
+// A slow blob download must not block status: the viewer polls it every 5s.
+func TestStatusAnswersDuringBlobDownload(t *testing.T) {
+	data := []byte("slow body")
+	items := []streamerItem{{ID: "r1", URL: "https://a.example/slow.js", Mime: "text/javascript", SizeDecoded: int64(len(data)), SHA256: shaOf(data), State: "captured"}}
+	fake := newFakeStreamer(items, map[string][]byte{shaOf(data): data})
+	gate := make(chan struct{})
+	fake.blobGate = gate
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() {
+		select {
+		case <-gate:
+		default:
+			close(gate)
+		}
+	})
+
+	m := newTestManager(t, Config{Enabled: true})
+	if _, err := m.Start(context.Background(), "session-slow", "https://a.example/", strings.TrimPrefix(srv.URL, "http://")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the poller to park in the blob request", func() bool {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		return fake.blobWaiting > 0
+	})
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.Status(context.Background(), "session-slow")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Status blocked behind a blob download")
+	}
+
+	close(gate)
+	waitFor(t, "the blob ingested", func() bool {
+		meta, err := readMeta(archiveDir(m.cfg.Dir, "session-slow"))
+		return err == nil && len(meta.Items) == 1
+	})
+}
+
+// Mid-recording counts must describe the archive's items: the streamer's own
+// totals already include every row, and adding them to the archive's tally
+// double-counted every non-captured state.
+func TestRecordingCountsMatchItems(t *testing.T) {
+	data := []byte("body")
+	items := []streamerItem{
+		{ID: "r1", URL: "https://a.example/a.js", Mime: "text/javascript", SizeDecoded: int64(len(data)), SHA256: shaOf(data), State: "captured"},
+		{ID: "r2", URL: "https://a.example/big.bin", State: "too_large"},
+		{ID: "r3", URL: "https://a.example/x", State: "missing_body"},
+	}
+	fake := newFakeStreamer(items, map[string][]byte{shaOf(data): data})
+	fake.meta.Counts = map[string]int64{"requests": 3, "captured": 1, "too_large": 1, "missing_body": 1}
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	m := newTestManager(t, Config{Enabled: true})
+	if _, err := m.Start(context.Background(), "session-counts", "https://a.example/", strings.TrimPrefix(srv.URL, "http://")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "three items", func() bool {
+		meta, err := readMeta(archiveDir(m.cfg.Dir, "session-counts"))
+		return err == nil && len(meta.Items) == 3
+	})
+	time.Sleep(100 * time.Millisecond) // several more polls with the same streamer totals
+	c := readArchive(t, m, "session-counts").Counts
+	if c["requests"] != 3 || c["captured"] != 1 || c["too_large"] != 1 || c["missing_body"] != 1 {
+		t.Fatalf("counts = %v; want each state once and requests=3", c)
+	}
+	if got := c["captured"] + c["too_large"] + c["missing_body"] + c["excluded_type"] + c["failed"]; got != c["requests"] {
+		t.Fatalf("states sum to %d, requests = %d", got, c["requests"])
 	}
 }
