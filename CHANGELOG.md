@@ -6,6 +6,8 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-02
+
 ### Added
 
 - Tor sessions report the exit relay their circuit uses: `tor_exit_ip` and `tor_exit_country`, and the viewer's Tor badge shows the exit country (IP on hover). The values are read once when the session becomes ready; the country is a GeoIP estimate. The sandbox image now ships `tor-geoipdb`, which the country lookup needs.
@@ -814,7 +816,8 @@ publishes the section matching the tag.
 Initial release: a Go control plane that boots a disposable Docker sandbox
 running offscreen Chromium.
 
-[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.10.1...HEAD
+[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/dm0xa/isola-browser/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/dm0xa/isola-browser/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/dm0xa/isola-browser/compare/v1.9.3...v1.10.0
 [1.9.3]: https://github.com/dm0xa/isola-browser/compare/v1.9.2...v1.9.3
