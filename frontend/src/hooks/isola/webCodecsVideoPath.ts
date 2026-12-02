@@ -69,7 +69,8 @@ export function createWcDecoder(
           callbacks.setFirstFrame(true);
           if (refs.connectStartedAtRef.current) {
             const elapsed = Math.round(performance.now() - refs.connectStartedAtRef.current);
-            callbacks.setMetrics((m) => (m.firstFrameMs === elapsed ? m : { ...m, firstFrameMs: elapsed }));
+            // An encoder restart re-arms the flag; only the first frame of a connect counts.
+            callbacks.setMetrics((m) => (m.firstFrameMs !== null ? m : { ...m, firstFrameMs: elapsed }));
           }
         }
       },

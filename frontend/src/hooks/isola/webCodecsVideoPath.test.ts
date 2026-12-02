@@ -395,6 +395,39 @@ describe('VideoDecoder reuse across an ABR step', () => {
     }))).not.toThrow();
   });
 
+  it('keeps the first-frame time when an encoder restart re-arms the flag', () => {
+    const refs = makeRefs();
+    const callbacks = makeCallbacks();
+    let firstFrameMs: number | null = null;
+    callbacks.setMetrics = vi.fn((update) => {
+      const next = (update as (m: { firstFrameMs: number | null }) => { firstFrameMs: number | null })({ firstFrameMs });
+      firstFrameMs = next.firstFrameMs;
+    });
+    const now = vi.spyOn(performance, 'now');
+    now.mockReturnValue(1000);
+    refs.connectStartedAtRef.current = 1000;
+
+    applyWcStreamInit({ codec: 'avc1.42E01F', width: 320, height: 180 }, document.createElement('div'), refs, callbacks);
+    const decoder = FakeVideoDecoder.instances[0];
+    const paint = () => {
+      decoder.decode(new FakeEncodedVideoChunk({ type: 'key', timestamp: 0, data: AUS[0].data }));
+      decoder.paintOne();
+    };
+
+    now.mockReturnValue(1145);
+    paint();
+    expect(firstFrameMs).toBe(145);
+
+    // A resize restarts the encoder: the hook clears the flag, the next frame paints again.
+    refs.firstFrameRecordedRef.current = false;
+    now.mockReturnValue(101691);
+    decoder.reset();
+    decoder.configure({ codec: 'avc1.42E01F' });
+    paint();
+    expect(firstFrameMs).toBe(145);
+    now.mockRestore();
+  });
+
   it('reuses the decoder and resizes the canvas in place when geometry changes', () => {
     const refs = makeRefs();
     const callbacks = makeCallbacks();

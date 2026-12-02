@@ -1399,6 +1399,7 @@ export function useIsolaStream(defaultTargetUrl?: string) {
     setReconnecting(reconnectAttemptRef.current > 0);
     connectStartedAtRef.current = performance.now();
     firstFrameRecordedRef.current = false;
+    setMetrics((m) => (m.firstFrameMs === null ? m : { ...m, firstFrameMs: null }));
     appendCountRef.current = 0;
     bytesReceivedRef.current = 0;
     segmentsThisSecondRef.current = 0;
@@ -1805,7 +1806,7 @@ export function useIsolaStream(defaultTargetUrl?: string) {
       void v.play().catch(() => {});
       if (connectStartedAtRef.current) {
         const elapsed = Math.round(performance.now() - connectStartedAtRef.current);
-        setMetrics((m) => (m.firstFrameMs === elapsed ? m : { ...m, firstFrameMs: elapsed }));
+        setMetrics((m) => (m.firstFrameMs !== null ? m : { ...m, firstFrameMs: elapsed }));
       }
     };
     video.addEventListener('loadeddata', markDecodedFrame);
