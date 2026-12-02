@@ -24,6 +24,8 @@ type Module struct {
 	client  *rpcClient
 	cmd     *exec.Cmd
 	running bool
+	exited  chan struct{} // closed when cmd exits; exitErr is set first
+	exitErr error
 
 	restarts  int
 	lastError string
@@ -32,13 +34,14 @@ type Module struct {
 	opts Options
 }
 
+// readyTimeout bounds the wait for a module's contract endpoint. A process
+// that exits sooner fails at once, so a slow start can be given room.
+var readyTimeout = 30 * time.Second
+
 // launch spawns the module binary and waits for its contract endpoint.
 // The socket lives at a fixed path inside the package dir so restarts are
 // transparent to the RPC client.
 func (m *Module) launch(ctx context.Context) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	// Socket path is chosen by the host (runtime dir, not the package dir —
 	// packages are often mounted read-only; the integrity guarantee stays).
 	_ = os.Remove(m.socket)
@@ -57,31 +60,54 @@ func (m *Module) launch(ctx context.Context) error {
 	cmd.Stderr = logWriter{module: m.man.Module}
 
 	if err := cmd.Start(); err != nil {
+		m.mu.Lock()
 		m.lastError = err.Error()
+		m.mu.Unlock()
 		return fmt.Errorf("modulehost: start %s: %w", m.man.Module, err)
 	}
+	exited := make(chan struct{})
+	go func() {
+		err := cmd.Wait()
+		m.mu.Lock()
+		m.exitErr = err
+		m.mu.Unlock()
+		close(exited)
+	}()
+
+	m.mu.Lock()
 	m.cmd = cmd
+	m.exited = exited
 	m.running = true
 	m.startedAt = time.Now()
+	m.mu.Unlock()
 
 	// Wait for the contract endpoint (socket bind + info doc), bounded.
+	// The lock is not held here, so status and health calls are not blocked.
 	client := newRPCClient(m.socket)
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(readyTimeout)
 	var lastErr error
 	for time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-exited:
+			m.mu.Lock()
+			m.running = false
+			m.lastError = fmt.Sprintf("exited before ready: %v", m.exitErr)
+			m.mu.Unlock()
+			return fmt.Errorf("modulehost: %s exited before ready: %w", m.man.Module, m.exitErr)
 		default:
 		}
 		var info modulesdk.Info
 		if lastErr = client.get(ctx, "/module/info", &info); lastErr == nil {
 			if info.Name != "" && info.API == modulesdk.APIVersion {
+				m.mu.Lock()
 				m.client = client
 				// Prefer the runtime subpath when the manifest omits it.
 				if m.man.SubPath == "" {
 					m.man.SubPath = info.SubPath
 				}
+				m.mu.Unlock()
 				log.Info().Str("module", info.Name).Str("version", info.Version).
 					Strs("implements", info.Implements).Msg("modulehost: module ready")
 				return nil
@@ -92,9 +118,11 @@ func (m *Module) launch(ctx context.Context) error {
 	}
 	// Failed to come up — kill and report.
 	_ = cmd.Process.Kill()
-	_, _ = cmd.Process.Wait()
+	<-exited
+	m.mu.Lock()
 	m.running = false
 	m.lastError = lastErr.Error()
+	m.mu.Unlock()
 	return fmt.Errorf("modulehost: %s did not become ready: %w", m.man.Module, lastErr)
 }
 
@@ -139,12 +167,15 @@ func (m *Module) supervise(ctx context.Context, wg *sync.WaitGroup) {
 
 func (m *Module) wait() error {
 	m.mu.Lock()
-	cmd := m.cmd
+	exited := m.exited
 	m.mu.Unlock()
-	if cmd == nil {
+	if exited == nil {
 		return nil
 	}
-	return cmd.Wait()
+	<-exited
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.exitErr
 }
 
 // health pings /module/info; used by the host's periodic health loop.
@@ -179,11 +210,11 @@ func (m *Module) kill() {
 // stop terminates the process (host shutdown path).
 func (m *Module) stop() {
 	m.mu.Lock()
-	cmd, running := m.cmd, m.running
+	cmd, running, exited := m.cmd, m.running, m.exited
 	m.mu.Unlock()
 	if cmd != nil && running && cmd.Process != nil {
 		_ = cmd.Process.Kill()
-		_, _ = cmd.Process.Wait()
+		<-exited
 	}
 	_ = os.Remove(filepath.Join(m.dir, "module.sock"))
 }
