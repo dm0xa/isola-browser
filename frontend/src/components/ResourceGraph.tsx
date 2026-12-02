@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { NetEntry } from './IsolaNetworkPanel';
 import { analyze } from './IsolaNetworkPanel';
+import { useDocumentLight } from './resourceGraph/useDocumentLight';
+import { useElementSize } from './resourceGraph/useElementSize';
+import { useGraphView } from './resourceGraph/useGraphView';
+import { useTransientValue } from './resourceGraph/useTransientValue';
 import { copyToClipboard } from '../lib/clipboard';
 import { registrableDomain } from '../lib/domain';
 import {
@@ -83,24 +87,6 @@ export interface GraphData {
 
 /** Synthetic entry node — the single "where it all started" block. */
 const ROOT_NODE_ID = 'root:request';
-
-/**
- * Whether <html> carries Tailwind's `dark` class — the same signal as the
- * surrounding panel, so the canvas can never disagree with it.
- */
-function useDocumentLight(): boolean {
-  const read = () => typeof document === 'undefined' || !document.documentElement.classList.contains('dark');
-  const [docLight, setDocLight] = useState(read);
-  useEffect(() => {
-    const el = document.documentElement;
-    const sync = () => setDocLight(!el.classList.contains('dark'));
-    sync();
-    const obs = new MutationObserver(sync);
-    obs.observe(el, { attributes: true, attributeFilter: ['class'] });
-    return () => obs.disconnect();
-  }, []);
-  return docLight;
-}
 
 interface GraphPalette {
   canvas: string;
@@ -1057,12 +1043,6 @@ function buildExportFooter(
   return footer;
 }
 
-interface View {
-  z: number;
-  x: number;
-  y: number;
-}
-
 interface Props {
   entries: NetEntry[];
   /** Host of the page the user opened. Stays the origin after its request leaves the capture window. */
@@ -1082,8 +1062,8 @@ export function ResourceGraph({ entries, originHost, onSelect }: Props) {
     [light],
   );
   const containerRef = useRef<HTMLDivElement>(null);
+  const { size, rectRef } = useElementSize(containerRef, { w: 800, h: 500 });
   const svgRef = useRef<SVGSVGElement>(null);
-  const [size, setSize] = useState({ w: 800, h: 500 });
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -1106,20 +1086,8 @@ export function ResourceGraph({ entries, originHost, onSelect }: Props) {
   const [typeFilter, setTypeFilter] = useState<ReadonlySet<ResourceClass>>(() => new Set());
   // Copy confirmation is scoped to the node that was copied: a global flag
   // showed ✓ on the next node's button too.
-  const [copied, setCopied] = useState<string | null>(null);
-  const copiedResetRef = useRef<number | null>(null);
-  const markCopied = useCallback((key: string) => {
-    setCopied(key);
-    if (copiedResetRef.current !== null) window.clearTimeout(copiedResetRef.current);
-    copiedResetRef.current = window.setTimeout(() => {
-      copiedResetRef.current = null;
-      setCopied(null);
-    }, 1500);
-  }, []);
-  useEffect(() => () => {
-    if (copiedResetRef.current !== null) window.clearTimeout(copiedResetRef.current);
-  }, []);
-  const [view, setView] = useState<View>({ z: 1, x: 0, y: 0 });
+  const [copied, markCopied] = useTransientValue<string | null>(null, 1500);
+  const { view, viewRef, queueV, setV } = useGraphView();
   const [panning, setPanning] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [direction, setDirection] = useState<LayoutDirection>(() => {
@@ -1131,55 +1099,10 @@ export function ResourceGraph({ entries, originHost, onSelect }: Props) {
     all: new Set(),
   }));
   const [onlyFailed, setOnlyFailed] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [notice, flashNotice] = useTransientValue('', 3200);
   const autoExpandedOriginRef = useRef<string | null>(null);
   const minimapRef = useRef<HTMLDivElement>(null);
   const minimapDragRef = useRef(false);
-
-  const viewRef = useRef<View>(view);
-
-  // Pan/pinch emit one state update per pointer event (~120/s on a trackpad)
-  // and each one re-renders every node and edge in the graph. Keep the ref
-  // current for hit testing and commit at most one render per frame.
-  const pendingVRef = useRef<View | null>(null);
-  const vRafRef = useRef<number | null>(null);
-  const queueV = useCallback((v: View) => {
-    viewRef.current = v;
-    pendingVRef.current = v;
-    if (vRafRef.current !== null) return;
-    vRafRef.current = requestAnimationFrame(() => {
-      vRafRef.current = null;
-      const pending = pendingVRef.current;
-      pendingVRef.current = null;
-      if (pending) setView(pending);
-    });
-  }, []);
-
-  // An immediate commit (fit, zoom button, minimap jump, keyboard pan) must win
-  // over a pan frame still waiting for its animation callback, otherwise the
-  // queued value lands afterwards and reverts the user's action.
-  const setV = useCallback((v: View) => {
-    viewRef.current = v;
-    pendingVRef.current = null;
-    if (vRafRef.current !== null) {
-      cancelAnimationFrame(vRafRef.current);
-      vRafRef.current = null;
-    }
-    setView(v);
-  }, []);
-
-  useEffect(
-    () => () => {
-      if (vRafRef.current !== null) cancelAnimationFrame(vRafRef.current);
-      vRafRef.current = null;
-    },
-    [],
-  );
-
-  // The container's viewport rect is stable for the duration of a drag, so it
-  // is measured by the ResizeObserver instead of forcing a synchronous layout
-  // on every pointer/wheel event.
-  const rectRef = useRef<DOMRect | null>(null);
 
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const panRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null);
@@ -1187,30 +1110,6 @@ export function ResourceGraph({ entries, originHost, onSelect }: Props) {
   const pinchRef = useRef<{ dist: number; mx: number; my: number; px: number; py: number; z: number } | null>(null);
   const userAdjustedRef = useRef(false);
   const lastFitKeyRef = useRef('');
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const measure = () => {
-      rectRef.current = el.getBoundingClientRect();
-    };
-    measure();
-    const ro = new ResizeObserver((entries) => {
-      for (const e of entries) {
-        const cr = e.contentRect;
-        setSize({ w: cr.width, h: cr.height });
-      }
-      measure();
-    });
-    ro.observe(el);
-    window.addEventListener('scroll', measure, { passive: true });
-    window.addEventListener('resize', measure);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener('scroll', measure);
-      window.removeEventListener('resize', measure);
-    };
-  }, []);
 
   useEffect(() => {
     try { localStorage.setItem(LS_GRAPH_DIRECTION, direction); } catch {}
@@ -1338,16 +1237,6 @@ export function ResourceGraph({ entries, originHost, onSelect }: Props) {
     userAdjustedRef.current = true;
   }, []);
 
-  const noticeResetRef = useRef<number | null>(null);
-  const flashNotice = useCallback((message: string) => {
-    setNotice(message);
-    if (noticeResetRef.current !== null) window.clearTimeout(noticeResetRef.current);
-    noticeResetRef.current = window.setTimeout(() => {
-      noticeResetRef.current = null;
-      setNotice((n) => (n === message ? '' : n));
-    }, 3200);
-  }, []);
-
   // Switching axis re-frames the graph even if the user had zoomed manually.
   const chooseDirection = useCallback((dir: LayoutDirection) => {
     userAdjustedRef.current = false;
@@ -1399,7 +1288,7 @@ export function ResourceGraph({ entries, originHost, onSelect }: Props) {
       x: ax - (ax - v.x) * (nz / v.z),
       y: ay - (ay - v.y) * (nz / v.z),
     });
-  }, [setV, size.w, size.h]);
+  }, [viewRef, setV, size.w, size.h]);
 
   const zoomAt = useCallback((factor: number, ax: number, ay: number, queued = false) => {
     const v = viewRef.current;
@@ -1415,7 +1304,7 @@ export function ResourceGraph({ entries, originHost, onSelect }: Props) {
     // keys are single events and should land immediately.
     if (queued) queueV(next);
     else setV(next);
-  }, [queueV, setV]);
+  }, [viewRef, queueV, setV]);
 
   // Numbers for the exported image's caption. They describe the graph the user
   // is looking at (filters included), not the raw capture.
@@ -1534,7 +1423,7 @@ export function ResourceGraph({ entries, originHost, onSelect }: Props) {
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [zoomAt]);
+  }, [zoomAt, rectRef]);
 
   // Escape clears hover, pinned selection + filter.
   useEffect(() => {
@@ -1559,7 +1448,7 @@ export function ResourceGraph({ entries, originHost, onSelect }: Props) {
     const v = viewRef.current;
     userAdjustedRef.current = true;
     setV({ z: v.z, x: v.x + dx, y: v.y + dy });
-  }, [setV]);
+  }, [viewRef, setV]);
 
   // Keyboard access to the canvas: arrows pan, f/0 fit, +/- zoom. The
   // container is focusable and gains focus on the first pointer press.
