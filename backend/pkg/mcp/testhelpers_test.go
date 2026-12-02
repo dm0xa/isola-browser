@@ -33,5 +33,9 @@ func newStreamerService(t *testing.T, sessionID, addr string) *Service {
 	if err := cache.Set(context.Background(), sessionAddrKey(sessionID), addr, time.Hour); err != nil {
 		t.Fatalf("seed address: %v", err)
 	}
+	// Owned by the caller these tests run as (context.Background has none).
+	if err := cache.Set(context.Background(), mcpOwnerKey(sessionID), "", 0); err != nil {
+		t.Fatalf("seed owner: %v", err)
+	}
 	return &Service{deps: Deps{Store: st, Cache: cache}}
 }

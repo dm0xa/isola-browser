@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -41,8 +42,9 @@ func Mount(r chi.Router, cfg *config.Config, deps Deps) {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "isola",
 		Version: version.String(),
-	}, nil)
+	}, &mcp.ServerOptions{Instructions: serverInstructions})
 	registerTools(server, svc)
+	server.AddReceivingMiddleware(auditMiddleware)
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return server
@@ -60,6 +62,8 @@ func Mount(r chi.Router, cfg *config.Config, deps Deps) {
 		// instead of the tool result or its error.
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(mcpMaxCallDuration))
 		ctx := context.WithValue(req.Context(), clientAddrKey{}, req.RemoteAddr)
+		token := strings.TrimSpace(strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "))
+		ctx = context.WithValue(ctx, callerKey{}, tokenFingerprint(token))
 		mcpHandler.ServeHTTP(w, req.WithContext(ctx))
 	}))
 	log.Info().Msg("mcp: mounted")

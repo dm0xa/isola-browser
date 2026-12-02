@@ -37,6 +37,9 @@ func graphService(t *testing.T, streamer http.HandlerFunc) (*Service, string, *i
 		t.Fatal(err)
 	}
 
+	if err := cache.Set(context.Background(), mcpOwnerKey(sessionID), "", 0); err != nil {
+		t.Fatal(err)
+	}
 	return &Service{deps: Deps{Store: st, Cache: cache}}, sessionID, &calls
 }
 

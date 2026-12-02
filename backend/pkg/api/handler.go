@@ -1528,6 +1528,13 @@ func normalizeOrSearch(raw string) string {
 	return "https://duckduckgo.com/?q=" + url.QueryEscape(trimmed)
 }
 
+// ValidateNavigationURL applies the session-create rules (http/https, public
+// address) to a later navigation, such as an MCP navigate or a new tab.
+func ValidateNavigationURL(rawURL string) error {
+	_, err := validateSessionURL(rawURL)
+	return err
+}
+
 // validateSessionURL checks that a URL is safe to open in a remote browser session.
 func validateSessionURL(rawURL string) (*validatedSessionTarget, error) {
 	parsed, err := url.Parse(rawURL)

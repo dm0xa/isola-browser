@@ -179,6 +179,10 @@ func (s *Service) toolCreateSession(ctx context.Context, _ *mcp.CallToolRequest,
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		return nil, nil, err
 	}
+	if err := s.claimSession(ctx, resp.ID); err != nil {
+		s.abandonSession(ctx, resp.ID)
+		return nil, nil, err
+	}
 
 	created := false
 	defer func() {
@@ -245,6 +249,11 @@ func (s *Service) toolNavigate(ctx context.Context, _ *mcp.CallToolRequest, p *n
 	if err := s.ensureSession(ctx, p.SessionID); err != nil {
 		return nil, nil, err
 	}
+	target, err := s.checkNavigationURL(p.URL)
+	if err != nil {
+		return nil, nil, err
+	}
+	p.URL = target
 	// Snapshot before navigating: a Document from an earlier page must not be
 	// mistaken for this navigation's result (a failed load whose entry has
 	// status 0 would otherwise report document_seen=true from history).
@@ -267,20 +276,6 @@ func (s *Service) toolNavigate(ctx context.Context, _ *mcp.CallToolRequest, p *n
 	return textResult(string(out))
 }
 
-func (s *Service) toolSnapshot(ctx context.Context, _ *mcp.CallToolRequest, p *sessionIDParams) (*mcp.CallToolResult, any, error) {
-	if p == nil || p.SessionID == "" {
-		return nil, nil, fmt.Errorf("session_id is required")
-	}
-	if err := s.ensureSession(ctx, p.SessionID); err != nil {
-		return nil, nil, err
-	}
-	body, _, err := s.streamerGET(ctx, p.SessionID, "/snapshot")
-	if err != nil {
-		return nil, nil, err
-	}
-	return textResult(string(body))
-}
-
 func (s *Service) toolClick(ctx context.Context, _ *mcp.CallToolRequest, p *clickParams) (*mcp.CallToolResult, any, error) {
 	if p == nil || p.SessionID == "" || p.Ref == "" {
 		return nil, nil, fmt.Errorf("session_id and ref are required")
@@ -288,11 +283,10 @@ func (s *Service) toolClick(ctx context.Context, _ *mcp.CallToolRequest, p *clic
 	if err := s.ensureSession(ctx, p.SessionID); err != nil {
 		return nil, nil, err
 	}
-	_, _, err := s.streamerPOST(ctx, p.SessionID, "/click", map[string]string{"ref": p.Ref})
-	if err != nil {
-		return nil, nil, err
+	if _, _, err := s.streamerPOST(ctx, p.SessionID, "/click", map[string]string{"ref": p.Ref}); err != nil {
+		return nil, nil, refError(err, p.Ref)
 	}
-	return textResult("ok")
+	return s.actionResult(ctx, p.SessionID, "clicked "+p.Ref)
 }
 
 func (s *Service) toolType(ctx context.Context, _ *mcp.CallToolRequest, p *typeParams) (*mcp.CallToolResult, any, error) {
@@ -306,11 +300,10 @@ func (s *Service) toolType(ctx context.Context, _ *mcp.CallToolRequest, p *typeP
 	if p.Ref != "" {
 		payload["ref"] = p.Ref
 	}
-	_, _, err := s.streamerPOST(ctx, p.SessionID, "/type", payload)
-	if err != nil {
-		return nil, nil, err
+	if _, _, err := s.streamerPOST(ctx, p.SessionID, "/type", payload); err != nil {
+		return nil, nil, refError(err, p.Ref)
 	}
-	return textResult("ok")
+	return textResult("typed; use press_key Enter to submit")
 }
 
 func (s *Service) toolInspectSession(ctx context.Context, _ *mcp.CallToolRequest, p *sessionIDParams) (*mcp.CallToolResult, any, error) {
@@ -606,6 +599,10 @@ func (s *Service) toolCloseSession(ctx context.Context, _ *mcp.CallToolRequest, 
 	if p == nil || p.SessionID == "" {
 		return nil, nil, fmt.Errorf("session_id is required")
 	}
+	// Owned, not necessarily running: an agent may close a session that failed.
+	if id, err := parseUUID(p.SessionID); err != nil || !s.ownsSession(ctx, id.String()) {
+		return nil, nil, fmt.Errorf("session not found")
+	}
 	if err := s.terminateSession(ctx, p.SessionID); err != nil {
 		return nil, nil, err
 	}
@@ -661,83 +658,147 @@ func (s *Service) runningSession(ctx context.Context, sessionID string) (*models
 	if err != nil || sess == nil {
 		return nil, fmt.Errorf("session not found")
 	}
+	// Same answer as a missing session: never reveal that someone else's exists.
+	if !s.ownsSession(ctx, id.String()) {
+		return nil, fmt.Errorf("session not found")
+	}
 	if sess.Status != models.SessionStatusRunning {
 		return nil, fmt.Errorf("session is not running (status=%s)", sess.Status)
 	}
 	return sess, nil
 }
 
+// Annotation sets. Clients use them to skip confirmation for reads and to
+// ask before destructive calls.
+var (
+	falseHint   = false
+	trueHint    = true
+	readOnly    = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &falseHint}
+	openRead    = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &trueHint}
+	action      = &mcp.ToolAnnotations{DestructiveHint: &falseHint, OpenWorldHint: &falseHint}
+	openAction  = &mcp.ToolAnnotations{DestructiveHint: &falseHint, OpenWorldHint: &trueHint}
+	destructive = &mcp.ToolAnnotations{DestructiveHint: &trueHint, IdempotentHint: true, OpenWorldHint: &falseHint}
+)
+
 func registerTools(server *mcp.Server, svc *Service) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "create_session",
-		Description: "Start an isolated browser session at url. Set tor=true to route all session traffic through Tor, optionally pinning exit countries with tor_country (e.g. 'se'). Returns session_id and waits for CDP readiness by default (wait_ready). Use inspect_session or snapshot next.",
+		Description: "Start an isolated browser session at url and wait until it can be driven. tor=true routes all traffic through Tor (tor_country pins the exit, e.g. 'se'). Returns session_id; next call snapshot.",
+		Annotations: openAction,
 	}, svc.toolCreateSession)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "navigate",
-		Description: "Navigate the active tab to a URL (retries until the runner ctrl socket is connected)",
+		Description: "Load a URL in the active tab and wait for the document. Answers with the page url and title.",
+		Annotations: openAction,
 	}, svc.toolNavigate)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "set_session_data",
-		Description: "Push custom data into the live page: cookies (domain defaults to the session target), extra request headers for the active tab, and localStorage/sessionStorage on the page's current origin. Optional reload applies the change to the current page in one call.",
+		Description: "Push cookies (domain defaults to the session target), extra request headers for the active tab, and localStorage/sessionStorage on the current origin. reload=true applies them to the current page in one call.",
+		Annotations: action,
 	}, svc.toolSetSessionData)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "inspect_session",
-		Description: "Compact page summary: title from accessibility tree, node count, and recent document requests from the network log",
+		Description: "Cheap page summary: title, element count and recent document requests. Use it to check where a session is without a full snapshot.",
+		Annotations: readOnly,
 	}, svc.toolInspectSession)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "snapshot",
-		Description: "Accessibility tree with refs for click/type (not a visual image)",
+		Description: "The page's elements as compact lines 'e12 link \"Docs\"'. Use the refs with click, type, press_key and scroll; refs are only valid until the page changes. On big pages pass interactive_only=true and/or contains='text'.",
+		Annotations: readOnly,
 	}, svc.toolSnapshot)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "screenshot",
-		Description: "Visual PNG or JPEG of the active tab via CDP Page.captureScreenshot (returns data_base64 + dimensions)",
+		Description: "PNG or JPEG of the active tab. Costly in tokens: prefer snapshot unless the visual layout matters.",
+		Annotations: readOnly,
 	}, svc.toolScreenshot)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "click",
-		Description: "Click an element by ref from the latest snapshot",
+		Description: "Click an element by ref from the latest snapshot. Answers with the page url and title after the click.",
+		Annotations: action,
 	}, svc.toolClick)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "type",
-		Description: "Type text; optional ref to focus first",
+		Description: "Type text into the focused element, or into ref after clicking it. Does not submit: follow with press_key Enter.",
+		Annotations: action,
 	}, svc.toolType)
 	mcp.AddTool(server, &mcp.Tool{
+		Name:        "press_key",
+		Description: "Press a key or chord: Enter, Tab, Escape, Backspace, ArrowDown, PageDown, ctrl+a, shift+Tab. Optional ref is clicked first. Use Enter to submit forms and search boxes.",
+		Annotations: action,
+	}, svc.toolPressKey)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "scroll",
+		Description: "Scroll the page (or the element ref) by direction and amount (default one screen down). Take a snapshot afterwards to see new content.",
+		Annotations: action,
+	}, svc.toolScroll)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "wait_for",
+		Description: "Wait until text appears, text_gone disappears, and/or the network is idle for network_idle_ms. Use after actions that load content instead of retrying snapshot.",
+		Annotations: readOnly,
+	}, svc.toolWaitFor)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "history",
+		Description: "Go back, forward or reload in the active tab. Answers with the new page url and title.",
+		Annotations: action,
+	}, svc.toolHistory)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "tabs",
+		Description: "List the browser tabs (* = active), or open (new), switch to, or close one by id. Check after a click that may open a new tab.",
+		Annotations: action,
+	}, svc.toolTabs)
+	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_network",
-		Description: "Network log (optional type, host_contains, limit filters). Entries carry response headers, TLS, redirect chains, first/third-party flags and tracker labels; pass a limit to trim the list without losing those fields.",
+		Description: "Network log with headers, TLS, redirects, third-party and tracker flags. Filter with type, host_contains, url_contains and limit to keep the answer small.",
+		Annotations: readOnly,
 	}, svc.toolGetNetwork)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_headers",
-		Description: "Response headers (and TLS certificate summary) captured per request, documents only by default. Filters: host_contains, url_contains, type, limit, include_tls. Use get_posture for the security-header verdict.",
+		Description: "Response headers (and TLS summary) per request, documents only by default. Filters: host_contains, url_contains, type, limit, include_tls. Use get_posture for the security verdict.",
+		Annotations: readOnly,
 	}, svc.toolGetHeaders)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_posture",
-		Description: "Security-header posture per document: HSTS, CSP, frame protection, nosniff, Referrer-Policy, Permissions-Policy, COOP/COEP, with a 0-7 score and A-F grade. This is the 'site headers' audit.",
+		Description: "Security-header audit per document (HSTS, CSP, frame protection, nosniff, Referrer-Policy, Permissions-Policy, COOP/COEP) with a 0-7 score and A-F grade.",
+		Annotations: readOnly,
 	}, svc.toolGetPosture)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_redirects",
-		Description: "Redirect chains with each hop's status code, for every request that had one (documents only by default). Filters: host_contains, limit.",
+		Description: "Redirect chains with each hop's status code (documents only by default). Filters: host_contains, limit.",
+		Annotations: readOnly,
 	}, svc.toolGetRedirects)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_trackers",
-		Description: "Third-party/tracker inventory for the session: per-host request counts and bytes, known tracker families, beacon count and cookie-family fingerprints. Filters: third_party_only, include_beacons, include_cookies, limit.",
+		Description: "Third-party and tracker inventory: per-host requests and bytes, tracker families, beacons and cookie fingerprints. Filters: third_party_only, include_beacons, include_cookies, limit.",
+		Annotations: readOnly,
 	}, svc.toolGetTrackers)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "host_intel",
-		Description: "DNS intelligence for a host: resolved IPs, PTR, ASN/org/country (Team Cymru over DNS) and the CNAME chain. Omit host to use the most recently captured document host. Passive: no requests to the target.",
+		Description: "Passive DNS intelligence for a host: IPs, PTR, ASN/org/country and CNAME chain. Omit host to use the current document host. Sends nothing to the target.",
+		Annotations: readOnly,
 	}, svc.toolHostIntel)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "probe_host",
-		Description: "Active recon from the sandbox, one bounded request per check: robots, securitytxt, sitemap, wellknown, favicon (mmh3 + sha1). Defaults to robots,securitytxt,sitemap. Every check fetches the host itself; recon never contacts a provider. Omit host to use the document host.",
+		Description: "Active recon from the sandbox, one bounded request per check: robots, securitytxt, sitemap, wellknown, favicon. Default robots,securitytxt,sitemap. Contacts the target host.",
+		Annotations: openRead,
 	}, svc.toolProbeHost)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "resource_graph",
-		Description: "Render the captured network as a resource-graph PNG (hosts → resource types → files) and return it as an image block. theme=dark|light, direction=horizontal|vertical, expand=origin|all|collapsed, types=<comma list>, failed_only, scale=1-4.",
+		Description: "The captured network drawn as a PNG (hosts -> resource types -> files). Options: theme, direction, expand, types, failed_only, scale.",
+		Annotations: readOnly,
 	}, svc.toolResourceGraph)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_links",
-		Description: "List the links (href + text) on the active page so the agent can navigate. Optional limit and host_contains filter; returns the page url and title too.",
+		Description: "Links on the active page (href + text) with the page url and title. Filters: limit, host_contains. Cheaper than a snapshot when you only need to navigate.",
+		Annotations: readOnly,
 	}, svc.toolGetLinks)
 	mcp.AddTool(server, &mcp.Tool{
+		Name:        "attach_session",
+		Description: "Take over a session a person started in the viewer, by its session_id and session_token. MCP only reaches sessions it created or was handed this way.",
+		Annotations: action,
+	}, svc.toolAttachSession)
+	mcp.AddTool(server, &mcp.Tool{
 		Name:        "close_session",
-		Description: "Terminate the session and destroy its container",
+		Description: "End the session and destroy its browser container. Irreversible; call it when done.",
+		Annotations: destructive,
 	}, svc.toolCloseSession)
 }

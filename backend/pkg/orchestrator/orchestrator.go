@@ -526,6 +526,7 @@ func sessionCacheKeys(sid string) []string {
 		"session:" + sid + ":control_token",
 		"session:" + sid + ":view_password",
 		"viewer_count:" + sid,
+		"session:" + sid + ":mcp_owner",
 	}
 }
 

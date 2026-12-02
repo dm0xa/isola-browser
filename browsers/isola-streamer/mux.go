@@ -110,6 +110,9 @@ func setupMux(port string, wsHandler http.HandlerFunc) (net.Listener, error) {
 	mux.HandleFunc("/screenshot", screenshotHandler)
 	mux.HandleFunc("/click", mcpClickHandler)
 	mux.HandleFunc("/type", mcpTypeHandler)
+	mux.HandleFunc("/key", mcpKeyHandler)
+	mux.HandleFunc("/scroll", mcpScrollHandler)
+	mux.HandleFunc("/tabs", mcpTabsHandler)
 	mux.HandleFunc("/", wsHandler)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

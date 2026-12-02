@@ -1056,6 +1056,14 @@ function handleCtrlCommand(line) {
       }
       break;
     }
+    case 'tab_forward': {
+      const t = activeTab();
+      if (t && t.win && !t.win.isDestroyed()) {
+        const nav = t.win.webContents.navigationHistory;
+        if (nav && nav.canGoForward()) nav.goForward();
+      }
+      break;
+    }
     case 'tab_reload': {
       const t = activeTab();
       if (t && t.win && !t.win.isDestroyed()) {

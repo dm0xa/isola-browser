@@ -198,7 +198,7 @@ func handleInputWS(w http.ResponseWriter, r *http.Request) {
 			ev.Type = "chord"
 			ev.Combo = "ctrl+a"
 			handleInputEvent(mustJSON(ev))
-		case "tab_new", "tab_switch", "tab_close", "tab_navigate", "tab_back", "tab_reload", "tab_recover", "get_tabs":
+		case "tab_new", "tab_switch", "tab_close", "tab_navigate", "tab_back", "tab_forward", "tab_reload", "tab_recover", "get_tabs":
 			forwardTabCommand(data)
 		default:
 			handleInputEvent(data)

@@ -90,7 +90,39 @@ func newFakeStreamer() (*httptest.Server, *streamerHits) {
 		})
 	})
 	mux.HandleFunc("/click", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Ref string `json:"ref"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Ref == "e999" {
+			http.Error(w, "unknown ref", http.StatusBadRequest)
+			return
+		}
 		record("/click", w, nil)
+	})
+	mux.HandleFunc("/key", func(w http.ResponseWriter, r *http.Request) {
+		record("/key", w, nil)
+	})
+	mux.HandleFunc("/scroll", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			DY int `json:"dy"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.DY != 600 {
+			http.Error(w, "dy", http.StatusBadRequest)
+			return
+		}
+		record("/scroll", w, nil)
+	})
+	mux.HandleFunc("/tabs", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			record("/tabs:post", w, nil)
+			return
+		}
+		record("/tabs", w, map[string]any{"tabs": []map[string]any{
+			{"id": 1, "url": "https://example.com/page", "title": "Example Page", "active": true},
+			{"id": 2, "url": "https://example.com/other", "title": "Other"},
+		}})
 	})
 	mux.HandleFunc("/type", func(w http.ResponseWriter, r *http.Request) {
 		record("/type", w, nil)
@@ -188,6 +220,19 @@ func callToolResult(t *testing.T, sess *mcp.ClientSession, name string, args map
 	return res
 }
 
+// callToolError calls a tool that is expected to fail and returns its message.
+func callToolError(t *testing.T, sess *mcp.ClientSession, name string, args map[string]any) string {
+	t.Helper()
+	res, err := sess.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	if !res.IsError {
+		t.Fatalf("%s: expected a tool error, got %q", name, textOf(res))
+	}
+	return textOf(res)
+}
+
 // textOf joins the text blocks of a tool result, ignoring image blocks.
 func textOf(res *mcp.CallToolResult) string {
 	var parts []string
@@ -239,6 +284,9 @@ func TestMCPAllToolsAgainstFakeStreamer(t *testing.T) {
 	if err := cache.Set(context.Background(), controlTokenKey(sessionID), "owner-token", time.Hour); err != nil {
 		t.Fatal(err)
 	}
+	if err := cache.Set(context.Background(), mcpOwnerKey(sessionID), tokenFingerprint(token), 0); err != nil {
+		t.Fatal(err)
+	}
 
 	r := chi.NewRouter()
 	Mount(r, cfg, Deps{API: apiH, Store: st, Cache: cache, Cfg: cfg})
@@ -256,6 +304,7 @@ func TestMCPAllToolsAgainstFakeStreamer(t *testing.T) {
 		"create_session", "navigate", "set_session_data", "inspect_session", "snapshot", "screenshot", "click", "type",
 		"get_network", "get_headers", "get_posture", "get_redirects", "get_trackers", "host_intel", "probe_host",
 		"resource_graph", "get_links", "close_session",
+		"press_key", "scroll", "wait_for", "history", "tabs", "attach_session",
 	}
 	if len(tools.Tools) != len(wantTools) {
 		t.Fatalf("tools = %d, want %d", len(tools.Tools), len(wantTools))
@@ -263,6 +312,19 @@ func TestMCPAllToolsAgainstFakeStreamer(t *testing.T) {
 	names := map[string]bool{}
 	for _, tool := range tools.Tools {
 		names[tool.Name] = true
+		if tool.Annotations == nil {
+			t.Fatalf("tool %q has no annotations", tool.Name)
+		}
+		switch tool.Name {
+		case "snapshot", "get_network", "wait_for", "get_links":
+			if !tool.Annotations.ReadOnlyHint {
+				t.Fatalf("%q must be marked read-only", tool.Name)
+			}
+		case "close_session":
+			if tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
+				t.Fatalf("close_session must be marked destructive")
+			}
+		}
 	}
 	for _, w := range wantTools {
 		if !names[w] {
@@ -270,7 +332,7 @@ func TestMCPAllToolsAgainstFakeStreamer(t *testing.T) {
 		}
 	}
 
-	callToolText(t, mcpSess, "navigate", map[string]any{"session_id": sessionID, "url": "https://example.com/page"})
+	callToolText(t, mcpSess, "navigate", map[string]any{"session_id": sessionID, "url": "https://example.com/page", "wait_document": false})
 	if hits.count("/navigate") != 1 {
 		t.Fatalf("navigate hits = %d", hits.count("/navigate"))
 	}
@@ -311,16 +373,45 @@ func TestMCPAllToolsAgainstFakeStreamer(t *testing.T) {
 	}
 
 	snap := callToolText(t, mcpSess, "snapshot", map[string]any{"session_id": sessionID})
-	if !strings.Contains(snap, `"ref":"e1"`) && !strings.Contains(snap, `"ref": "e1"`) {
-		t.Fatalf("snapshot missing ref: %s", snap)
+	if strings.TrimSpace(snap) != `e1 link "Example"` {
+		t.Fatalf("snapshot = %q, want one compact line", snap)
 	}
-	if hits.count("/snapshot") < 2 {
+	if js := callToolText(t, mcpSess, "snapshot", map[string]any{"session_id": sessionID, "format": "json"}); !strings.Contains(js, `"x":10`) {
+		t.Fatalf("snapshot format=json must keep coordinates: %s", js)
+	}
+	if hits.count("/snapshot") < 3 {
 		t.Fatalf("snapshot hits = %d, want >=2 (inspect_session + snapshot)", hits.count("/snapshot"))
 	}
 
-	callToolText(t, mcpSess, "click", map[string]any{"session_id": sessionID, "ref": "e1"})
+	clickOut := callToolText(t, mcpSess, "click", map[string]any{"session_id": sessionID, "ref": "e1"})
 	if hits.count("/click") != 1 {
 		t.Fatalf("click hits = %d", hits.count("/click"))
+	}
+	if !strings.Contains(clickOut, `now at https://example.com/page "Example Page"`) {
+		t.Fatalf("click must report where the page is: %q", clickOut)
+	}
+	if msg := callToolError(t, mcpSess, "click", map[string]any{"session_id": sessionID, "ref": "e999"}); !strings.Contains(msg, "call snapshot again") {
+		t.Fatalf("stale ref must say how to recover: %q", msg)
+	}
+
+	if out := callToolText(t, mcpSess, "press_key", map[string]any{"session_id": sessionID, "key": "Enter"}); !strings.Contains(out, "pressed Enter") {
+		t.Fatalf("press_key = %q", out)
+	}
+	callToolText(t, mcpSess, "scroll", map[string]any{"session_id": sessionID})
+	if hits.count("/key") != 1 || hits.count("/scroll") != 1 {
+		t.Fatalf("key hits = %d, scroll hits = %d", hits.count("/key"), hits.count("/scroll"))
+	}
+	if out := callToolText(t, mcpSess, "history", map[string]any{"session_id": sessionID, "action": "back"}); !strings.Contains(out, "back; now at") {
+		t.Fatalf("history = %q", out)
+	}
+	if out := callToolText(t, mcpSess, "tabs", map[string]any{"session_id": sessionID}); !strings.Contains(out, "* 1 https://example.com/page") || !strings.Contains(out, "  2 https://example.com/other") {
+		t.Fatalf("tabs = %q", out)
+	}
+	if out := callToolText(t, mcpSess, "wait_for", map[string]any{"session_id": sessionID, "text": "example", "timeout_ms": 2000}); !strings.Contains(out, "condition met") {
+		t.Fatalf("wait_for = %q", out)
+	}
+	if msg := callToolError(t, mcpSess, "wait_for", map[string]any{"session_id": sessionID, "text_gone": "Example", "timeout_ms": 400}); !strings.Contains(msg, "timed out") {
+		t.Fatalf("wait_for on text that stays must time out: %q", msg)
 	}
 
 	callToolText(t, mcpSess, "type", map[string]any{"session_id": sessionID, "text": "hello", "ref": "e1"})
