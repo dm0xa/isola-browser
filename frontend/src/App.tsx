@@ -1,5 +1,5 @@
 import React from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import LandingPage from './pages/LandingPage';
 
 // Route-level chunks: the landing page must not download the viewer, the
@@ -11,6 +11,7 @@ const CapturesPage = React.lazy(() => import('./pages/CapturesPage'));
 const RunPage = React.lazy(() => import('./pages/RunPage'));
 const SharePage = React.lazy(() => import('./pages/SharePage'));
 import { ThemeProvider } from './lib/ThemeContext';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoadingOverlay } from './components/LoadingOverlay';
 import { useLaunchProgress } from './lib/launchProgress';
 import { getPluginRoutes, usePlugins } from './plugins/registry';
@@ -32,6 +33,7 @@ function LaunchOverlayHost() {
 }
 
 export default function App() {
+  const location = useLocation();
   const pluginVersion = usePlugins();
   const pluginRoutes = React.useMemo(() => {
     void pluginVersion;
@@ -40,24 +42,26 @@ export default function App() {
 
   return (
     <ThemeProvider>
-      <React.Suspense fallback={<LazyFallback />}>
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
-          {pluginRoutes.map((r) => (
-            <Route key={r.path} path={r.path} element={r.element} />
-          ))}
-          {/* Static segments outrank the /session/:id viewer route; order here
-              does not matter to the router, only to the reader. */}
-          <Route path="/session/:id/network" element={<NetworkPage />} />
-          <Route path="/session/:id/captures" element={<CapturesPage />} />
-          <Route path="/captures/:id" element={<CapturesPage />} />
-          <Route path="/session/:id" element={<ViewerPage />} />
-          <Route path="/run" element={<RunPage />} />
-          <Route path="/share/:token" element={<SharePage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-        <LaunchOverlayHost />
-      </React.Suspense>
+      <ErrorBoundary resetKey={location.pathname}>
+        <React.Suspense fallback={<LazyFallback />}>
+          <Routes>
+            <Route path="/" element={<LandingPage />} />
+            {pluginRoutes.map((r) => (
+              <Route key={r.path} path={r.path} element={r.element} />
+            ))}
+            {/* Static segments outrank the /session/:id viewer route; order here
+                does not matter to the router, only to the reader. */}
+            <Route path="/session/:id/network" element={<NetworkPage />} />
+            <Route path="/session/:id/captures" element={<CapturesPage />} />
+            <Route path="/captures/:id" element={<CapturesPage />} />
+            <Route path="/session/:id" element={<ViewerPage />} />
+            <Route path="/run" element={<RunPage />} />
+            <Route path="/share/:token" element={<SharePage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+          <LaunchOverlayHost />
+        </React.Suspense>
+      </ErrorBoundary>
     </ThemeProvider>
   );
 }

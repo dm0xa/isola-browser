@@ -1,6 +1,7 @@
 import React from 'react';
 import { CapturePanel } from '../../components/CapturePanel';
 import { SessionDataPanel } from '../../components/SessionDataPanel';
+import { ErrorBoundary } from '../../components/ErrorBoundary';
 import type { ConsoleEntry, CookieEntry, NetEntry, PanelLayout, PanelTab } from '../../components/IsolaNetworkPanel';
 
 // The panel (and ResourceGraph) is ~100 kB raw that most sessions never open;
@@ -69,24 +70,26 @@ export const ViewerStreamShell = React.memo(function ViewerStreamShell(props: Vi
           style={containerStyle}
         />
         {networkCaptureEnabled && netPanel !== 'off' && (
-          <React.Suspense fallback={null}>
-          <IsolaNetworkPanel
-            entries={netEntries}
-            consoleEntries={consoleEntries}
-            cookieEntries={cookieEntries}
-            docHeaders={docHeaders}
-            onIntel={onIntel}
-            intelDisabled={intelDisabled}
-            layout={netPanel}
-            tab={netTab}
-            onTab={setNetTab}
-            onLayout={setNetPanel}
-            onClose={() => setNetPanel('off')}
-            onPopOut={openNetworkPopOut}
-            savedHashes={savedHashes}
-            tabs={browserTabs}
-          />
-          </React.Suspense>
+          <ErrorBoundary fallback={null}>
+            <React.Suspense fallback={null}>
+              <IsolaNetworkPanel
+                entries={netEntries}
+                consoleEntries={consoleEntries}
+                cookieEntries={cookieEntries}
+                docHeaders={docHeaders}
+                onIntel={onIntel}
+                intelDisabled={intelDisabled}
+                layout={netPanel}
+                tab={netTab}
+                onTab={setNetTab}
+                onLayout={setNetPanel}
+                onClose={() => setNetPanel('off')}
+                onPopOut={openNetworkPopOut}
+                savedHashes={savedHashes}
+                tabs={browserTabs}
+              />
+            </React.Suspense>
+          </ErrorBoundary>
         )}
         {capturePanel !== 'off' && (
           <CapturePanel
