@@ -10,6 +10,7 @@ import (
 	_ "image/png"
 	"net"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -115,9 +116,11 @@ func TestCaptureGateHeldByScreenshot(t *testing.T) {
 // header, content that appears only once scrolled to, and a scroll position.
 func agentScreenshots(t *testing.T, base string, eval func(string) string) {
 	a := agentClient{t: t, base: base, eval: eval}
+	// The site's own styles would change the rows' height and colour.
 	eval(`(() => {
+		document.querySelectorAll('style,link').forEach((el) => el.remove());
 		document.body.innerHTML = '';
-		document.body.style.margin = 0;
+		document.body.style.cssText = 'margin:0;padding:0';
 		document.documentElement.style.scrollBehavior = 'smooth';
 		const add = (css) => { const d = document.createElement('div'); d.style.cssText = css; document.body.append(d); return d; };
 		add('position:fixed;top:0;left:0;right:0;height:50px;background:rgb(200,0,0);z-index:9');
@@ -144,8 +147,14 @@ func agentScreenshots(t *testing.T, base string, eval func(string) string) {
 	}
 
 	shot := take("&format=png")
+	const describe = `JSON.stringify({height: document.documentElement.scrollHeight, width: innerWidth, rows: document.body.children.length,
+		row: document.body.children[1].getBoundingClientRect().height, body: document.body.getBoundingClientRect().height,
+		top: document.body.getBoundingClientRect().top + scrollY, sheets: document.styleSheets.length})`
+	if height := eval(`String(document.documentElement.scrollHeight)`); height != strconv.Itoa(shot.PageHeight) {
+		t.Errorf("page_height %d, the page says %s", shot.PageHeight, height)
+	}
 	if shot.PageHeight != 9000 || len(shot.Parts) != 5 || shot.NextOffset != 7000 || shot.InnerScroll {
-		t.Fatalf("page %d high, %d parts, next %d, inner %v; want 9000, 5, 7000, false", shot.PageHeight, len(shot.Parts), shot.NextOffset, shot.InnerScroll)
+		t.Fatalf("page %d high, %d parts, next %d, inner %v; want 9000, 5, 7000, false; page: %s", shot.PageHeight, len(shot.Parts), shot.NextOffset, shot.InnerScroll, eval(describe))
 	}
 	for i, p := range shot.Parts {
 		img := decodePart(t, p)
