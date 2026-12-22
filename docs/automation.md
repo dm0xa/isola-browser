@@ -57,17 +57,18 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 | `probe_host`      | Active recon from the sandbox, one limited request per check: `robots`, `securitytxt`, `sitemap`, `wellknown`, `favicon` (mmh3 and SHA-1). Runs the first three by default. Every check requests the host itself; no outside service is contacted. `host` is optional (defaults to the current page's host), and `checks` takes a comma list or `all`. Requires `intel.enabled` (`ISOLA_INTEL_ENABLED`). |
 | `resource_graph`  | Draw the requests as a PNG graph (hosts → resource types → files). Options: `theme`, `direction`, `expand`, `types`, `failed_only`, `scale` (1–4). Returns the image and a text block with details. Limited to 45 seconds and 8 MiB. |
 | `get_links`       | Links on the current page (`href` and text, plus the page URL and title). Optional `limit` and `host_contains`. A link includes a snapshot `ref` when it can be matched, so you can either `click` it or `navigate` to it. |
-| `request_human`   | Ask a person to do one step in the browser, such as signing in. Returns a link for them. See [Handing the browser to a person](#handing-the-browser-to-a-person). |
-| `wait_for_human`  | Wait until that person presses Done or Can't do it. |
+| `request_human`   | Ask a person to do one step in the browser, such as solving a captcha or signing in. Returns a link for them, unless they still have the page open. See [Handing the browser to a person](#handing-the-browser-to-a-person). |
+| `wait_for_human`  | Wait until the person finishes that step, answers `request_control`, or ends a pause. |
 | `session_time`    | Minutes left before the session closes. `extend` adds time, up to the server's maximum. |
-| `attach_session`  | Take over a session a person started, given its `session_id` and `session_token`. An MCP token reaches only sessions it created or attached. |
+| `attach_session`  | Join a session a person has open, with the `invite` code they gave you. See [Inviting an agent into your session](#inviting-an-agent-into-your-session). An MCP token reaches only sessions it created or was invited to. |
+| `request_control` | In a session joined with look only: ask the person to let you click, type and open pages. |
 | `close_session`   | End the session and delete the container.                                                                                              |
 
 ### Tool arguments
 
 | Tool             | Notable arguments                                                                                                                                                 |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create_session` | `url`. `tor` (default false) sends the session through Tor; the browser has no direct internet access then, so startup waits until Tor is connected. `tor_country` (for example `se` or `se,no`) limits Tor exits to those countries (two-letter ISO 3166-1 codes) and requires `tor`. `mode`: `hostile` (default) or `restricted`, and `allowed_sites` (requires `restricted`), as in [Restricted mode](api.md#restricted-mode). Agents are told to leave `mode` out unless the person asks for `restricted` or the task needs `request_human`, a named secret or `allowed_sites`. With `allowed_sites`, `navigate` and `tabs new` refuse other sites with an error, and a click that leads to one reports it as blocked. `wait_ready` (default true). `wait_document` (default true). Returns `session_id`, `tor_enabled`, `tor_country` (the countries in use), `automation_ready`, `document_seen`, and `inspect` when the checks pass. If the session never becomes usable, the tool ends it and returns the error, so a failed launch does not leave a container running. |
+| `create_session` | `url`. `tor` (default false) sends the session through Tor; the browser has no direct internet access then, so startup waits until Tor is connected. `tor_country` (for example `se` or `se,no`) limits Tor exits to those countries (two-letter ISO 3166-1 codes) and requires `tor`. `mode`: `hostile` (default) or `restricted`, and `allowed_sites` (requires `restricted`), as in [Restricted mode](api.md#restricted-mode). Agents are told to leave `mode` out unless the person asks for `restricted` or the task needs a person to sign in or pay, a named secret or `allowed_sites`. With `allowed_sites`, `navigate` and `tabs new` refuse other sites with an error, and a click that leads to one reports it as blocked. `wait_ready` (default true). `wait_document` (default true). Returns `session_id`, `tor_enabled`, `tor_country` (the countries in use), `automation_ready`, `document_seen`, and `inspect` when the checks pass. If the session never becomes usable, the tool ends it and returns the error, so a failed launch does not leave a container running. |
 | `navigate`       | `session_id`, `url`, `wait_document` (default true). Retries while the control socket is not ready (HTTP 503).                                                    |
 | `set_session_data` | `session_id`, plus any of: `cookies` (`name`, `value`, and optional `domain`, `path`, `secure`, `http_only`, `same_site`, `expires`), `headers` (`name`, `value`, optional `domains`), `local_storage` (string map, current origin), `session_storage` (string map, current origin), `reload` (default false). Returns how many of each were applied. Same rules as [`POST /api/sessions/{id}/seed`](api.md#send-custom-data-to-the-page), except storage always uses the page's current origin (there is no `origin` argument). |
 | `get_network`    | `type` (e.g. `Document`), `host_contains` (hostname), `url_contains` (full URL), `limit`.                                                                          |
@@ -77,8 +78,10 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 | `screenshot`     | `format`: `png` or `jpeg`. `quality`: 1–100 for JPEG (default 85). Returns the image plus a text block with `format`, `mime`, `width`, `height` and `bytes`. The image data is not repeated in the text. |
 | `read_page`      | `find`, `whole_page` (default false), `offset`, `limit` (characters, default 8000, max 40000). Text hidden with CSS and frames from other sites are left out. |
 | `fill_form`      | `fields`: a list of `{ref, value}`, at most 50, set in order. `value` is the text, an option's label for a select, `true` or `false` for a checkbox, switch or radio button, `YYYY-MM-DD` for a date, `HH:MM` for a time. An empty value clears a text field. A field that fails does not stop the others. |
-| `request_human`  | `instruction`: what the person should do, at most 500 characters. |
-| `wait_for_human` | `timeout_ms` (default 50000, max 120000). Answers `still waiting` when the time is up; call it again. |
+| `request_human`  | `instruction`: what the person should do, at most 500 characters. `kind`: `check` for a captcha or another test for humans; leave it out for sign-ins, payments and approvals. |
+| `wait_for_human` | `timeout_ms` (default 50000, max 120000). Answers `still waiting` when the time is up, and says whether the person has opened the link, is working on it, or left; call it again. |
+| `attach_session` | `invite`: the code, in any case, with or without the dash. Returns the `session_id`, the page, and what the agent may do. |
+| `request_control` | `reason`: what the agent wants to do, at most 200 characters. Waits up to 50 seconds for the answer. |
 | `session_time`   | `extend` (default false). Returns `minutes_left`, `can_extend` and `max_minutes_left`, or `unlimited`. The steps and the maximum are `session.extend_min` and `session.max_min`. |
 | `click` / `hover` | `ref`, or `x` and `y` in pixels of the page area, as on a full-size `screenshot`. |
 | `click` / `type` / `press_key` / `scroll` | `ref` from a `snapshot` or `get_links`. The element is scrolled into view first. Call `snapshot` again after navigating; an old ref fails with a message saying so. `type` also takes `append` (default false). |
@@ -103,17 +106,47 @@ A `tor` session uses a warm Tor container if the pool has one (`warm_pool.tor_si
 
 ### Handing the browser to a person
 
-An agent should not type a person's password or one-time code, or pay, send and delete in their name. It hands the browser over instead:
+Some steps belong to a person: a captcha, a password, a one-time code, a payment. The agent hands the browser over and carries on in the same session afterwards:
 
-1. `request_human` with an `instruction` such as "Sign in to shop.example". It returns a link; the agent gives it to the person.
+1. `request_human` with an `instruction` such as "Solve the captcha, then press Done". It returns a link; the agent gives it to the person.
 2. The person opens the link, sees the instruction, the current site and the live page, and does the step.
 3. `wait_for_human` returns when the person presses **Done** or **Can't do it**, with the page's url and title.
 
-- The session must be created with `mode: restricted` and `allowed_sites`, so that a person only signs in where certificates are checked and the sites are known. List every site the login uses, including a separate sign-in host.
+| `kind` | For | Where it works |
+| :--- | :--- | :--- |
+| `check` | A captcha or another test for humans | Every session. Typing into password, card and one-time-code fields is off for the person, because the default mode also loads pages with a false certificate. |
+| left out | Signing in, paying, approving | Sessions with `mode: restricted` and `allowed_sites`, so that a person only signs in where certificates are checked and the sites are known. List every site the login uses, including a separate sign-in host. |
+
+- isola does not solve captchas or hide that the browser is automated. A site can refuse the browser even after a person has solved its captcha.
+- The link works in the browser that opens it first, and in no other one.
+- When the person leaves the page open, the agent's next request appears there with a sound, and `request_human` says that no new link is needed. A page that was closed gets a new link, and the old one stops working.
+- isola cannot wake an agent that stopped waiting. After a minute without a sign of the agent, the page offers the person a sentence to paste into the chat. The answer is kept until the agent asks for it.
 - While the person has the browser, every other tool that looks at or changes the page fails. `session_time`, `wait_for_human` and `close_session` still work.
 - The session is extended to at least 10 minutes when the server's maximum allows it.
-- Anyone with the link controls the browser until the step is finished. Asking again replaces the link.
 - Afterwards the agent sees the page as the person left it and acts with their login. The site limits still apply.
+
+### Inviting an agent into your session
+
+An agent can join a session you opened in the viewer. You never hand over a session id or token.
+
+1. Press **Invite an agent** in the toolbar, choose **Look only** or **Look and act**, and press **Copy invite**. The button is there when [MCP](configuration.md#mcp) is on.
+2. Paste the sentence into your agent's chat. The code in it works once and for 5 minutes.
+3. The agent calls `attach_session` with the code. The toolbar shows that it joined and what it did last.
+
+| | Look only | Look and act |
+| :--- | :--- | :--- |
+| Read the page, take screenshots, list tabs | yes | yes |
+| Read network traffic since it joined | yes | yes |
+| Click, type, scroll, open pages and tabs, `probe_host` | after you allow it | yes |
+| Network traffic from before it joined | no | no |
+| Send cookies, headers or storage (`set_session_data`) | no | no |
+| Extend or end the session, invite others, get the session token | no | no |
+
+- **It asks for more.** `request_control` shows its reason above the page, with **Allow** and **Keep look only**.
+- **It steps aside.** While you click, scroll or type, its actions wait until you have stopped for 5 seconds, for at most 30 seconds per call. Its answer then says that you were using the page.
+- **You stay in charge.** **Pause** stops every tool until you press **Continue**. **Remove** ends its access; its next call says so and tells it not to retry.
+- **It asks for help.** `request_human` shows the request above the page you already have open instead of giving a link.
+- The agent sees the pages you are signed in to, and with **Look and act** it acts with those logins. Reading the network log as a guest needs a sandbox image as new as the backend; with an older one those tools fail.
 
 ### Named secrets
 

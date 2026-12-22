@@ -18,9 +18,9 @@ import (
 var sensitiveQueryKeys = []string{"session_token", "share_token", "handover_token", "admin_token", "token"}
 
 // sharePathRe matches the paths that carry a capability: /api/share/{token},
-// /api/handover/{token} and the SPA routes of the same names. Their tokens are 32 hex chars; the anchor keeps
+// /api/handover/{token}, its /claim, and the SPA routes of the same names. Their tokens are 32 hex chars; the anchor keeps
 // session UUIDs (dashed) and unrelated paths untouched.
-var sharePathRe = regexp.MustCompile(`^(/api)?/(share|handover)/[0-9a-fA-F]{32}/?$`)
+var sharePathRe = regexp.MustCompile(`^(/api)?/(share|handover)/[0-9a-fA-F]{32}(/claim)?/?$`)
 
 // redactingLogFormatter matches chi's default access-log formatter (same
 // stdout logger and colour handling) so switching to RedactingLogger changes

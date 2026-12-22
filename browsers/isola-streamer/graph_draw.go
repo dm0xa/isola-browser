@@ -959,7 +959,7 @@ func graphHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	img, err := renderGraphPNG(r.Context(), snapshotNetworkLog(), opts, time.Now())
+	img, err := renderGraphPNG(r.Context(), dumpsSince(snapshotNetworkLog(), sinceParam(w, r)), opts, time.Now())
 	if err != nil {
 		if r.Context().Err() != nil {
 			// The client went away; there is nobody to write an image to.

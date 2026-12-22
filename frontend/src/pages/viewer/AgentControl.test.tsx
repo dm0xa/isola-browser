@@ -1,0 +1,112 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const request = vi.fn();
+const copy = vi.fn();
+vi.mock('../../lib/api', () => ({ api: { request: (c: unknown) => request(c) } }));
+vi.mock('../../lib/chime', () => ({ playChime: vi.fn() }));
+vi.mock('../../lib/clipboard', () => ({ copyToClipboard: (t: string) => copy(t) }));
+vi.mock('../../lib/sessionToken', () => ({ getSessionToken: () => 'owner' }));
+
+import { useInvitedAgent } from '../../hooks/useInvitedAgent';
+import { AgentBanner, AgentControl, agentLabel } from './AgentControl';
+
+let status: Record<string, unknown>;
+
+function Viewer() {
+  const agent = useInvitedAgent('sid', true);
+  return <><AgentControl agent={agent} /><AgentBanner agent={agent} /></>;
+}
+
+const sent = () => request.mock.calls.map(([c]) => c).filter((c) => c.method !== 'get');
+const click = (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  status = { state: 'none', act: false, paused: false };
+  copy.mockReset().mockResolvedValue(true);
+  request.mockReset().mockImplementation(async (c: { method: string; url: string }) => (
+    c.url.endsWith('/invite')
+      ? { data: { code: 'K7QM-42XD', expires_at: new Date(Date.now() + 300_000).toISOString() } }
+      : { data: status }
+  ));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('AgentControl', () => {
+  it('invites with look only unless the person chooses more', async () => {
+    render(<Viewer />);
+    await act(async () => {});
+    await click('Invite an agent');
+    expect((screen.getByLabelText(/Look only/) as HTMLInputElement).checked).toBe(true);
+    await click('Copy invite');
+    expect(sent()[0]).toMatchObject({ method: 'post', url: '/api/sessions/sid/agent/invite', data: { act: false }, headers: { 'X-Session-Token': 'owner' } });
+    expect(copy).toHaveBeenCalledWith('Join my isola session with invite code K7QM-42XD.');
+    expect(screen.getByText(/Copied\. Paste it/)).toBeTruthy();
+    expect(screen.getByText('5:00')).toBeTruthy();
+    status = { state: 'none', act: false, paused: false };
+    await click('Cancel');
+    expect(sent().at(-1)).toMatchObject({ method: 'delete', url: '/api/sessions/sid/agent' });
+    expect(screen.getByRole('button', { name: 'Invite an agent' })).toBeTruthy();
+  });
+
+  it('shows the sentence when the clipboard refuses', async () => {
+    copy.mockResolvedValue(false);
+    render(<Viewer />);
+    await act(async () => {});
+    await click('Invite an agent');
+    fireEvent.click(screen.getByLabelText(/Look and act/));
+    await click('Copy invite');
+    expect(sent()[0].data).toEqual({ act: true });
+    expect(screen.getByText("Paste this into your agent's chat:")).toBeTruthy();
+    expect(screen.getByText(/K7QM-42XD/)).toBeTruthy();
+  });
+
+  it('follows the agent, and pauses and removes it', async () => {
+    status = { state: 'connected', act: true, paused: false, last_tool: 'click' };
+    render(<Viewer />);
+    await act(async () => {});
+    expect(screen.getByText('Agent clicked')).toBeTruthy();
+    status = { ...status, last_tool: 'type' };
+    await tick();
+    expect(screen.getByText('Agent typed')).toBeTruthy();
+    status = { ...status, paused: true };
+    await click('Pause');
+    expect(sent().at(-1)).toMatchObject({ method: 'patch', data: { paused: true } });
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeTruthy();
+    status = { state: 'none', act: false, paused: false };
+    await click('Remove');
+    expect(sent().at(-1).method).toBe('delete');
+  });
+
+  it('lets the person answer a request for control', async () => {
+    status = { state: 'connected', act: false, paused: false, ask: 'Fill in the form' };
+    render(<Viewer />);
+    await act(async () => {});
+    expect(screen.getByRole('alert').textContent).toContain('Fill in the form');
+    await click('Keep look only');
+    expect(sent().at(-1).data).toEqual({ act: false });
+    await click('Allow');
+    expect(sent().at(-1).data).toEqual({ act: true });
+  });
+
+  it('shows a request for help and sends the answer', async () => {
+    status = { state: 'connected', act: true, paused: false, help: 'Solve the captcha' };
+    render(<Viewer />);
+    await act(async () => {});
+    expect(screen.getByText('Agent needs your help')).toBeTruthy();
+    status = { state: 'connected', act: true, paused: false };
+    await click('Done');
+    expect(sent().at(-1)).toMatchObject({ method: 'post', url: '/api/sessions/sid/agent/help', data: { status: 'done' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says when the agent steps aside', () => {
+    expect(agentLabel({ state: 'connected', act: true, paused: false, last_tool: 'waiting' })).toMatch(/while you use the page/);
+  });
+});

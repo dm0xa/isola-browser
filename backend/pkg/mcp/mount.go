@@ -49,7 +49,7 @@ func Mount(r chi.Router, cfg *config.Config, deps Deps) {
 		Version: version.String(),
 	}, &mcp.ServerOptions{Instructions: serverInstructions})
 	registerTools(server, svc)
-	addMiddleware(server, cfg)
+	addMiddleware(server, svc, cfg)
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return server
@@ -77,7 +77,8 @@ func Mount(r chi.Router, cfg *config.Config, deps Deps) {
 	log.Info().Msg("mcp: mounted")
 }
 
-func addMiddleware(server *mcp.Server, cfg *config.Config) {
+func addMiddleware(server *mcp.Server, svc *Service, cfg *config.Config) {
+	server.AddReceivingMiddleware(svc.guestMiddleware)
 	// The last one added runs outermost. Masking goes inside the audit, which
 	// logs a failed call's message.
 	if len(cfg.Secrets) > 0 {

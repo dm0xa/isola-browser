@@ -64,7 +64,8 @@ func (s *Service) streamerGETLimited(ctx context.Context, sessionID, path string
 		reqCtx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, "http://"+addr+path, nil)
+	target, since := s.sinceJoined(ctx, sessionID, path)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, "http://"+addr+target, nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -73,6 +74,9 @@ func (s *Service) streamerGETLimited(ctx context.Context, sessionID, path string
 		return nil, 0, err
 	}
 	defer resp.Body.Close()
+	if err := checkSince(resp, since); err != nil {
+		return nil, resp.StatusCode, err
+	}
 
 	var body []byte
 	if maxBytes > 0 {

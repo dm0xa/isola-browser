@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -102,6 +103,8 @@ type Proxy struct {
 	// A client retrying with a dead token logged two lines per attempt
 	// (400k on one install); denials are logged once a minute per session and host.
 	denied sync.Map // sessionID+"|"+host → *deniedLog
+	// When the owner of a session last used the page; see notePersonInput.
+	personInput sync.Map // sessionID → *atomic.Int64 (unix nanos)
 }
 
 type deniedLog struct {
@@ -129,6 +132,15 @@ func (p *Proxy) noteDenied(sessionID, remoteAddr string, now time.Time) (bool, i
 	skipped := d.suppressed
 	d.last, d.suppressed = now, 0
 	return true, skipped
+}
+
+func (p *Proxy) prunePersonInput(now time.Time) {
+	p.personInput.Range(func(k, v any) bool {
+		if now.UnixNano()-v.(*atomic.Int64).Load() > int64(time.Minute) {
+			p.personInput.Delete(k)
+		}
+		return true
+	})
 }
 
 func (p *Proxy) pruneDenied(now time.Time) {
@@ -179,6 +191,7 @@ func (p *Proxy) StartActivityFlusher(ctx context.Context, interval time.Duration
 		case <-ticker.C:
 			p.flushActivity()
 			p.pruneDenied(time.Now())
+			p.prunePersonInput(time.Now())
 		}
 	}
 }
@@ -253,8 +266,9 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	handoverToken := strings.TrimSpace(r.URL.Query().Get("handover_token"))
 
 	canView, canControl, err := p.authorizeAccess(r.Context(), sessionID, sessionToken, shareToken, adminToken)
+	grant, guarded := "", false
 	if handoverToken != "" {
-		canView = p.handoverOpen(r.Context(), sessionID, handoverToken)
+		grant, guarded, canView = p.handoverGrant(r.Context(), sessionID, handoverToken)
 		canControl, err = canView, nil
 	}
 	if err != nil {
@@ -304,7 +318,7 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Dial the container before upgrading: upgrading first gave a dead sandbox a
 	// live 101 and a 2 Hz reconnect loop; dialing first answers a prompt 502.
-	containerWS, err := p.dialContainer(addr, r, isInput)
+	containerWS, err := p.dialContainer(addr, r, isInput, guarded)
 	if err != nil {
 		log.Error().Err(err).Str("session_id", sessionID).Str("container_addr", addr).Str("channel", channel).Msg("relay: dial failed")
 		p.reapGoneContainer(sessionID)
@@ -337,25 +351,42 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if handoverToken != "" {
-		go p.closeAfterHandover(sessionID, handoverToken, closeAll, done)
+		go p.closeAfterHandover(sessionID, handoverToken, grant, closeAll, done)
 	}
 
-	proxyDuplex(clientConn, containerWS, sessionID, closeAll, done, p.trackActivity, &bytesIn, &bytesOut, p.clipboardHook, !canControl)
+	// An agent the owner invited waits while the owner uses the page.
+	var onPersonInput func()
+	if handoverToken == "" && canControl {
+		onPersonInput = func() { p.notePersonInput(sessionID) }
+	}
+	// Input also works on the video connection, where the streamer has no lock on
+	// password fields, so a guarded handover may only send stream control there.
+	viewOnly := !canControl || (guarded && !isInput)
+
+	proxyDuplex(clientConn, containerWS, sessionID, closeAll, done, p.trackActivity, &bytesIn, &bytesOut, p.clipboardHook, viewOnly, onPersonInput)
 
 	log.Debug().Str("session_id", sessionID).Str("channel", channel).Int64("bytes_in", bytesIn).Int64("bytes_out", bytesOut).Msg("relay: connection closed")
 }
 
-// handoverOpen reports whether token lends sessionID to a person right now. It
-// gives control of the browser, but not of the session: the API never accepts it.
-func (p *Proxy) handoverOpen(ctx context.Context, sessionID, token string) bool {
-	lent, err := p.cache.Get(ctx, "handover:"+token)
-	return err == nil && subtle.ConstantTimeCompare([]byte(lent), []byte(sessionID)) == 1
+// handoverGrant looks up what a person's page may do right now. The value is
+// "<session>|<request number>|check", or without "check" when the person may also
+// fill in passwords. It gives control of the browser, but not of the session: the
+// API never accepts the key.
+func (p *Proxy) handoverGrant(ctx context.Context, sessionID, key string) (grant string, guarded, ok bool) {
+	grant, err := p.cache.Get(ctx, "handover:"+key)
+	parts := strings.Split(grant, "|")
+	if err != nil || len(parts) != 3 || subtle.ConstantTimeCompare([]byte(parts[0]), []byte(sessionID)) != 1 {
+		return "", false, false
+	}
+	return grant, parts[2] != "", true
 }
 
 var handoverPoll = 250 * time.Millisecond
 
-// closeAfterHandover ends the connection once the person has given the browser back.
-func (p *Proxy) closeAfterHandover(sessionID, token string, closeAll func(), done <-chan struct{}) {
+// closeAfterHandover ends the connection once the person has given the browser
+// back, or when the agent asked for something else: the page then reconnects with
+// the rules of the new request.
+func (p *Proxy) closeAfterHandover(sessionID, key, grant string, closeAll func(), done <-chan struct{}) {
 	ticker := time.NewTicker(handoverPoll)
 	defer ticker.Stop()
 	for {
@@ -363,7 +394,7 @@ func (p *Proxy) closeAfterHandover(sessionID, token string, closeAll func(), don
 		case <-done:
 			return
 		case <-ticker.C:
-			if !p.handoverOpen(context.Background(), sessionID, token) {
+			if now, _, ok := p.handoverGrant(context.Background(), sessionID, key); !ok || now != grant {
 				closeAll()
 				return
 			}
@@ -371,13 +402,37 @@ func (p *Proxy) closeAfterHandover(sessionID, token string, closeAll func(), don
 	}
 }
 
+// personInputEvery limits the stamps to what the agent's wait needs.
+const personInputEvery = 500 * time.Millisecond
+
+// notePersonInput records that the owner clicked, scrolled or typed. The MCP
+// tools read it. Only the last stamp counts, so one that is skipped for coming
+// too soon after another costs at most personInputEvery.
+func (p *Proxy) notePersonInput(sessionID string) {
+	now := time.Now()
+	slot, _ := p.personInput.LoadOrStore(sessionID, new(atomic.Int64))
+	last := slot.(*atomic.Int64)
+	if now.UnixNano()-last.Load() < int64(personInputEvery) {
+		return
+	}
+	last.Store(now.UnixNano())
+	_ = p.cache.Set(context.Background(), "session:"+sessionID+":person_touch", strconv.FormatInt(now.UnixMilli(), 10), 24*time.Hour)
+}
+
 // dialContainer forwards the client's query string — capability negotiation rides the handshake.
-func (p *Proxy) dialContainer(addr string, r *http.Request, isInput bool) (*websocket.Conn, error) {
+func (p *Proxy) dialContainer(addr string, r *http.Request, isInput, guarded bool) (*websocket.Conn, error) {
 	target := "ws://" + addr + "/?" + r.URL.RawQuery
 	if isInput {
 		target = "ws://" + addr + "/input"
+		if guarded {
+			target += "?guard=password"
+		}
 	}
-	conn, _, err := containerDialer.Dial(target, nil)
+	conn, resp, err := containerDialer.Dial(target, nil)
+	if err == nil && isInput && guarded && resp.Header.Get("X-Isola-Guard") != "password" {
+		_ = conn.Close()
+		return nil, fmt.Errorf("the browser image is too old to lock password fields")
+	}
 	return conn, err
 }
 

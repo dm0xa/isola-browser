@@ -8,7 +8,7 @@ Base URL for a local deployment: `http://localhost:8080`.
 
 | Scope | How |
 | :--- | :--- |
-| Public | `GET /api/config`, `GET /api/share/{token}`, `/api/handover/{token}` and `GET /api/openapi.json` need no credentials. |
+| Public | `GET /api/config`, `GET /api/share/{token}`, `/api/handover/{token}` (which has its own key) and `GET /api/openapi.json` need no credentials. |
 | Creating a session | `POST /api/sessions` is open by default. When `api.token` / `ISOLA_API_TOKEN` is set (one or more tokens, each at least 32 characters), it requires `Authorization: Bearer <token>`. |
 | Session owner | Every other session endpoint needs the session token returned when the session was created, sent in the `X-Session-Token` header. The `?session_token=` query parameter is only accepted when opening `/ws/{sessionId}`, never on the HTTP API, because tokens in URLs end up in proxy logs, browser history and `Referer` headers. |
 | MCP | When MCP is on, `POST /mcp` requires `Authorization: Bearer <token>` (`mcp.token` / `ISOLA_MCP_TOKEN`, one or more, each at least 32 characters). These are separate from the API tokens unless you choose to use the same value. |
@@ -17,7 +17,7 @@ Base URL for a local deployment: `http://localhost:8080`.
 
 | Method | Path | Auth | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/config` | none | Feature flags and settings for the client: resolutions, transports, version, and when set, `create_auth_required`, `tor_exit_country`, `network_log_max_entries`, `intel_enabled` and `capture_enabled`. |
+| `GET` | `/api/config` | none | Feature flags and settings for the client: resolutions, transports, version, and when set, `create_auth_required`, `tor_exit_country`, `network_log_max_entries`, `intel_enabled`, `capture_enabled` and `mcp_enabled`. |
 | `POST` | `/api/sessions` | optional bearer | Create a session. |
 | `GET` | `/api/sessions/{id}` | session | Session details, including `cdp_url`. |
 | `PATCH` | `/api/sessions/{id}` | session | Extend the session. |
@@ -40,9 +40,15 @@ Base URL for a local deployment: `http://localhost:8080`.
 | `POST` | `/api/sessions/{id}/shares` | session | Create a view-only share link. |
 | `GET` | `/api/sessions/{id}/shares` | session | List share links. |
 | `DELETE` | `/api/sessions/{id}/shares/{token}` | session | Revoke a share link. |
+| `POST` | `/api/sessions/{id}/agent/invite` | session | Create a one-time [invite code](#invited-agent) for an AI agent. |
+| `GET` | `/api/sessions/{id}/agent` | session | The invited agent: its rights, last action and open requests. |
+| `PATCH` | `/api/sessions/{id}/agent` | session | Pause it, or change what it may do. |
+| `DELETE` | `/api/sessions/{id}/agent` | session | Remove it, or cancel an unused invite. |
+| `POST` | `/api/sessions/{id}/agent/help` | session | Answer its request for help. |
 | `GET` | `/api/share/{token}` | none | Look up the session for a share token. |
-| `GET` | `/api/handover/{token}` | none | Read what an agent asks a person to do. |
-| `POST` | `/api/handover/{token}` | none | Finish a handover: `{"status":"done"}` or `{"status":"failed"}`. |
+| `POST` | `/api/handover/{token}/claim` | `X-Handover-Key` | Tie a handover link to the first browser that opens it. |
+| `GET` | `/api/handover/{token}` | `X-Handover-Key` | Read what an agent asks a person to do; `?version=` waits for a change. |
+| `POST` | `/api/handover/{token}` | `X-Handover-Key` | Finish a handover: `{"status":"done"}` or `{"status":"failed"}`. |
 | `GET` | `/api/openapi.json` | none | OpenAPI 3.0 document. |
 | `WS` | `/ws/{sessionId}` | token (query) | Video and input (see [WebSocket](#websocket)). |
 | `POST` | `/mcp` | bearer | MCP endpoint (see [Automation](automation.md#mcp-model-context-protocol)). |
@@ -373,17 +379,39 @@ A share link lasts as long as its session, and extending the session extends its
 
 ## Handover
 
-A handover lends an agent's browser to a person for one step, such as signing in. Only the MCP tool [`request_human`](automation.md#handing-the-browser-to-a-person) starts one. The person opens `/handover/<token>`, does the step and presses **Done** or **Can't do it**, which calls:
+A handover lends an agent's browser to a person for one step, such as a captcha or a sign-in. Only the MCP tool [`request_human`](automation.md#handing-the-browser-to-a-person) starts one. The person's page at `/handover/<token>` makes up a random key of 32 lowercase hex characters, stores it, and sends it as `X-Handover-Key` with every call. The first key to arrive owns the link:
 
 ```bash
-curl -s http://localhost:8080/api/handover/<token>
-# -> {"id":"...","instruction":"Sign in to shop.example","allowed_sites":["shop.example"],"expires_at":"..."}
+KEY=$(openssl rand -hex 16)
+curl -s -X POST http://localhost:8080/api/handover/<token>/claim -H "X-Handover-Key: $KEY"
+# -> {"id":"...","instruction":"Solve the captcha","check":true,"status":"waiting","rev":1,
+#     "agent_stalled":false,"allowed_sites":null,"expires_at":"...","version":"1-waiting-false"}
 
-curl -s -X POST http://localhost:8080/api/handover/<token> \
+curl -s "http://localhost:8080/api/handover/<token>?version=1-waiting-false" -H "X-Handover-Key: $KEY"
+
+curl -s -X POST http://localhost:8080/api/handover/<token> -H "X-Handover-Key: $KEY" \
   -H "Content-Type: application/json" -d '{"status":"done"}'
 ```
 
-The token gives control of the browser over the WebSocket and nothing else: it cannot extend, share or delete the session. It stops working when the person answers, when the agent asks again, or when the session ends. After that the API returns `404 handover_closed`, or `410` if the session is gone.
+- `GET` with the last `version` answers when something changed, or after 20 seconds. `rev` goes up with each request the agent makes behind the same link.
+- `agent_stalled` is true when the step is finished but the agent has not been seen for a minute.
+- The key opens the WebSocket (as `handover_token`) while `status` is `waiting`, and nothing else: it cannot extend, share or delete the session.
+- `409 handover_claimed` means another browser owns the link. `404 handover_closed` means the agent gave out a newer link, or the step was already answered. `410` means the session is gone.
+
+## Invited agent
+
+The owner of a session can let an AI agent in through MCP; the viewer's **Invite an agent** button uses these calls. See [Inviting an agent into your session](automation.md#inviting-an-agent-into-your-session) for what the agent may do. All of them need `X-Session-Token`.
+
+```bash
+curl -s -X POST http://localhost:8080/api/sessions/<id>/agent/invite -H "X-Session-Token: <token>" \
+  -H "Content-Type: application/json" -d '{"act":false}'
+# -> {"code":"K7QM-42XD","expires_at":"..."}
+```
+
+- A code works once and for 5 minutes. A new one replaces it. `409 mcp_disabled` means that MCP is off, `409 agent_connected` that an agent is already in the session.
+- `GET /agent` returns `state` (`none`, `invited` or `connected`), `act`, `paused`, and when they apply `ask` (why it wants control), `help` (what it asks the person to do), `last_tool`, `last_tool_at` and `invite_expires_at`. `last_tool` is `waiting` while the agent waits for the person to stop using the page.
+- `PATCH /agent` takes `paused`, `act`, or both. Setting `act` also answers an open `ask`. `404 no_agent` means that no agent is connected.
+- `POST /agent/help` takes `{"status":"done"}` or `{"status":"failed"}`.
 
 ## Errors
 
@@ -403,7 +431,7 @@ One endpoint, `/ws/{sessionId}`, carries all of a session's live traffic. Query 
 | `host` | `1` | Marks the connection as the host, which is allowed to send input. |
 | `session_token` | owner token | Full control. |
 | `share_token` | share token | View only; input and control are refused. |
-| `handover_token` | handover token | Full control of the browser until the handover is finished; the relay then closes the connection. |
+| `handover_token` | the key that claimed a handover link | Control of the browser until the handover is finished or replaced; the relay then closes the connection. |
 | `admin_token` | admin token | Administrative access. |
 
 ```

@@ -52,7 +52,7 @@ func (h *duplexHarness) start() {
 	go func() {
 		defer close(h.proxyDone)
 		proxyDuplex(h.clientConn, h.containerConn, "sess-lifecycle", h.closeAll, h.done,
-			func(string) {}, new(int64), new(int64), nil, false)
+			func(string) {}, new(int64), new(int64), nil, false, nil)
 	}()
 }
 

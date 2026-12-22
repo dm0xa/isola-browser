@@ -1,8 +1,10 @@
 package wsproxy
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
+	"regexp"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -53,6 +55,7 @@ func proxyDuplex(
 	bytesIn, bytesOut *int64,
 	clipboardHook ClipboardHook,
 	viewOnly bool,
+	onPersonInput func(),
 ) {
 	// Teardown is owned here: closeAll only closes the client socket, so shutdown
 	// closes both and the caller's closeAll, once. Closing under an open
@@ -139,6 +142,15 @@ func proxyDuplex(
 			if err != nil {
 				return
 			}
+			if onPersonInput != nil && mt == websocket.TextMessage {
+				// Only the head: the message still streams through unbuffered.
+				head := make([]byte, inputHeadBytes)
+				n, _ := io.ReadFull(r, head)
+				if isPersonInput(head[:n]) {
+					onPersonInput()
+				}
+				r = io.MultiReader(bytes.NewReader(head[:n]), r)
+			}
 			if clipboardHook != nil && mt == websocket.TextMessage {
 				if !relayTextWithHook(container, r, clipboardHook, sessionID, "in", bytesIn) {
 					return
@@ -171,6 +183,15 @@ func proxyDuplex(
 
 	wg.Wait()
 }
+
+const inputHeadBytes = 96
+
+var inputTypePattern = regexp.MustCompile(`"type"\s*:\s*"(mousedown|mousewheel|chord|type|clipboard_set|clipboard_sync|select_all|tab_new|tab_switch|tab_close|tab_navigate|tab_back|tab_forward|tab_reload)"`)
+
+// isPersonInput reports whether a message uses the page. Moving the pointer does
+// not count: it also happens on the way to something else. Neither does a mouse
+// release: the viewer also sends one for a click on its own toolbar.
+func isPersonInput(head []byte) bool { return inputTypePattern.Match(head) }
 
 // relayViewOnlyClient reads the view-only client's socket and forwards only
 // stream-control JSON (ping, request_keyframe) to the container. Everything
