@@ -56,10 +56,10 @@ ship unedited).
 |---|---|---|---|
 | `github.com/gorilla/websocket` | `v1.5.3` | BSD-2-Clause | Copyright (c) 2013 The Gorilla WebSocket Authors. All rights reserved. |
 | `github.com/soheilhy/cmux` | `v0.1.5` | Apache-2.0 | _(not stated in license file)_ |
-| `golang.org/x/image` | `v0.47.0` | BSD-3-Clause | Copyright 2009 The Go Authors. |
+| `golang.org/x/image` | `v0.48.0` | BSD-3-Clause | Copyright 2009 The Go Authors. |
 | `golang.org/x/net` | `v0.61.0` | BSD-3-Clause | Copyright 2009 The Go Authors. |
-| `golang.org/x/sys` | `v0.49.0` | BSD-3-Clause | Copyright 2009 The Go Authors. |
-| `golang.org/x/text` | `v0.43.0` | BSD-3-Clause | Copyright 2009 The Go Authors. |
+| `golang.org/x/sys` | `v0.50.0` | BSD-3-Clause | Copyright 2009 The Go Authors. |
+| `golang.org/x/text` | `v0.44.0` | BSD-3-Clause | Copyright 2009 The Go Authors. |
 
 ## 3. Desktop runner (`browsers/electron-runner`)
 
