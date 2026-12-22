@@ -6,6 +6,8 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-22
+
 These changes need the new sandbox image.
 
 ### Changed
@@ -950,7 +952,8 @@ content instead of adding to it.
 Initial release: a Go control plane that boots a disposable Docker sandbox
 running offscreen Chromium.
 
-[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.12.1...HEAD
+[1.12.1]: https://github.com/dm0xa/isola-browser/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/dm0xa/isola-browser/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/dm0xa/isola-browser/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/dm0xa/isola-browser/compare/v1.10.1...v1.11.0
