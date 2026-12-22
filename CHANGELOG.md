@@ -6,6 +6,21 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-22
+
+### Security
+
+- The sandbox browser moves from Chromium 156.0.8078.49 to 156.0.8078.159
+  (Electron 45.1.0 to 45.8.2), which brings in the Chromium security fixes
+  published since late October. Pull or rebuild the sandbox image to get them.
+- The local dev stack (`deploy/docker-compose.yml`, `just up-dev`) publishes
+  nginx on `127.0.0.1:80` instead of every interface. nginx forwards to the Vite
+  dev server, so other machines on the network could reach it.
+- Release binaries and both Docker images are built with Go 1.26.12 (was
+  1.26.10), which includes the Go 1.26.11 and 1.26.12 security fixes to
+  `net/http`, `mime` and `mime/multipart`. CI and both Go modules pin the same
+  version.
+
 ## [1.11.0] - 2026-12-02
 
 ### Added
@@ -816,7 +831,8 @@ publishes the section matching the tag.
 Initial release: a Go control plane that boots a disposable Docker sandbox
 running offscreen Chromium.
 
-[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.11.1...HEAD
+[1.11.1]: https://github.com/dm0xa/isola-browser/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/dm0xa/isola-browser/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/dm0xa/isola-browser/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/dm0xa/isola-browser/compare/v1.9.3...v1.10.0
