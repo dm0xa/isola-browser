@@ -6,6 +6,8 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-23
+
 **Update the backend and the sandbox image together.** With an older image,
 captcha requests get no input, an invited agent cannot read the network log, and
 screenshots from the viewer and full-page screenshots fail.
@@ -14,9 +16,9 @@ screenshots from the viewer and full-page screenshots fail.
 
 - **Invite an AI agent into your session.** **Invite an agent** in the
   viewer's **⋮** menu copies a sentence with a code that works once and for
-  5 minutes. You choose whether the agent may only look, or also click and type. The toolbar
-  shows what it does, with **Pause** and **Remove**; an agent that may only look
-  can ask for more, and its actions wait while you use the page yourself.
+  5 minutes. You choose whether the agent may only look, or also click and type.
+  The toolbar shows what it does, with **Pause** and **Remove**; an agent that may
+  only look can ask for more, and its actions wait while you use the page yourself.
 - **Agents can ask you to solve a captcha in any session** (`request_human` with
   `kind: "check"`) and then carry on where they were. Password and card fields
   are locked for that step. Signing in still needs restricted mode.
@@ -1002,7 +1004,8 @@ content instead of adding to it.
 Initial release: a Go control plane that boots a disposable Docker sandbox
 running offscreen Chromium.
 
-[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.12.1...HEAD
+[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/dm0xa/isola-browser/compare/v1.12.1...v2.0.0
 [1.12.1]: https://github.com/dm0xa/isola-browser/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/dm0xa/isola-browser/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/dm0xa/isola-browser/compare/v1.11.0...v1.11.1

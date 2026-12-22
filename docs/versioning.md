@@ -1,6 +1,6 @@
 # Versioning
 
-isola uses [Semantic Versioning](https://semver.org/) on a single `1.x` line.
+isola uses [Semantic Versioning](https://semver.org/) on a single release line.
 The version number is chosen when a release is made. Nothing in the source tree
 changes; the git tag is the only place the version is stored.
 
