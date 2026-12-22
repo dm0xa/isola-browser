@@ -121,7 +121,7 @@ Healthy sessions have no `error_code`.
 
 ### Everyday mode
 
-By default a session is `hostile`: the page is assumed to be malicious, and it loads even when its certificate is broken, so you can look at it. `"mode": "everyday"` is for ordinary browsing. The sandbox is exactly the same; two things change:
+By default a session is `hostile`: the page is assumed to be malicious, and it loads even when its certificate is broken, so you can look at it. `"mode": "everyday"` is for sites you trust, such as ones you sign in to. The sandbox is exactly the same; two things change:
 
 - **Certificates are checked.** A page whose certificate is not trusted does not load.
 - **`allowed_sites` can limit where the session goes.** Each entry is a host name and covers its subdomains. Links, redirects, scripts, forms, popups, the address bar and `navigate` cannot open a page on any other site; the request is not sent.

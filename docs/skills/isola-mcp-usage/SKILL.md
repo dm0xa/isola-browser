@@ -136,11 +136,13 @@ When the page may be malicious, which is the point of using isola:
   same exit country (`warm_pool.tor_size`); otherwise it starts cold.
   `tor_country` is strict: if no exit in that country is reachable, the launch
   fails instead of using another country.
-- `mode: everyday` is for ordinary browsing: a page with a broken certificate
-  does not load. Add `allowed_sites: ["example.com"]` to keep the session on
-  those sites and their subdomains. `navigate` to another site returns an
-  error, and a click that leads to one reports it as blocked. Keep the default
-  for pages you do not trust and want to examine.
+- Leave `mode` out: the default (`hostile`) opens any site. Set
+  `mode: everyday` only when the person asks for it, or when the task needs
+  `request_human`, a named secret or `allowed_sites`. In that mode a page with
+  an untrusted certificate does not load. Add
+  `allowed_sites: ["example.com"]` to keep the session on those sites and their
+  subdomains. `navigate` to another site returns an error, and a click that
+  leads to one reports it as blocked.
 - Always call `close_session`. If your client crashes, the session still expires
   when its time runs out, but the container uses resources until then.
 

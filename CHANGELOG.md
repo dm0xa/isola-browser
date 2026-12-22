@@ -6,6 +6,12 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+### Changed
+
+- MCP agents are told to leave `mode` out of `create_session`, so ordinary browsing
+  uses the default mode. `everyday` is for when you ask for it, or when a task
+  needs `request_human`, a named secret or `allowed_sites`.
+
 ## [1.12.1] - 2026-12-22
 
 These changes need the new sandbox image.
