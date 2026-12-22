@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 )
 
 const (
@@ -542,7 +543,7 @@ type typedField struct {
 	Length int    `json:"length"`
 }
 
-func readTypedField() *typedField {
+func readField() *typedField {
 	if cdpClient.iframeHasKeyFocus() {
 		return nil
 	}
@@ -555,6 +556,35 @@ func readTypedField() *typedField {
 		return nil
 	}
 	return &f
+}
+
+// typedSettle is how long typed text may take to show up in the field. Typing
+// and reading reach the page by different routes, so a read can come first.
+const typedSettle = 300 * time.Millisecond
+
+// readTypedField returns the field once it holds text (and nothing else, when
+// whole is set), or as it is after typedSettle: a page may reformat, shorten or
+// refuse what was typed.
+func readTypedField(text string, whole bool) *typedField {
+	for deadline := time.Now().Add(typedSettle); ; time.Sleep(20 * time.Millisecond) {
+		f := readField()
+		if f == nil || f.shows(text, whole) || time.Now().After(deadline) {
+			return f
+		}
+	}
+}
+
+// shows reports whether the field holds text. Of a password only the length is
+// known, and of a long value only the start.
+func (f *typedField) shows(text string, whole bool) bool {
+	units := len(utf16.Encode([]rune(text)))
+	switch {
+	case whole && f.Length != units, f.Length < units:
+		return false
+	case f.Hidden, f.Length > 200:
+		return true
+	}
+	return strings.Contains(f.Value, text)
 }
 
 // mcpTypeHandler types into the focused field, or into ref. With a ref the text
@@ -587,7 +617,7 @@ func mcpTypeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	handleInputEvent(mustJSON(inputEvent{Type: "type", Text: body.Text}))
-	writeTyped(w, readTypedField())
+	writeTyped(w, readTypedField(body.Text, false))
 }
 
 func writeTyped(w http.ResponseWriter, field *typedField) {
@@ -614,5 +644,5 @@ func typeIntoRef(ref, text string, add bool) (*typedField, error) {
 	} else {
 		handleInputEvent(mustJSON(inputEvent{Type: "type", Text: text}))
 	}
-	return readTypedField(), nil
+	return readTypedField(text, !add), nil
 }

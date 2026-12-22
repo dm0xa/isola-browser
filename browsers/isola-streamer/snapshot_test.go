@@ -158,3 +158,25 @@ func TestSnapshotReportsState(t *testing.T) {
 		}
 	}
 }
+
+func TestTypedFieldShows(t *testing.T) {
+	for _, c := range []struct {
+		field typedField
+		text  string
+		whole bool
+		want  bool
+	}{
+		{typedField{Value: "Kettle 100", Length: 10}, "Kettle", true, false}, // the old value, not yet replaced
+		{typedField{Value: "Kettle", Length: 6}, "Kettle", true, true},
+		{typedField{Value: "a@b.com.au", Length: 10}, ".au", false, true},
+		{typedField{Hidden: true, Length: 3}, "hunter2", true, false},
+		{typedField{Hidden: true, Length: 7}, "hunter2", true, true},
+		{typedField{Value: "\U0001F44D", Length: 2}, "\U0001F44D", true, true},
+		{typedField{Value: "x", Length: 1}, "", true, false},
+		{typedField{}, "", true, true},
+	} {
+		if got := c.field.shows(c.text, c.whole); got != c.want {
+			t.Errorf("%+v shows(%q, %v) = %v", c.field, c.text, c.whole, got)
+		}
+	}
+}

@@ -65,6 +65,29 @@ func TestSandboxEverydayMode(t *testing.T) {
 		mustEval(t, s.page, `document.querySelector('a').click(); 'ok'`)
 		s.waitURL(t, "http://other.test:8080/link")
 		s.open(t, badCert)
+
+		// Once a new tab is reported active, a read must not see the old one, even
+		// when both are on the same address.
+		s.open(t, start)
+		mustEval(t, s.page, `document.body.textContent = 'first tab'; 'ok'`)
+		agent := agentClient{t: t, base: s.base}
+		if code, out := agent.call(http.MethodPost, "/tabs", fmt.Sprintf(`{"action":"new","url":%q}`, start)); code != http.StatusOK {
+			t.Fatalf("new tab: %d %s", code, out)
+		}
+		for deadline := time.Now().Add(5 * time.Second); strings.Count(s.get(t, "/tabs"), `"id":`) < 2; {
+			if time.Now().After(deadline) {
+				t.Fatal("the new tab was never reported")
+			}
+		}
+		for deadline := time.Now().Add(5 * time.Second); ; {
+			code, out := agent.call(http.MethodGet, "/text", "")
+			if code == http.StatusOK && strings.Contains(out, "elsewhere") {
+				break
+			}
+			if code != http.StatusOK || strings.Contains(out, "first tab") || time.Now().After(deadline) {
+				t.Fatalf("text right after a new tab: %d %s", code, out)
+			}
+		}
 	})
 
 	t.Run("everyday", func(t *testing.T) {

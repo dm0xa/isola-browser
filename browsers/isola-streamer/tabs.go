@@ -34,6 +34,9 @@ type tabInfo struct {
 	URL    string `json:"url"`
 	Title  string `json:"title"`
 	Active bool   `json:"active"`
+	// Target is the tab's CDP target id. A new tab has it before it has a URL,
+	// and two tabs on one URL still differ in it.
+	Target string `json:"target,omitempty"`
 	// LoadError is why the tab's last page did not load, e.g.
 	// ERR_CERT_AUTHORITY_INVALID. LoadErrors counts them, which tells a new
 	// failure from the one already showing.
@@ -60,6 +63,18 @@ func activeTabURL() string {
 		}
 	}
 	return ""
+}
+
+// activeTab is the runner's active tab, or a zero tabInfo before it reports one.
+func activeTab() tabInfo {
+	tabMu.Lock()
+	defer tabMu.Unlock()
+	for _, t := range runnerTabs {
+		if t.Active {
+			return t
+		}
+	}
+	return tabInfo{}
 }
 
 // tabForTarget: match a CDP target to a runner tab by URL (exact, then prefix, title
@@ -194,11 +209,11 @@ func broadcastTabs(msg map[string]any) {
 // source for later capture events and the state replayed to new viewers.
 func applyTabsState(tabsOut []tabInfo) {
 	newActive := -1
-	var activeURL string
+	var activeURL, activeTarget string
 	for _, t := range tabsOut {
 		if t.Active {
 			newActive = t.ID
-			activeURL = t.URL
+			activeURL, activeTarget = t.URL, t.Target
 		}
 	}
 
@@ -222,7 +237,9 @@ func applyTabsState(tabsOut []tabInfo) {
 	if wasUnknown && newActive > 0 {
 		reassignUnknownTab(newActive)
 	}
-	if switched && activeURL != "" && cdpClient != nil {
+	if activeTarget != "" && cdpClient != nil {
+		cdpClient.FollowTarget(activeTarget)
+	} else if switched && activeURL != "" && cdpClient != nil {
 		// Input must land in the newly active tab: point the
 		// CDP client at its page target and reattach.
 		cdpClient.SetPreferredTarget(activeURL)
