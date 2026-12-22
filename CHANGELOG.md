@@ -6,6 +6,12 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+### Security
+
+- The sandbox browser moves from Chromium 156.0.8078.49 to 156.0.8078.159
+  (Electron 45.1.0 to 45.8.2), which brings in the Chromium security fixes
+  published since late October. Pull or rebuild the sandbox image to get them.
+
 ## [1.11.0] - 2026-12-02
 
 ### Added
