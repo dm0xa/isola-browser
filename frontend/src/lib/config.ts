@@ -24,6 +24,9 @@ let intelEnabled = true;
 // Resource capture (capture.enabled). When false the viewer hides the Record
 // row and the review page reports the feature as unavailable.
 let captureEnabled = false;
+// Whether agents can reach this server over MCP (mcp_enabled). The viewer offers
+// to invite one only then.
+let mcpEnabled = false;
 let version = 'dev';
 let commit = 'unknown';
 let backendReachable = false;
@@ -52,6 +55,7 @@ export function initAppConfig(config: {
   network_log_max_entries?: number;
   intel_enabled?: boolean;
   capture_enabled?: boolean;
+  mcp_enabled?: boolean;
   version?: string;
   commit?: string;
 }) {
@@ -68,6 +72,7 @@ export function initAppConfig(config: {
   networkLogMaxEntries = normalizeNetworkLogMaxEntries(config.network_log_max_entries);
   intelEnabled = config.intel_enabled !== false;
   captureEnabled = config.capture_enabled === true;
+  mcpEnabled = config.mcp_enabled === true;
   version = config.version || 'dev';
   commit = config.commit || 'unknown';
 }
@@ -98,6 +103,11 @@ export function isIntelEnabled(): boolean {
 // Whether the deployment allows saving downloaded resources (capture.enabled).
 export function isCaptureEnabled(): boolean {
   return captureEnabled;
+}
+
+// Whether agents can join a session with an invite code.
+export function isMcpEnabled(): boolean {
+  return mcpEnabled;
 }
 
 export function getResolutions(): { value: string; label: string }[] {

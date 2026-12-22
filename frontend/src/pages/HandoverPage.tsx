@@ -1,19 +1,70 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { Check, X } from 'lucide-react';
 import { useLinkStream } from '../hooks/useLinkStream';
 import { ISOLA_LOGO_KEYFRAMES } from '../components/IsolaLogo';
+import { playChime } from '../lib/chime';
+import { copyToClipboard } from '../lib/clipboard';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 
-type Handover = { id: string; instruction: string; allowed_sites?: string[]; expires_at?: string | null };
 type Answer = 'done' | 'failed';
-type State = 'loading' | 'open' | 'closed' | Answer;
-
-const MESSAGES: Record<Exclude<State, 'loading' | 'open'>, string> = {
-  done: 'Thank you. The agent has the browser back, and you can close this page.',
-  failed: 'The agent has been told, and you can close this page.',
-  closed: 'This request is finished or the link is no longer valid.',
+/** GET /api/handover/{token} */
+type Handover = {
+  id: string;
+  instruction: string;
+  /** Only a captcha or similar: password and card fields are locked. */
+  check?: boolean;
+  status: 'waiting' | Answer;
+  rev: number;
+  /** The agent has not been back for the answer; the person has to wake it up. */
+  agent_stalled?: boolean;
+  allowed_sites?: string[];
+  expires_at?: string | null;
+  version: string;
 };
+type Dead = 'closed' | 'claimed' | 'ended';
+
+const DEAD: Record<Dead, [string, string]> = {
+  closed: ['This link no longer works', 'The request is finished, or the agent has sent you a newer link.'],
+  claimed: ['This link is open in another browser', 'It works only where it was opened first. If that was not you, ask the agent for a new link.'],
+  ended: ['The session has ended', 'You can close this page.'],
+};
+
+const RETRY_MS = 2000;
+
+function deadFrom(status: number): Dead | null {
+  return status === 404 ? 'closed' : status === 409 ? 'claimed' : status === 410 ? 'ended' : null;
+}
+
+/**
+ * The key that ties a link to this browser. It is made up here and stored before
+ * the first call, so a reload or a lost answer does not lock the person out.
+ */
+function browserKey(token: string): string {
+  const name = `isola_handover_key:${token}`;
+  const stored = localStorage.getItem(name);
+  if (stored) return stored;
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const key = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  localStorage.setItem(name, key);
+  return key;
+}
+
+/** The sentence a person pastes into the chat when the agent has stopped waiting. */
+export function wakeSentence(handover: Pick<Handover, 'check' | 'status'>): string {
+  if (handover.status === 'failed') return 'I could not do what you asked. The same isola session is still open.';
+  return `${handover.check ? 'I solved the captcha' : 'I did what you asked'}. Carry on in the same isola session.`;
+}
+
+function Message({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-3 h-screen px-6 text-center bg-zinc-200 dark:bg-gray-950">
+      <h1 className="text-xl font-semibold text-zinc-900 dark:text-white">{title}</h1>
+      <p className="max-w-md text-sm text-zinc-700 dark:text-gray-300">{text}</p>
+      {children}
+    </div>
+  );
+}
 
 function hostOf(url: string | undefined): string {
   try {
@@ -23,49 +74,79 @@ function hostOf(url: string | undefined): string {
   }
 }
 
-/** Lends an agent's browser to a person for one step, such as signing in. */
+/**
+ * Lends an agent's browser to a person for one step, such as a captcha. Left
+ * open, the page shows the agent's next request too.
+ */
 export default function HandoverPage() {
   const { token = '' } = useParams<{ token: string }>();
   const canvasRef = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<State>('loading');
+  const [key] = useState(() => browserKey(token));
   const [handover, setHandover] = useState<Handover | null>(null);
+  const [dead, setDead] = useState<Dead | null>(null);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
+  const [refused, setRefused] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const url = `/api/handover/${encodeURIComponent(token)}`;
-  const open = state === 'open';
+  const open = !dead && handover?.status === 'waiting';
+  // The request number makes the stream reconnect for each request: the server
+  // closed the old connection together with the old request.
   const stream = useLinkStream(
-    canvasRef, open && handover ? handover.id : null, `handover_token=${encodeURIComponent(token)}`, false,
+    canvasRef, open ? handover.id : null, `handover_token=${encodeURIComponent(key)}&request=${handover?.rev ?? 0}`, false,
   );
 
+  // Claims the link for this browser, then keeps one request to the server open
+  // that is answered when something changes. Timers would not do: browsers slow
+  // them down in a background tab, which is where this page usually is.
   useEffect(() => {
-    if (state !== 'loading' && state !== 'open') return;
-    let cancelled = false;
-    const sync = async () => {
-      try {
-        const res = await fetch(url);
-        if (cancelled) return;
-        if (res.status === 404 || res.status === 410) {
-          setState('closed');
-          return;
+    const stop = new AbortController();
+    const headers = { 'X-Handover-Key': key };
+    const run = async () => {
+      let version = '';
+      while (!stop.signal.aborted) {
+        try {
+          const res = version
+            ? await fetch(`${url}?version=${encodeURIComponent(version)}`, { headers, signal: stop.signal })
+            : await fetch(`${url}/claim`, { method: 'POST', headers, signal: stop.signal });
+          const reason = deadFrom(res.status);
+          if (reason) {
+            setDead(reason);
+            return;
+          }
+          if (!res.ok) throw new Error(String(res.status));
+          const data = await res.json() as Handover;
+          if (stop.signal.aborted) return;
+          version = data.version;
+          setHandover(data);
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
         }
-        if (!res.ok) return;
-        const data = await res.json() as Handover;
-        if (cancelled) return;
-        setHandover(data);
-        setState('open');
-      } catch {
-        // retry next interval
       }
     };
-    void sync();
-    const interval = setInterval(sync, 10_000);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [url, state]);
+    void run();
+    return () => stop.abort();
+  }, [url, key]);
+
+  const rev = open ? handover.rev : 0;
+  useEffect(() => {
+    setSendError('');
+    setRefused(false);
+    setCopied(false);
+    if (!rev) return;
+    playChime();
+    const title = document.title;
+    document.title = 'The agent needs you';
+    return () => { document.title = title; };
+  }, [rev]);
+
+  useEffect(() => {
+    const onRefused = () => setRefused(true);
+    window.addEventListener('isola-input-refused', onRefused);
+    return () => window.removeEventListener('isola-input-refused', onRefused);
+  }, []);
 
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 10_000);
@@ -78,11 +159,12 @@ export default function HandoverPage() {
     try {
       const res = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Handover-Key': key },
         body: JSON.stringify({ status: answer }),
       });
-      if (res.ok) setState(answer);
-      else if (res.status === 404 || res.status === 410) setState('closed');
+      // Only for the request that was on screen: a new one may already be here.
+      if (res.ok) setHandover((h) => (h && h.rev === handover?.rev ? { ...h, status: answer } : h));
+      else if (res.status === 410) setDead('ended');
       else setSendError('That did not go through. Try again.');
     } catch {
       setSendError('That did not go through. Try again.');
@@ -91,11 +173,28 @@ export default function HandoverPage() {
     }
   };
 
-  if (state !== 'loading' && state !== 'open') {
+  if (dead) return <Message title={DEAD[dead][0]} text={DEAD[dead][1]} />;
+
+  if (handover && !open) {
+    if (handover.agent_stalled) {
+      const sentence = wakeSentence(handover);
+      return (
+        <Message title="The agent has stopped waiting" text="Your answer is saved. Paste this into your chat to wake the agent up:">
+          <p className="max-w-md select-all rounded-lg border border-zinc-400 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-3 text-sm text-zinc-900 dark:text-white">{sentence}</p>
+          <button
+            onClick={() => { void copyToClipboard(sentence).then(setCopied); }}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm bg-green-700 hover:bg-green-800 text-white transition-colors"
+          >
+            {copied && <Check className="w-4 h-4" />} {copied ? 'Copied' : 'Copy'}
+          </button>
+        </Message>
+      );
+    }
     return (
-      <div className="flex items-center justify-center h-screen px-6 bg-zinc-200 dark:bg-gray-950">
-        <p className="text-sm text-center text-zinc-800 dark:text-gray-200">{MESSAGES[state]}</p>
-      </div>
+      <Message
+        title={handover.status === 'done' ? 'Thanks, the agent has the browser back' : 'The agent has been told'}
+        text="You can close this tab. If you leave it open, the next request appears here with a sound, and you won't need a new link."
+      />
     );
   }
 
@@ -112,10 +211,17 @@ export default function HandoverPage() {
           <p className="text-sm font-medium text-zinc-900 dark:text-white break-words">{handover?.instruction}</p>
           <p className="text-xs text-zinc-500 dark:text-gray-400">
             {site && <>You are on <span className="font-mono text-zinc-900 dark:text-white">{site}</span>. </>}
+            {handover?.check && <>Don't enter passwords or card details here. </>}
             The agent cannot see the page until you finish.
             {minutes !== null && ` ${minutes} min left.`}
           </p>
         </div>
+        {/* Floats, so that it cannot move the page under the person's pointer. */}
+        {refused && (
+          <span role="status" className="absolute top-full right-4 mt-1 px-2 py-0.5 rounded pointer-events-none text-xs bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200">
+            Typing is off in password and card fields for this request.
+          </span>
+        )}
         {(sendError || stream.trouble) && (
           <span role="alert" className="text-xs text-red-600 dark:text-red-400">{sendError || stream.trouble}</span>
         )}

@@ -12,6 +12,8 @@ import type { ToolbarButton } from '../../plugins/types';
 import type { CaptureStatus, CaptureStopResult } from '../../lib/captureApi';
 import { formatBytes, formatDuration } from '../../lib/captureFormat';
 import type { CaptureState } from '../../hooks/useCaptureRecording';
+import type { InvitedAgent } from '../../hooks/useInvitedAgent';
+import { AgentControl } from './AgentControl';
 import { MenuDivider, ViewerMenuItem } from './ViewerMenuItem';
 import { useArmedClick } from './useArmedClick';
 import { useRecordingElapsed } from './useRecordingElapsed';
@@ -76,6 +78,8 @@ export type ViewerToolbarProps = {
   notice: { text: string; error?: boolean; link?: string } | null;
   onDismissNotice: () => void;
   handleShare: () => void;
+  /** The invited AI agent; null when this viewer cannot invite one. */
+  agent?: InvitedAgent | null;
   toolbarButtons: ToolbarButton[];
   restarting: boolean;
   sessionTargetUrl: string;
@@ -93,7 +97,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
     toggleDebug, networkCaptureEnabled, captureEnabled, captureState, captureStatus,
     captureSummary, captureError, onToggleCapture, onToggleCapturePanel, onOpenCaptures, captureHasKey,
     netPanel, setNetPanel, capturePanel, openNetworkPopOut, onOpenSessionData,
-    notice, onDismissNotice, handleShare, toolbarButtons, restarting, sessionTargetUrl, handleRestart, handleEndSession,
+    notice, onDismissNotice, handleShare, agent, toolbarButtons, restarting, sessionTargetUrl, handleRestart, handleEndSession,
     onRecoverRenderer,
   } = props;
   // The Tor badge mounts one frame before it becomes visible, so the
@@ -344,6 +348,8 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
           {clipboardSynced && (
             <span className="hidden sm:inline text-xs text-emerald-600 dark:text-emerald-400 font-mono transition-opacity mr-1">Synced</span>
           )}
+
+          {agent && isConnected && <AgentControl agent={agent} />}
 
           <AudioToggleButton
             muted={audioMuted}

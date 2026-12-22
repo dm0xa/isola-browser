@@ -41,6 +41,13 @@ func (s *Service) fullPageScreenshot(ctx context.Context, p *screenshotParams) (
 	if p.Offset < 0 {
 		return nil, nil, fmt.Errorf("offset must not be negative")
 	}
+	// It scrolls the page, which a guest may do only as it may click or type.
+	if err := s.requireAct(ctx, p.SessionID); err != nil {
+		if errors.Is(err, errLookOnly) {
+			return nil, nil, fmt.Errorf("full_page scrolls the person's page, and %w. A plain screenshot is allowed", err)
+		}
+		return nil, nil, err
+	}
 	format := strings.ToLower(strings.TrimSpace(p.Format))
 	if format == "" {
 		format = "jpeg"

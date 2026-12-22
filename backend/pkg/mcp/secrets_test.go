@@ -127,7 +127,7 @@ func TestSecretIsMasked(t *testing.T) {
 		}
 		return textResult(leak)
 	})
-	addMiddleware(server, &config.Config{Secrets: []config.NamedSecret{shopSecret}})
+	addMiddleware(server, &Service{}, &config.Config{Secrets: []config.NamedSecret{shopSecret}})
 
 	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()

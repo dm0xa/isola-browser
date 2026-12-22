@@ -273,6 +273,9 @@ func (s *Service) toolSessionTime(ctx context.Context, _ *mcp.CallToolRequest, p
 	if err != nil {
 		return nil, nil, err
 	}
+	if _, invited := s.guest(ctx, sess.ID.String()); invited && p.Extend {
+		return nil, nil, errNotYours
+	}
 	if p.Extend && !left.Unlimited {
 		if !left.CanExtend {
 			return nil, nil, fmt.Errorf("the session is at the server's maximum length; it closes in %d minutes. Finish, or create a new session", left.MinutesLeft)

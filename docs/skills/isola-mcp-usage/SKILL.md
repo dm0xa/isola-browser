@@ -95,9 +95,9 @@ Keeping calls few and answers small:
   to read one.
 
 Each session has a UUID, and tools only need `session_id`. A token reaches
-only the sessions it created with `create_session`, or that a person handed
-over with `attach_session {session_id, session_token}` (the token from
-`POST /api/sessions` or the viewer). Another token's or a viewer's session
+only the sessions it created with `create_session`, or that a person invited
+it to: `attach_session {invite: "K7QM-42XD"}`, with the code they gave you.
+Another token's or a viewer's session
 answers "session not found", exactly like a missing one. A stopped session
 fails with "session is not running".
 
@@ -124,10 +124,11 @@ When the page may be malicious, which is the point of using isola:
 |---|---|---|
 | `create_session` | `url`; `tor` (false), `tor_country` ("se" or "se,no", requires `tor`), `mode` (`hostile`, or `restricted`), `allowed_sites` (requires `restricted`), `wait_ready` (true), `wait_document` (true) | `session_id`, `url`, `tor_enabled`, `tor_country`, `automation_ready`, `document_seen`, `time`, `inspect` |
 | `navigate` | `session_id`, `url`; `wait_document` (true) | `inspect` + `document_seen`; retries while the control socket is still connecting (503) |
-| `request_human` | `session_id`, `instruction` | a link for the person; needs `mode: restricted` and `allowed_sites` |
-| `wait_for_human` | `session_id`; `timeout_ms` (50000, max 120000) | `the person is done`, `the person could not do it`, or `still waiting` (call again) |
+| `request_human` | `session_id`, `instruction`; `kind` (`check` for a captcha) | a link for the person, or a note that they still have the page open; without `kind: check` it needs `mode: restricted` and `allowed_sites` |
+| `wait_for_human` | `session_id`; `timeout_ms` (50000, max 120000) | `the person is done`, `the person could not do it`, or `still waiting` with what they are doing (call again) |
 | `session_time` | `session_id`; `extend` (false) | `{minutes_left, can_extend, max_minutes_left}`; extend before a long task runs out |
-| `attach_session` | `session_id`, `session_token` | takes over a session a person started; afterwards only this MCP token reaches it |
+| `attach_session` | `invite` | joins a session a person has open; the answer has the `session_id` and says whether you may act or only look |
+| `request_control` | `session_id`, `reason` | asks for permission to click and type in a session you may only look at |
 | `close_session` | `session_id` | `terminated`; deletes the container |
 
 - By default `create_session` waits until CDP is connected and the main page
@@ -140,7 +141,8 @@ When the page may be malicious, which is the point of using isola:
   fails instead of using another country.
 - Leave `mode` out: the default (`hostile`) opens any site. Set
   `mode: restricted` only when the person asks for it, or when the task needs
-  `request_human`, a named secret or `allowed_sites`. In that mode a page with
+  `request_human` for a sign-in or a payment (not a captcha), a named secret or
+  `allowed_sites`. In that mode a page with
   an untrusted certificate does not load. Add
   `allowed_sites: ["example.com"]` to keep the session on those sites and their
   subdomains. `navigate` to another site returns an error, and a click that
@@ -314,7 +316,34 @@ get_posture {}                              # header grade + TLS verdict
 probe_host {checks: "robots,securitytxt,sitemap"}
 ```
 
-**A step only a person should do**
+**A captcha**
+
+Do not try to get past it. Ask the person, and carry on in the same session:
+
+```
+request_human {kind: "check", instruction: "Solve the captcha, then press Done"}
+# give the person the link, unless the answer says they still have the page open
+wait_for_human {}      # again while it says "still waiting"
+snapshot {interactive_only: true}
+```
+
+**A session a person invited you to**
+
+It is their browser, with their logins, and they may use it while you do.
+
+```
+attach_session {invite: "K7QM-42XD"}
+snapshot {interactive_only: true}
+request_control {reason: "Fill in the delivery form for you"}   # when you may only look
+```
+
+- Actions wait while the person uses the page. When an answer says so, look at
+  the page again: it may have changed.
+- "The person paused you": call `wait_for_human`. "The person ended your
+  access": stop, and do not ask for the session again unless they bring it up.
+- Leave the session open when you are done; it is theirs to close.
+
+**Another step only a person should do**
 
 Never type a person's password or one-time code, and do not pay, send or delete
 for them. Create the session with `mode: "restricted"` and every site the login

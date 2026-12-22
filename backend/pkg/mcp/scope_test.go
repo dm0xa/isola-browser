@@ -100,28 +100,6 @@ func TestMCPTokenReachesOnlyItsSessions(t *testing.T) {
 	}
 }
 
-func TestViewerSessionNeedsAttach(t *testing.T) {
-	url, sid, _ := scopeHarness(t, "")
-	c := connectTestMCP(t, url, tokenA)
-	defer c.Close()
-
-	if msg := callToolError(t, c, "snapshot", map[string]any{"session_id": sid}); msg != "session not found" {
-		t.Fatalf("a viewer session must be out of reach before attach: %q", msg)
-	}
-	if msg := callToolError(t, c, "attach_session", map[string]any{"session_id": sid, "session_token": "wrong"}); !strings.Contains(msg, "does not match") {
-		t.Fatalf("attach with a wrong token: %q", msg)
-	}
-	callToolText(t, c, "attach_session", map[string]any{"session_id": sid, "session_token": "viewer-control-token"})
-	callToolText(t, c, "snapshot", map[string]any{"session_id": sid})
-
-	// Attaching hands the session to this token only.
-	other := connectTestMCP(t, url, tokenB)
-	defer other.Close()
-	if msg := callToolError(t, other, "snapshot", map[string]any{"session_id": sid}); msg != "session not found" {
-		t.Fatalf("another token after attach: %q", msg)
-	}
-}
-
 func TestAuditLogsToolCallsWithoutSecrets(t *testing.T) {
 	var buf bytes.Buffer
 	prev := log.Logger

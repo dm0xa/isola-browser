@@ -113,7 +113,7 @@ func TestIframeDocumentDoesNotChangeTabOrigin(t *testing.T) {
 		`{"requestId":"m","type":"Document","frameId":"MAIN","request":{"url":"https://www.bbc.co.uk/news","method":"GET"}}`)
 	tap(t, "Network.requestWillBeSent",
 		`{"requestId":"i","type":"Document","frameId":"IFRAME","request":{"url":"https://cdn.privacy-mgmt.com/index.html","method":"GET"}}`)
-	report := buildTrackerReport(10)
+	report := buildTrackerReport(10, 0)
 	if report.Origin != "www.bbc.co.uk" {
 		t.Fatalf("origin = %q, want the main frame host", report.Origin)
 	}

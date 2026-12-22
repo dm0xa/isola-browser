@@ -90,7 +90,7 @@ type createSessionParams struct {
 	URL          string   `json:"url" jsonschema:"URL to open in the isolated browser"`
 	Tor          bool     `json:"tor,omitempty" jsonschema:"Route the session through Tor (SOCKS5). The browser gets no unproxied egress; the first load waits for a live circuit. Default false."`
 	TorCountry   string   `json:"tor_country,omitempty" jsonschema:"Optional Tor exit country or countries to pin to, as ISO 3166-1 alpha-2 codes (e.g. 'se' or 'se,no'). Requires tor=true. Omit to use the server default, or any exit."`
-	Mode         string   `json:"mode,omitempty" jsonschema:"Omit it to get hostile, the default, which is right for reading, searching and testing any site; broken certificates are accepted so the page still loads. Set restricted only when the person asks for it, or when the task needs request_human, a named secret or allowed_sites; pages with an untrusted certificate do not load there"`
+	Mode         string   `json:"mode,omitempty" jsonschema:"Omit it to get hostile, the default, which is right for reading, searching and testing any site; broken certificates are accepted so the page still loads. Set restricted only when the person asks for it, or when the task needs a person to sign in or pay, a named secret or allowed_sites; pages with an untrusted certificate do not load there"`
 	AllowedSites []string `json:"allowed_sites,omitempty" jsonschema:"Requires mode=restricted. Host names the session may open, subdomains included, e.g. ['example.com']. Links, redirects and popups to other sites are blocked. Omit for no limit"`
 	WaitReady    *bool    `json:"wait_ready,omitempty" jsonschema:"Wait for CDP/snapshot readiness before returning (default true)"`
 	WaitDocument *bool    `json:"wait_document,omitempty" jsonschema:"After CDP is ready, wait for a main-document network entry (default true)"`
@@ -689,8 +689,12 @@ func (s *Service) toolCloseSession(ctx context.Context, _ *mcp.CallToolRequest, 
 		return nil, nil, fmt.Errorf("session_id is required")
 	}
 	// Owned, not necessarily running: an agent may close a session that failed.
-	if id, err := parseUUID(p.SessionID); err != nil || !s.ownsSession(ctx, id.String()) {
+	id, err := parseUUID(p.SessionID)
+	if err != nil || !s.ownsSession(ctx, id.String()) {
 		return nil, nil, fmt.Errorf("session not found")
+	}
+	if _, invited := s.guest(ctx, id.String()); invited {
+		return nil, nil, errNotYours
 	}
 	if err := s.terminateSession(ctx, p.SessionID); err != nil {
 		return nil, nil, err
@@ -757,6 +761,9 @@ func (s *Service) ownedRunningSession(ctx context.Context, sessionID string) (*m
 	}
 	// Same answer as a missing session: never reveal that someone else's exists.
 	if !s.ownsSession(ctx, id.String()) {
+		if a, ok := s.guest(ctx, id.String()); ok && a.Removed {
+			return nil, errRemoved
+		}
 		return nil, fmt.Errorf("session not found")
 	}
 	if sess.Status != models.SessionStatusRunning {
@@ -765,6 +772,9 @@ func (s *Service) ownedRunningSession(ctx context.Context, sessionID string) (*m
 	// A tool call is activity: an agent works without a viewer attached, and the
 	// idle reaper must not end the session under it.
 	_ = s.deps.Store.UpdateLastActivity(ctx, id)
+	if err := s.checkGuest(ctx, id.String()); err != nil {
+		return nil, err
+	}
 	return sess, nil
 }
 
@@ -833,12 +843,12 @@ func registerTools(server *mcp.Server, svc *Service) {
 	}, svc.toolReadPage)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "request_human",
-		Description: "Ask a person to do one step in this browser: sign in, solve a check, or approve a payment, a message or a deletion. Returns a link to give them. Needs a session with mode=restricted and allowed_sites. Then call wait_for_human.",
+		Description: "Ask a person to do one step in this browser, then call wait_for_human. kind=check is for a captcha or another 'are you human' test and works in every session. Signing in, paying or approving something needs a session with mode=restricted and allowed_sites. Returns a link to give them, unless they already have the page open.",
 		Annotations: openAction,
 	}, svc.toolRequestHuman)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wait_for_human",
-		Description: "Wait until the person asked with request_human presses Done or Can't do it. Call again while it answers 'still waiting'.",
+		Description: "Wait for the person: until they finish a request_human step, answer request_control, or let you continue after a pause. Says whether they have opened the link. Call again while it answers 'still waiting'.",
 		Annotations: readOnly,
 	}, svc.toolWaitForHuman)
 	mcp.AddTool(server, &mcp.Tool{
@@ -923,9 +933,14 @@ func registerTools(server *mcp.Server, svc *Service) {
 	}, svc.toolGetLinks)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "attach_session",
-		Description: "Take over a session a person started in the viewer, by its session_id and session_token. MCP only reaches sessions it created or was handed this way.",
+		Description: "Join a session a person has open, with the invite code they gave you. Answers with the session_id, the page, and whether you may act or only look.",
 		Annotations: action,
 	}, svc.toolAttachSession)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "request_control",
+		Description: "In a session you joined with look only: ask the person to let you click, type and open pages. They answer in their viewer.",
+		Annotations: action,
+	}, svc.toolRequestControl)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "close_session",
 		Description: "End the session and destroy its browser container. Irreversible; call it when done.",

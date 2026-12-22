@@ -6,10 +6,25 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
-Full-page screenshots need the new sandbox image.
+**Update the backend and the sandbox image together.** With an older image,
+captcha requests get no input, an invited agent cannot read the network log, and
+full-page screenshots are refused.
 
 ### Added
 
+- **Invite an AI agent into your session.** The viewer's new **Invite an agent**
+  button copies a sentence with a code that works once and for 5 minutes. You
+  choose whether the agent may only look, or also click and type. The toolbar
+  shows what it does, with **Pause** and **Remove**; an agent that may only look
+  can ask for more, and its actions wait while you use the page yourself.
+- **Agents can ask you to solve a captcha in any session** (`request_human` with
+  `kind: "check"`) and then carry on where they were. Password and card fields
+  are locked for that step. Signing in still needs restricted mode.
+- The help page can stay open: the agent's next request appears there with a
+  sound, without a new link. When the agent has stopped waiting, the page offers a
+  sentence that wakes it up.
+- `wait_for_human` tells the agent whether you have opened the link, are working
+  on it, or left.
 - **MCP `screenshot` can capture the whole page.** `full_page: true` returns it
   from top to bottom in up to 5 images of 1400 pixels each, including content
   that loads on scroll, and puts the page back where it was. A longer page ends
@@ -17,12 +32,16 @@ Full-page screenshots need the new sandbox image.
 
 ### Changed
 
+- **`attach_session` takes an `invite` code** instead of `session_id` and
+  `session_token`. An agent never needs a session token now.
+- A handover link works only in the browser that opened it first. Clients of
+  `/api/handover/{token}` claim it first and send `X-Handover-Key`.
 - Everyday mode is now called **restricted mode**: use `mode: "restricted"` on
   session create (REST and MCP). The old value, `everyday`, was added in 1.12.0
   and is no longer accepted; it returns `400 invalid_mode`.
 - MCP agents are told to leave `mode` out of `create_session`, so ordinary browsing
   uses the default mode. `restricted` is for when you ask for it, or when a
-  task needs `request_human`, a named secret or `allowed_sites`.
+  task needs a person to sign in or pay, a named secret or `allowed_sites`.
 - Screenshots of a session nobody is watching no longer wait for its
   once-a-second drawing: 2 to 5 seconds before, usually well under one now.
 

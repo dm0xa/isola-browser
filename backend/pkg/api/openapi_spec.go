@@ -38,6 +38,10 @@ var openAPISpec = []byte(`{
       "description": "View-only share links for sessions"
     },
     {
+      "name": "Agent",
+      "description": "The AI agent a person invited into their session"
+    },
+    {
       "name": "Config",
       "description": "Client-visible configuration"
     },
@@ -280,6 +284,19 @@ var openAPISpec = []byte(`{
           "viewer_count": { "type": "integer" }
         }
       },
+      "InvitedAgent": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["none", "invited", "connected"] },
+          "act": { "type": "boolean", "description": "May click, type and open pages" },
+          "paused": { "type": "boolean" },
+          "ask": { "type": "string", "description": "Why the agent asks for control" },
+          "help": { "type": "string", "description": "What the agent asks the person to do" },
+          "last_tool": { "type": "string", "description": "Last MCP tool; waiting while the person uses the page" },
+          "last_tool_at": { "type": "string", "format": "date-time" },
+          "invite_expires_at": { "type": "string", "format": "date-time" }
+        }
+      },
       "ErrorResponse": {
         "type": "object",
         "properties": {
@@ -307,6 +324,7 @@ var openAPISpec = []byte(`{
           "tor_exit_country": { "type": "string", "description": "Default Tor exit country/countries (ISO 3166-1 alpha-2, comma-separated) applied to tor-enabled sessions; omitted when unset." },
           "network_log_max_entries": { "type": "integer", "description": "Number of network requests retained by the session capture window; omitted when unset (default 1000)." },
           "capture_enabled": { "type": "boolean", "description": "Whether the viewer should offer resource recording (capture.enabled)." },
+          "mcp_enabled": { "type": "boolean", "description": "Whether AI agents can reach this server over MCP, and so can be invited into a session." },
           "plugins": { "type": "array" }
         }
       },
@@ -722,16 +740,20 @@ var openAPISpec = []byte(`{
     },
     "/api/handover/{token}": {
       "parameters": [
-        { "name": "token", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Handover token (32 hex characters)" }
+        { "name": "token", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Handover token (32 hex characters)" },
+        { "name": "X-Handover-Key", "in": "header", "required": true, "schema": { "type": "string", "pattern": "^[0-9a-f]{32}$" }, "description": "Random key made up by the browser that opens the link; the first one owns it" }
       ],
       "get": {
         "tags": ["Shares"],
         "summary": "Read a handover",
-        "description": "What an agent asked a person to do, and in which session. The token comes from the MCP tool request_human and also authorizes the session WebSocket (handover_token) while the handover is open.",
+        "description": "What an agent asked a person to do, and in which session. The token comes from the MCP tool request_human. The key also authorizes the session WebSocket (handover_token) while the status is waiting.",
         "operationId": "getHandover",
+        "parameters": [
+          { "name": "version", "in": "query", "schema": { "type": "string" }, "description": "Last version seen; the answer then waits up to 20 seconds for a change" }
+        ],
         "responses": {
           "200": {
-            "description": "Handover is open",
+            "description": "The latest request behind this link",
             "content": {
               "application/json": {
                 "schema": {
@@ -739,39 +761,148 @@ var openAPISpec = []byte(`{
                   "properties": {
                     "id": { "type": "string", "format": "uuid" },
                     "instruction": { "type": "string" },
-                    "allowed_sites": { "type": "array", "items": { "type": "string" } },
+                    "check": { "type": "boolean", "description": "Only a captcha or similar: password and card fields are locked" },
+                    "status": { "type": "string", "enum": ["waiting", "done", "failed"] },
+                    "rev": { "type": "integer", "description": "Counts the requests shown behind this link" },
+                    "agent_stalled": { "type": "boolean", "description": "Finished, but the agent has not been seen for a minute" },
+                    "version": { "type": "string", "description": "Pass it back as ?version= to wait for a change" },
+                    "allowed_sites": { "type": "array", "items": { "type": "string" }, "nullable": true },
                     "expires_at": { "type": "string", "format": "date-time", "nullable": true }
                   }
                 }
               }
             }
           },
-          "404": { "description": "Handover finished or link invalid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Handover answered already, or link replaced or invalid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "409": { "description": "Another browser owns the link (handover_claimed)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
           "410": { "description": "Session no longer active", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
         }
       },
       "post": {
         "tags": ["Shares"],
         "summary": "Finish a handover",
-        "description": "Records the person's answer, closes the link and gives the browser back to the agent.",
+        "description": "Records the person's answer and gives the browser back to the agent.",
         "operationId": "finishHandover",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": ["status"],
-                "properties": { "status": { "type": "string", "enum": ["done", "failed"] } }
-              }
-            }
-          }
-        },
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["status"], "properties": { "status": { "type": "string", "enum": ["done", "failed"] } } } } } },
         "responses": {
           "200": { "description": "Handover finished", "content": { "application/json": { "schema": { "type": "object", "properties": { "status": { "type": "string", "enum": ["done", "failed"] } } } } } },
           "400": { "description": "Status is not done or failed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
-          "404": { "description": "Handover finished or link invalid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Handover answered already, or link replaced or invalid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "409": { "description": "Another browser owns the link (handover_claimed)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
           "410": { "description": "Session no longer active", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/handover/{token}/claim": {
+      "parameters": [
+        { "name": "token", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Handover token (32 hex characters)" },
+        { "name": "X-Handover-Key", "in": "header", "required": true, "schema": { "type": "string", "pattern": "^[0-9a-f]{32}$" }, "description": "Random key made up by the browser that opens the link; the first one owns it" }
+      ],
+      "post": {
+        "tags": ["Shares"],
+        "summary": "Tie a handover link to this browser",
+        "description": "The first key to arrive owns the link. Repeating the call with the same key is allowed.",
+        "operationId": "claimHandover",
+        "responses": {
+          "200": {
+            "description": "The link belongs to this key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "format": "uuid" },
+                    "instruction": { "type": "string" },
+                    "check": { "type": "boolean", "description": "Only a captcha or similar: password and card fields are locked" },
+                    "status": { "type": "string", "enum": ["waiting", "done", "failed"] },
+                    "rev": { "type": "integer", "description": "Counts the requests shown behind this link" },
+                    "agent_stalled": { "type": "boolean", "description": "Finished, but the agent has not been seen for a minute" },
+                    "version": { "type": "string", "description": "Pass it back as ?version= to wait for a change" },
+                    "allowed_sites": { "type": "array", "items": { "type": "string" }, "nullable": true },
+                    "expires_at": { "type": "string", "format": "date-time", "nullable": true }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "The key is not 32 lowercase hex characters", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Handover answered already, or link replaced or invalid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "409": { "description": "Another browser owns the link (handover_claimed)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "410": { "description": "Session no longer active", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/sessions/{id}/agent/invite": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "Session ID" }],
+      "post": {
+        "tags": ["Agent"],
+        "summary": "Invite an AI agent",
+        "description": "Creates a code that an agent redeems once, within 5 minutes, with the MCP tool attach_session. It replaces an unused one.",
+        "operationId": "inviteAgent",
+        "security": [{ "sessionToken": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": { "act": { "type": "boolean", "default": false, "description": "Also click, type and open pages" } } } } } },
+        "responses": {
+          "200": { "description": "Invite created", "content": { "application/json": { "schema": { "type": "object", "properties": { "code": { "type": "string", "example": "K7QM-42XD" }, "expires_at": { "type": "string", "format": "date-time" } } } } } },
+          "403": { "description": "Not authorized", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Session not found or not running", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "409": { "description": "MCP is off (mcp_disabled) or an agent is already in the session (agent_connected)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/sessions/{id}/agent": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "Session ID" }],
+      "get": {
+        "tags": ["Agent"],
+        "summary": "Read the invited agent",
+        "description": "Rights, last action and open requests of the agent the owner invited.",
+        "operationId": "getAgent",
+        "security": [{ "sessionToken": [] }],
+        "responses": {
+          "200": { "description": "The agent as it is now", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InvitedAgent" } } } },
+          "403": { "description": "Not authorized", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Session not found or not running", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      },
+      "patch": {
+        "tags": ["Agent"],
+        "summary": "Pause the agent or change its rights",
+        "description": "Setting act also answers an open request for control.",
+        "operationId": "updateAgent",
+        "security": [{ "sessionToken": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": { "paused": { "type": "boolean" }, "act": { "type": "boolean" } } } } } },
+        "responses": {
+          "200": { "description": "The agent as it is now", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InvitedAgent" } } } },
+          "403": { "description": "Not authorized", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Session not running, or no agent in it (no_agent)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["Agent"],
+        "summary": "Remove the agent",
+        "description": "Ends the agent's access, or cancels an unused invite.",
+        "operationId": "removeAgent",
+        "security": [{ "sessionToken": [] }],
+        "responses": {
+          "200": { "description": "The agent as it is now", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InvitedAgent" } } } },
+          "403": { "description": "Not authorized", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Session not found or not running", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/sessions/{id}/agent/help": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "Session ID" }],
+      "post": {
+        "tags": ["Agent"],
+        "summary": "Answer the agent's request for help",
+        "description": "The person did, or could not do, what the agent asked for with request_human.",
+        "operationId": "finishAgentHelp",
+        "security": [{ "sessionToken": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["status"], "properties": { "status": { "type": "string", "enum": ["done", "failed"] } } } } } },
+        "responses": {
+          "200": { "description": "The agent as it is now", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InvitedAgent" } } } },
+          "400": { "description": "Status is not done or failed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "403": { "description": "Not authorized", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Session not running, or no open request", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
         }
       }
     },
