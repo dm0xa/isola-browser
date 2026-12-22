@@ -47,15 +47,16 @@ afterEach(() => {
 });
 
 describe('AgentControl', () => {
-  it('invites with look only unless the person chooses more', async () => {
+  it('copies a look-only invite in one click', async () => {
     render(<Viewer />);
     await act(async () => {});
     await click('open the dialog');
-    expect((screen.getByLabelText(/Look only/) as HTMLInputElement).checked).toBe(true);
-    await click('Copy invite');
+    expect(document.activeElement?.textContent).toContain('asks before doing more');
+    await click(/^Copy invite to look(?! and act)/);
     expect(sent()[0]).toMatchObject({ method: 'post', url: '/api/sessions/sid/agent/invite', data: { act: false }, headers: { 'X-Session-Token': 'owner' } });
     expect(copy).toHaveBeenCalledWith('Join my isola session with invite code K7QM-42XD.');
     expect(screen.getByText(/Copied\. Paste it/)).toBeTruthy();
+    expect(screen.getByText('K7QM-42XD')).toBeTruthy();
     expect(screen.getByText('5:00')).toBeTruthy();
     status = { state: 'none', act: false, paused: false };
     await click('Cancel');
@@ -69,8 +70,7 @@ describe('AgentControl', () => {
     render(<Viewer />);
     await act(async () => {});
     await click('open the dialog');
-    fireEvent.click(screen.getByLabelText(/Look and act/));
-    await click('Copy invite');
+    await click(/^Copy invite to look and act/);
     expect(sent()[0].data).toEqual({ act: true });
     expect(screen.getByText("Paste this into your agent's chat:")).toBeTruthy();
     expect(screen.getByText(/K7QM-42XD/)).toBeTruthy();
