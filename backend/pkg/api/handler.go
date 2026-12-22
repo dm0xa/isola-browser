@@ -69,6 +69,8 @@ type HandlerExt struct {
 type Handler struct {
 	// handoverMu keeps a person's answer from landing on a handover the agent is replacing.
 	handoverMu sync.Mutex
+	// agentMu guards the invite codes and the record of an invited agent.
+	agentMu sync.Mutex
 
 	store *store.MemStore
 	cache *store.MemCache
@@ -138,6 +140,13 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		r.Delete("/sessions/{id}", h.DeleteSession)
 		r.Get("/sessions/{id}/network", h.GetSessionNetwork)
 
+		// An AI agent the owner invites into the session (joins through MCP)
+		r.Post("/sessions/{id}/agent/invite", h.InviteAgent)
+		r.Get("/sessions/{id}/agent", h.GetAgent)
+		r.Patch("/sessions/{id}/agent", h.UpdateAgent)
+		r.Delete("/sessions/{id}/agent", h.RemoveAgent)
+		r.Post("/sessions/{id}/agent/help", h.FinishAgentHelp)
+
 		// Share management for a session
 		r.Post("/sessions/{id}/share", h.CreateShare) // deprecated, use /shares
 		r.Get("/sessions/{id}/shares", h.ListShares)
@@ -151,6 +160,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	// Handover link (public — the token lends a session to a person)
 	r.Get("/api/handover/{token}", h.GetHandover)
 	r.Post("/api/handover/{token}", h.FinishHandover)
+	r.Post("/api/handover/{token}/claim", h.ClaimHandover)
 
 	// OpenAPI specification (public)
 	r.Get("/api/openapi.json", h.GetOpenAPISpec)
@@ -205,6 +215,8 @@ func (h *Handler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	// Resource capture (capture.enabled): the viewer hides the Record row when
 	// the operator disabled it.
 	resp["capture_enabled"] = h.Capture != nil && h.Capture.Enabled()
+	// Without MCP no agent can redeem an invite, so the viewer hides the button.
+	resp["mcp_enabled"] = h.mcpEnabled()
 	// Whether an operator CA bundle is installed for recon. The certificate
 	// itself is never exposed.
 	resp["intel_ca_configured"] = h.cfg.IntelCAPEM != ""
@@ -2052,6 +2064,14 @@ func errorMessageForCode(code string) string {
 		return "Failed to generate share token"
 	case "handover_closed":
 		return "This handover is finished or the link is invalid"
+	case "handover_claimed":
+		return "This link is already open in another browser"
+	case "mcp_disabled":
+		return "Agents cannot join because MCP is off on this server"
+	case "agent_connected":
+		return "An agent is already in this session"
+	case "no_agent":
+		return "There is no agent in this session"
 	case "invalid_handover_status":
 		return "Status must be done or failed"
 	case "missing_share_token":

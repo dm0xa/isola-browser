@@ -175,14 +175,15 @@ func matchFrameTarget(targets []cdpTarget, src string) (string, bool) {
 	return "", false
 }
 
-// iframeConn is a CDP session on one cross-origin frame target. Commands are
-// fire-and-forget (input does not read the result) but the socket is still
-// read, or Chromium's replies would stall the TCP window.
+// iframeConn is a CDP session on one cross-origin frame target. Input commands
+// are fire-and-forget, but the socket is still read, or Chromium's replies would
+// stall the TCP window. evaluate is the one command that waits for its reply.
 type iframeConn struct {
-	mu     sync.Mutex
-	conn   *websocket.Conn
-	nextID int
-	dead   bool
+	mu      sync.Mutex
+	conn    *websocket.Conn
+	nextID  int
+	dead    bool
+	waiting map[int]chan string
 }
 
 func dialIframeConn(wsURL string) (*iframeConn, error) {
@@ -194,15 +195,59 @@ func dialIframeConn(wsURL string) (*iframeConn, error) {
 	s := &iframeConn{conn: conn}
 	go func() {
 		for {
-			if _, _, err := conn.ReadMessage(); err != nil {
+			_, data, err := conn.ReadMessage()
+			if err != nil {
 				s.mu.Lock()
 				s.dead = true
 				s.mu.Unlock()
 				return
 			}
+			s.deliver(data)
 		}
 	}()
 	return s, nil
+}
+
+// deliver hands a reply to the evaluate that waits for it, if any.
+func (s *iframeConn) deliver(data []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.waiting) == 0 {
+		return
+	}
+	var reply struct {
+		ID     int `json:"id"`
+		Result struct {
+			Result struct {
+				Value string `json:"value"`
+			} `json:"result"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(data, &reply) != nil {
+		return
+	}
+	if ch := s.waiting[reply.ID]; ch != nil {
+		delete(s.waiting, reply.ID)
+		ch <- reply.Result.Result.Value
+	}
+}
+
+// evaluate runs a string expression in the frame.
+func (s *iframeConn) evaluate(expr string, timeout time.Duration) (string, error) {
+	ch := make(chan string, 1)
+	id, err := s.sendWaiting("Runtime.evaluate", map[string]interface{}{"expression": expr, "returnByValue": true}, ch)
+	if err != nil {
+		return "", err
+	}
+	select {
+	case v := <-ch:
+		return v, nil
+	case <-time.After(timeout):
+		s.mu.Lock()
+		delete(s.waiting, id)
+		s.mu.Unlock()
+		return "", fmt.Errorf("iframe evaluate timed out")
+	}
 }
 
 func (s *iframeConn) alive() bool {
@@ -212,10 +257,16 @@ func (s *iframeConn) alive() bool {
 }
 
 func (s *iframeConn) send(method string, params map[string]interface{}) error {
+	_, err := s.sendWaiting(method, params, nil)
+	return err
+}
+
+// sendWaiting sends a command and, with reply set, registers who gets the answer.
+func (s *iframeConn) sendWaiting(method string, params map[string]interface{}, reply chan string) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.conn == nil || s.dead {
-		return fmt.Errorf("iframe cdp closed")
+		return 0, fmt.Errorf("iframe cdp closed")
 	}
 	s.nextID++
 	msg := map[string]interface{}{"id": s.nextID, "method": method}
@@ -226,9 +277,15 @@ func (s *iframeConn) send(method string, params map[string]interface{}) error {
 	if err := s.conn.WriteJSON(msg); err != nil {
 		s.dead = true
 		s.conn.Close()
-		return err
+		return 0, err
 	}
-	return nil
+	if reply != nil {
+		if s.waiting == nil {
+			s.waiting = map[int]chan string{}
+		}
+		s.waiting[s.nextID] = reply
+	}
+	return s.nextID, nil
 }
 
 func (s *iframeConn) close() {

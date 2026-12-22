@@ -27,7 +27,14 @@ func handleInputWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "websocket required", http.StatusBadRequest)
 		return
 	}
-	conn, err := upgrader.Upgrade(w, r, nil)
+	// The answer names the guard, so that the relay can tell an image that knows
+	// it from one that ignores it.
+	guarded := r.URL.Query().Get("guard") == guardPassword
+	var header http.Header
+	if guarded {
+		header = http.Header{"X-Isola-Guard": {guardPassword}}
+	}
+	conn, err := upgrader.Upgrade(w, r, header)
 	if err != nil {
 		log.Printf("input: ws upgrade: %v", err)
 		return
@@ -141,6 +148,11 @@ func handleInputWS(w http.ResponseWriter, r *http.Request) {
 			Type string `json:"type"`
 		}
 		if json.Unmarshal(data, &base) != nil {
+			continue
+		}
+
+		if guarded && entersText(base.Type) && cdpClient != nil && cdpClient.secretFieldFocused() {
+			writeJSON(map[string]any{"type": "input_refused", "reason": guardPassword})
 			continue
 		}
 

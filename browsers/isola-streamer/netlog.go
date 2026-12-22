@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -907,11 +908,28 @@ func snapshotNetworkLog() []netDumpEntry {
 	return entries
 }
 
+// sinceParam reads ?since=<unix ms>, which leaves out everything captured
+// earlier. The response header confirms it, so that a caller who depends on the
+// limit can tell this image from an older one that ignores the parameter.
+func sinceParam(w http.ResponseWriter, r *http.Request) int64 {
+	raw := r.URL.Query().Get("since")
+	since, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || since <= 0 {
+		return 0
+	}
+	w.Header().Set("X-Isola-Since", raw)
+	return since
+}
+
+func dumpsSince(entries []netDumpEntry, since int64) []netDumpEntry {
+	return slices.DeleteFunc(entries, func(e netDumpEntry) bool { return e.TS < since })
+}
+
 func networkDumpHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"entries": snapshotNetworkLog()})
+	_ = json.NewEncoder(w).Encode(map[string]any{"entries": dumpsSince(snapshotNetworkLog(), sinceParam(w, r))})
 }

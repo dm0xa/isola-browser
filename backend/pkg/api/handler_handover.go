@@ -3,8 +3,10 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -17,8 +19,13 @@ import (
 )
 
 // A handover lends a session to a person for one step an agent should not do
-// itself, such as a login. The link gives control of the browser and nothing
-// else, and stops working when the person says the step is done or failed.
+// itself, such as a login or a captcha. The person gets a link. The first
+// browser to open it receives a key, and that key controls the page (and nothing
+// else) while a request is open. The page may stay open afterwards: the agent's
+// next request then appears there without a new link.
+//
+// An agent that was invited into a person's own session gets no link. Its
+// request shows in the viewer that person already has open.
 
 // HandoverStatus is where a handover stands.
 type HandoverStatus string
@@ -29,44 +36,120 @@ const (
 	HandoverFailed  HandoverStatus = "failed"
 )
 
-// Handover is a session's latest handover, open or finished.
-type Handover struct {
-	Token       string         `json:"token"`
-	Instruction string         `json:"instruction"`
-	Status      HandoverStatus `json:"status"`
+// HandoverRequest is what an agent asks a person to do.
+type HandoverRequest struct {
+	Instruction string `json:"instruction"`
+	// Check marks a request that never needs a password, such as a captcha.
+	// Password and card fields are locked for the person while it is open.
+	Check bool `json:"check,omitempty"`
+	// InViewer shows the request in the owner's viewer instead of behind a link.
+	InViewer bool `json:"in_viewer,omitempty"`
 }
 
-// handoverTTL only bounds what a lost session leaves behind. A handover ends
-// with the person's answer or with its session.
-const handoverTTL = 24 * time.Hour
+// Handover is a session's latest handover, open or finished.
+type Handover struct {
+	HandoverRequest
+	Token string `json:"token,omitempty"`
+	// Key belongs to the browser that opened the link first; empty until then.
+	Key    string         `json:"key,omitempty"`
+	Status HandoverStatus `json:"status"`
+	// Rev counts the requests shown behind one link.
+	Rev        int       `json:"rev"`
+	FinishedAt time.Time `json:"finished_at"`
+}
+
+const (
+	// handoverTTL only bounds what a lost session leaves behind. A handover ends
+	// with the person's answer or with its session.
+	handoverTTL = 24 * time.Hour
+	// handoverPageGone is how long after its last sign of life the person's page
+	// counts as closed. The page keeps a request open of up to handoverHold.
+	handoverPageGone = 40 * time.Second
+	// agentGone is how long an agent may stay silent before the page offers the
+	// person a sentence that wakes it up.
+	agentGone = 60 * time.Second
+)
+
+var (
+	handoverHold     = 20 * time.Second
+	handoverHoldPoll = 300 * time.Millisecond
+)
 
 // handoverKey holds the session's Handover; it is in sessionCacheKeys.
 func handoverKey(sessionID string) string { return "session:" + sessionID + ":handover" }
 
-// handoverTokenKey maps an open link to its session. The WebSocket relay reads it.
-func handoverTokenKey(token string) string { return "handover:" + token }
+// helpSeenKey is stamped while the person's page is open; it is in sessionCacheKeys.
+func helpSeenKey(sessionID string) string { return "session:" + sessionID + ":help_seen" }
 
-// StartHandover opens a handover and returns the path of its link. An earlier
-// open one is replaced, and its link stops working.
-func (h *Handler) StartHandover(ctx context.Context, sessionID, instruction string) (string, error) {
-	h.handoverMu.Lock()
-	defer h.handoverMu.Unlock()
-	if old, ok := h.SessionHandover(ctx, sessionID); ok {
-		_ = h.cache.Del(ctx, handoverTokenKey(old.Token))
-	}
+// handoverLinkKey maps a link to its session. The link alone controls nothing.
+func handoverLinkKey(token string) string { return "handover_link:" + token }
+
+// handoverGrantKey exists while a request is open and its page has been claimed.
+// The WebSocket relay reads it: "<session>|<rev>|check" or "<session>|<rev>|".
+func handoverGrantKey(key string) string { return "handover:" + key }
+
+func newHandoverToken() (string, error) {
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
 	}
-	ho := Handover{Token: hex.EncodeToString(raw), Instruction: instruction, Status: HandoverWaiting}
+	return hex.EncodeToString(raw), nil
+}
+
+// StartHandover opens a handover. It returns the path of the link to give to the
+// person, or "" when they will see the request without one: in their viewer, or
+// in the page they still have open.
+func (h *Handler) StartHandover(ctx context.Context, sessionID string, req HandoverRequest) (string, error) {
+	h.handoverMu.Lock()
+	defer h.handoverMu.Unlock()
+	old, had := h.SessionHandover(ctx, sessionID)
+	ho := Handover{HandoverRequest: req, Status: HandoverWaiting, Rev: old.Rev + 1}
+	link := ""
+	if had && old.Key != "" {
+		_ = h.cache.Del(ctx, handoverGrantKey(old.Key))
+	}
+	switch {
+	case req.InViewer:
+	case had && old.Token != "" && (old.Key == "" || h.pageOpen(ctx, sessionID)):
+		ho.Token, ho.Key = old.Token, old.Key
+	default:
+		if old.Token != "" {
+			_ = h.cache.Del(ctx, handoverLinkKey(old.Token))
+		}
+		var err error
+		if ho.Token, err = newHandoverToken(); err != nil {
+			return "", err
+		}
+	}
+	if ho.Token != "" {
+		if err := h.cache.Set(ctx, handoverLinkKey(ho.Token), sessionID, handoverTTL); err != nil {
+			return "", err
+		}
+		if ho.Key == "" {
+			link = "/handover/" + ho.Token
+		}
+	}
 	if err := h.saveHandover(ctx, sessionID, ho); err != nil {
 		return "", err
 	}
-	if err := h.cache.Set(ctx, handoverTokenKey(ho.Token), sessionID, handoverTTL); err != nil {
+	if err := h.grantHandover(ctx, sessionID, ho); err != nil {
 		return "", err
 	}
-	log.Info().Str("event_type", "session.handover_started").Str("session_id", sessionID).Msg("audit: browser handed to a person")
-	return "/handover/" + ho.Token, nil
+	log.Info().Str("event_type", "session.handover_started").Str("session_id", sessionID).
+		Bool("check", req.Check).Bool("in_viewer", req.InViewer).Msg("audit: browser handed to a person")
+	return link, nil
+}
+
+// grantHandover lets the claimed page control the browser.
+func (h *Handler) grantHandover(ctx context.Context, sessionID string, ho Handover) error {
+	if ho.Key == "" {
+		return nil
+	}
+	guard := ""
+	if ho.Check {
+		guard = "check"
+	}
+	return h.cache.Set(ctx, handoverGrantKey(ho.Key), fmt.Sprintf("%s|%d|%s", sessionID, ho.Rev, guard), handoverTTL)
 }
 
 // SessionHandover returns the session's latest handover, if it had one.
@@ -87,75 +170,206 @@ func (h *Handler) saveHandover(ctx context.Context, sessionID string, ho Handove
 	return h.cache.Set(ctx, handoverKey(sessionID), string(raw), handoverTTL)
 }
 
-// openHandover resolves the {token} of a link that still works, writing the
-// error itself.
-func (h *Handler) openHandover(w http.ResponseWriter, r *http.Request) (*models.Session, Handover, bool) {
-	token := chi.URLParam(r, "token")
-	sessionID, err := h.cache.Get(r.Context(), handoverTokenKey(token))
+func (h *Handler) pageOpen(ctx context.Context, sessionID string) bool {
+	return time.Since(h.stamped(ctx, helpSeenKey(sessionID))) < handoverPageGone
+}
+
+// PersonState says what is known about the person behind an open handover:
+// "unopened", "working" or "left". In the viewer it is always "working".
+func (h *Handler) PersonState(ctx context.Context, sessionID string, ho Handover) string {
+	switch {
+	case ho.InViewer:
+		return "working"
+	case ho.Key == "":
+		return "unopened"
+	case h.pageOpen(ctx, sessionID):
+		return "working"
+	default:
+		return "left"
+	}
+}
+
+var errHandoverClosed = errors.New("handover_closed")
+
+// linkedHandover resolves a link to its running session and latest request.
+func (h *Handler) linkedHandover(ctx context.Context, token string) (*models.Session, Handover, error) {
+	sessionID, err := h.cache.Get(ctx, handoverLinkKey(token))
 	id, parseErr := uuid.Parse(sessionID)
 	if err != nil || parseErr != nil {
-		respondError(w, http.StatusNotFound, "handover_closed")
-		return nil, Handover{}, false
+		return nil, Handover{}, errHandoverClosed
 	}
-	session, err := h.store.GetSession(r.Context(), id)
+	session, err := h.store.GetSession(ctx, id)
 	if err != nil || session == nil || session.Status != models.SessionStatusRunning {
-		respondError(w, http.StatusGone, "session_gone")
+		return nil, Handover{}, errors.New("session_gone")
+	}
+	ho, ok := h.SessionHandover(ctx, sessionID)
+	if !ok || token == "" || ho.Token != token {
+		return nil, Handover{}, errHandoverClosed
+	}
+	return session, ho, nil
+}
+
+// claimedHandover is linkedHandover for the one browser that holds the key,
+// writing the error itself.
+func (h *Handler) claimedHandover(w http.ResponseWriter, r *http.Request) (*models.Session, Handover, bool) {
+	session, ho, err := h.linkedHandover(r.Context(), chi.URLParam(r, "token"))
+	if err != nil {
+		respondHandoverError(w, err)
 		return nil, Handover{}, false
 	}
-	ho, ok := h.SessionHandover(r.Context(), sessionID)
-	if !ok || ho.Token != token || ho.Status != HandoverWaiting {
-		respondError(w, http.StatusNotFound, "handover_closed")
+	if ho.Key == "" || !sameToken(ho.Key, r.Header.Get("X-Handover-Key")) {
+		respondError(w, http.StatusConflict, "handover_claimed")
 		return nil, Handover{}, false
 	}
 	return session, ho, true
 }
 
-// GetHandover tells the person opening the link what to do and in which session.
-func (h *Handler) GetHandover(w http.ResponseWriter, r *http.Request) {
-	session, ho, ok := h.openHandover(w, r)
-	if !ok {
-		return
+func sameToken(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+
+func respondHandoverError(w http.ResponseWriter, err error) {
+	status := http.StatusGone
+	if errors.Is(err, errHandoverClosed) {
+		status = http.StatusNotFound
 	}
-	setSensitiveNoStore(w)
-	respondJSON(w, http.StatusOK, map[string]any{
-		"id":            session.ID.String(),
-		"instruction":   ho.Instruction,
-		"allowed_sites": session.AllowedSites,
-		"expires_at":    session.ExpiresAt,
-	})
+	respondError(w, status, err.Error())
 }
 
-// FinishHandover records the person's answer and gives the browser back.
-func (h *Handler) FinishHandover(w http.ResponseWriter, r *http.Request) {
+// ClaimHandover gives the first browser that opens the link its key. The same
+// browser may repeat the call with its key; any other one is refused.
+func (h *Handler) ClaimHandover(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	h.handoverMu.Lock()
+	defer h.handoverMu.Unlock()
+	session, ho, err := h.linkedHandover(ctx, chi.URLParam(r, "token"))
+	if err != nil {
+		respondHandoverError(w, err)
+		return
+	}
+	sid := session.ID.String()
+	if ho.Key == "" {
+		if ho.Key, err = newHandoverToken(); err == nil {
+			err = h.saveHandover(ctx, sid, ho)
+		}
+		if err == nil {
+			err = h.grantHandover(ctx, sid, ho)
+		}
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, "internal_error")
+			return
+		}
+		log.Info().Str("event_type", "session.handover_opened").Str("session_id", sid).
+			Str("remote_addr", r.RemoteAddr).Msg("audit: handover link opened")
+	} else if !sameToken(ho.Key, r.Header.Get("X-Handover-Key")) {
+		respondError(w, http.StatusConflict, "handover_claimed")
+		return
+	}
+	h.stamp(ctx, helpSeenKey(sid))
+	setSensitiveNoStore(w)
+	state := h.handoverState(ctx, session, ho)
+	state["key"] = ho.Key
+	respondJSON(w, http.StatusOK, state)
+}
+
+// handoverState is what the person's page shows. version changes with it.
+func (h *Handler) handoverState(ctx context.Context, session *models.Session, ho Handover) map[string]any {
+	seen := h.stamped(ctx, agentSeenKey(session.ID.String()))
+	stalled := ho.Status != HandoverWaiting && seen.Before(ho.FinishedAt) && time.Since(seen) > agentGone
+	return map[string]any{
+		"id":            session.ID.String(),
+		"instruction":   ho.Instruction,
+		"check":         ho.Check,
+		"status":        ho.Status,
+		"rev":           ho.Rev,
+		"agent_stalled": stalled,
+		"allowed_sites": session.AllowedSites,
+		"expires_at":    session.ExpiresAt,
+		"version":       fmt.Sprintf("%d-%s-%t", ho.Rev, ho.Status, stalled),
+	}
+}
+
+// GetHandover tells the person's page what to do and in which session. With
+// ?version= it holds the answer until something changed, so that a page in a
+// background tab, whose timers browsers slow down, still notices a new request.
+func (h *Handler) GetHandover(w http.ResponseWriter, r *http.Request) {
+	ctx, known := r.Context(), r.URL.Query().Get("version")
+	if known != "" {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(handoverHold + 10*time.Second))
+	}
+	for deadline := time.Now().Add(handoverHold); ; {
+		session, ho, ok := h.claimedHandover(w, r)
+		if !ok {
+			return
+		}
+		h.stamp(ctx, helpSeenKey(session.ID.String()))
+		state := h.handoverState(ctx, session, ho)
+		if known == "" || state["version"] != known || time.Now().After(deadline) {
+			setSensitiveNoStore(w)
+			respondJSON(w, http.StatusOK, state)
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(handoverHoldPoll):
+		}
+	}
+}
+
+func decodeHandoverAnswer(w http.ResponseWriter, r *http.Request) (HandoverStatus, bool) {
 	var req struct {
 		Status HandoverStatus `json:"status"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		respondError(w, http.StatusBadRequest, "invalid_request_body")
-		return
+		return "", false
 	}
 	if req.Status != HandoverDone && req.Status != HandoverFailed {
 		respondError(w, http.StatusBadRequest, "invalid_handover_status")
+		return "", false
+	}
+	return req.Status, true
+}
+
+// FinishHandover records the person's answer and gives the browser back.
+func (h *Handler) FinishHandover(w http.ResponseWriter, r *http.Request) {
+	status, ok := decodeHandoverAnswer(w, r)
+	if !ok {
 		return
 	}
 	h.handoverMu.Lock()
 	defer h.handoverMu.Unlock()
-	session, ho, ok := h.openHandover(w, r)
+	session, ho, ok := h.claimedHandover(w, r)
 	if !ok {
 		return
 	}
-	// The link closes first: the agent must not get the browser back while the
-	// person's page can still send input.
-	_ = h.cache.Del(r.Context(), handoverTokenKey(ho.Token))
-	ho.Status = req.Status
-	if err := h.saveHandover(r.Context(), session.ID.String(), ho); err != nil {
+	if ho.Status != HandoverWaiting {
+		respondError(w, http.StatusNotFound, "handover_closed")
+		return
+	}
+	sid := session.ID.String()
+	h.stamp(r.Context(), helpSeenKey(sid))
+	if err := h.finishHandover(r, sid, ho, status); err != nil {
 		respondError(w, http.StatusInternalServerError, "internal_error")
 		return
 	}
-	log.Info().Str("event_type", "session.handover_finished").Str("session_id", session.ID.String()).
-		Str("status", string(ho.Status)).Str("remote_addr", r.RemoteAddr).Msg("audit: browser handed back")
 	setSensitiveNoStore(w)
-	respondJSON(w, http.StatusOK, map[string]any{"status": ho.Status})
+	respondJSON(w, http.StatusOK, map[string]any{"status": status})
+}
+
+// finishHandover needs handoverMu.
+func (h *Handler) finishHandover(r *http.Request, sessionID string, ho Handover, status HandoverStatus) error {
+	// The grant goes first: the agent must not get the browser back while the
+	// person's page can still send input.
+	if ho.Key != "" {
+		_ = h.cache.Del(r.Context(), handoverGrantKey(ho.Key))
+	}
+	ho.Status, ho.FinishedAt = status, time.Now()
+	if err := h.saveHandover(r.Context(), sessionID, ho); err != nil {
+		return err
+	}
+	log.Info().Str("event_type", "session.handover_finished").Str("session_id", sessionID).
+		Str("status", string(status)).Str("remote_addr", r.RemoteAddr).Msg("audit: browser handed back")
+	return nil
 }
 
 // PublicURL is the address of a UI path as the caller of r reaches it.

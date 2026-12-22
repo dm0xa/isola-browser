@@ -45,7 +45,7 @@ func TestProxyDuplexKeepalivePingDoesNotRaceRelay(t *testing.T) {
 	proxyDone := make(chan struct{})
 	go func() {
 		defer close(proxyDone)
-		proxyDuplex(clientConn, containerConn, "sess-duplex", closeAll, done, func(string) {}, new(int64), new(int64), nil, false)
+		proxyDuplex(clientConn, containerConn, "sess-duplex", closeAll, done, func(string) {}, new(int64), new(int64), nil, false, nil)
 	}()
 
 	// Dribble a single large binary message so the relay keeps an open client
@@ -132,7 +132,7 @@ func TestProxyDuplexKeepaliveRefreshesActivity(t *testing.T) {
 	proxyDone := make(chan struct{})
 	go func() {
 		defer close(proxyDone)
-		proxyDuplex(clientConn, containerConn, "sess-idle", closeAll, done, track, new(int64), new(int64), nil, false)
+		proxyDuplex(clientConn, containerConn, "sess-idle", closeAll, done, track, new(int64), new(int64), nil, false, nil)
 	}()
 
 	// No relayed messages at all: the pings alone must keep activity fresh.
@@ -208,7 +208,7 @@ func TestProxyDuplexViewOnlyForwardsStreamControl(t *testing.T) {
 	proxyDone := make(chan struct{})
 	go func() {
 		defer close(proxyDone)
-		proxyDuplex(clientConn, containerConn, "sess-viewonly", closeAll, done, func(string) {}, new(int64), new(int64), nil, true)
+		proxyDuplex(clientConn, containerConn, "sess-viewonly", closeAll, done, func(string) {}, new(int64), new(int64), nil, true, nil)
 	}()
 
 	if err := browserConn.WriteMessage(websocket.TextMessage, []byte(`{"type":"request_keyframe"}`)); err != nil {
@@ -309,7 +309,7 @@ func startDuplexForTest(t *testing.T, viewOnly bool) (client, containerPeer *web
 	proxyDone = make(chan struct{})
 	go func() {
 		defer close(proxyDone)
-		proxyDuplex(clientConn, containerConn, "sess-budget", closeAll, done, func(string) {}, new(int64), new(int64), nil, viewOnly)
+		proxyDuplex(clientConn, containerConn, "sess-budget", closeAll, done, func(string) {}, new(int64), new(int64), nil, viewOnly, nil)
 	}()
 
 	cleanup = func() {

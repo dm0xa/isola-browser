@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Cookie capture: taps Network.responseReceivedExtraInfo for Set-Cookie
@@ -21,6 +22,7 @@ type cookieEntry struct {
 	MaxAge   int    `json:"ma"`
 	HTTPOnly bool   `json:"h"`
 	Secure   bool   `json:"s"`
+	setAt    int64  // when it was last set, Unix ms
 }
 
 var (
@@ -65,6 +67,7 @@ func cookieTap(params json.RawMessage) {
 }
 
 func rememberCookie(entry cookieEntry) {
+	entry.setAt = time.Now().UnixMilli()
 	cookieMu.Lock()
 	updated := false
 	for i, existing := range cookieBuffer {

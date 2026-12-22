@@ -33,12 +33,13 @@ func postureHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	host := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("host")))
 	withHeaders := r.URL.Query().Get("headers") != "0"
+	since := sinceParam(w, r)
 
 	netMu.Lock()
 	entries := make([]postureEntry, 0, 8)
 	for _, id := range netOrder {
 		req := netRequests[id]
-		if req == nil || req.posture == nil {
+		if req == nil || req.posture == nil || req.startedAt < since {
 			continue
 		}
 		if host != "" && !strings.Contains(strings.ToLower(req.url), host) {
@@ -115,14 +116,14 @@ func trackersHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	report := buildTrackerReport(limit)
+	report := buildTrackerReport(limit, sinceParam(w, r))
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(report)
 }
 
-func buildTrackerReport(limit int) *trackerReport {
+func buildTrackerReport(limit int, since int64) *trackerReport {
 	type agg struct {
 		host  trackerHost
 		ipSet map[string]bool
@@ -139,7 +140,7 @@ func buildTrackerReport(limit int) *trackerReport {
 	// user is actually looking at, and third-party status is relative to it.
 	for i := len(netOrder) - 1; i >= 0; i-- {
 		req := netRequests[netOrder[i]]
-		if req != nil && strings.EqualFold(req.typ, "Document") && req.originHost != "" {
+		if req != nil && req.startedAt >= since && strings.EqualFold(req.typ, "Document") && req.originHost != "" {
 			report.Origin = req.originHost
 			break
 		}
@@ -154,7 +155,7 @@ func buildTrackerReport(limit int) *trackerReport {
 	byHost := map[string]*agg{}
 	for _, id := range netOrder {
 		req := netRequests[id]
-		if req == nil || req.failed || req.status == 0 {
+		if req == nil || req.failed || req.status == 0 || req.startedAt < since {
 			continue
 		}
 		host := hostOfURL(req.url)
@@ -225,7 +226,7 @@ func buildTrackerReport(limit int) *trackerReport {
 	report.Trackers = capTrackerHosts(report.Trackers, limit)
 	report.ThirdParty = capTrackerHosts(report.ThirdParty, limit)
 
-	report.Cookies = cookieFingerprintRows(originDomain)
+	report.Cookies = cookieFingerprintRows(originDomain, since)
 	return report
 }
 
@@ -238,7 +239,7 @@ func capTrackerHosts(in []trackerHost, limit int) []trackerHost {
 
 // cookieFingerprintRows labels every captured cookie by family, flagging those
 // whose domain is outside the page's registrable domain (cross-site cookies).
-func cookieFingerprintRows(originDomain string) []cookieFingerprintRow {
+func cookieFingerprintRows(originDomain string, since int64) []cookieFingerprintRow {
 	cookieMu.Lock()
 	entries := make([]cookieEntry, len(cookieBuffer))
 	copy(entries, cookieBuffer)
@@ -246,6 +247,9 @@ func cookieFingerprintRows(originDomain string) []cookieFingerprintRow {
 
 	out := make([]cookieFingerprintRow, 0, len(entries))
 	for _, e := range entries {
+		if e.setAt < since {
+			continue
+		}
 		product := cookieFingerprint(e.Name)
 		if product == "" {
 			continue

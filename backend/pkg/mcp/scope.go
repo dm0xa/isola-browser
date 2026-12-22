@@ -52,31 +52,6 @@ func (s *Service) ownsSession(ctx context.Context, sessionID string) bool {
 	return subtle.ConstantTimeCompare([]byte(owner), []byte(callerFromContext(ctx))) == 1
 }
 
-type attachSessionParams struct {
-	SessionID    string `json:"session_id"`
-	SessionToken string `json:"session_token" jsonschema:"The session's control token (from POST /api/sessions or the viewer); proves the person handing it over owns it"`
-}
-
-func (s *Service) toolAttachSession(ctx context.Context, _ *mcp.CallToolRequest, p *attachSessionParams) (*mcp.CallToolResult, any, error) {
-	if p == nil || p.SessionID == "" || p.SessionToken == "" {
-		return nil, nil, fmt.Errorf("session_id and session_token are required")
-	}
-	id, err := parseUUID(p.SessionID)
-	if err != nil {
-		return nil, nil, fmt.Errorf("invalid session_id")
-	}
-	sid := id.String()
-	want, err := s.deps.Cache.Get(ctx, controlTokenKey(sid))
-	if err != nil || want == "" || subtle.ConstantTimeCompare([]byte(want), []byte(p.SessionToken)) != 1 {
-		return nil, nil, fmt.Errorf("session not found or token does not match")
-	}
-	if err := s.claimSession(ctx, sid); err != nil {
-		return nil, nil, err
-	}
-	_ = s.deps.Store.UpdateLastActivity(ctx, id)
-	return s.actionResult(ctx, sid, "attached "+sid)
-}
-
 // checkNavigationURL normalizes a scheme-less URL the way create_session does
 // and applies the same public-address rule. The sandbox firewall also blocks
 // private ranges, but only when the container's PID 1 is root.

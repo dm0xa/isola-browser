@@ -534,6 +534,12 @@ func sessionCacheKeys(sid string) []string {
 		"viewer_count:" + sid,
 		"session:" + sid + ":mcp_owner",
 		"session:" + sid + ":handover",
+		"session:" + sid + ":help_seen",
+		"session:" + sid + ":invite",
+		"session:" + sid + ":agent",
+		"session:" + sid + ":agent_tool",
+		"session:" + sid + ":agent_seen",
+		"session:" + sid + ":person_touch",
 	}
 }
 
