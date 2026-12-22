@@ -13,6 +13,9 @@ publishes the section matching the tag.
 
 ### Fixed
 
+- After a window resize, sparse pages (search, sign-in) come back in about 0.2 s
+  instead of 3 s. This also makes launching onto such a page faster. Needs the
+  new sandbox image.
 - Extending a session extends its share links, which used to stop working at the
   session's original deadline.
 - Revoking a share link only works for links of the session you own.

@@ -1157,6 +1157,8 @@ function handleResize(newWidth, newHeight) {
   clearLoadCaptures();
   resetFrameState();
   for (const t of tabs) {
+    // The old-size picture is gone, so a sparse page's first frame must not be held as a blank.
+    t.surfaceEstablished = false;
     if (t.win && !t.win.isDestroyed()) {
       t.win.setContentSize(w, h);
       t.win.webContents.invalidate();
