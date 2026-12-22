@@ -6,6 +6,13 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+### Changed
+
+- MCP tool calls that take longer than 30 seconds send a keep-alive comment on
+  the response stream every 30 seconds, so a proxy with an idle timeout is less
+  likely to drop a slow `create_session`. This comes with the MCP Go SDK update
+  to 1.9.0.
+
 ## [1.11.1] - 2026-12-22
 
 ### Security
