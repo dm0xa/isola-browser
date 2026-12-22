@@ -8,6 +8,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const {
   encodeFrame,
+  encodeFrameHeader,
+  changedRows,
   extractRect,
   clampRect,
   sameRect,
@@ -418,4 +420,38 @@ test('frame ts_ns is wall-clock UTC nanoseconds, not the monotonic clock', () =>
   );
   // Sub-millisecond and monotonic within a session.
   assert.ok(frameTimestampNs() >= ns);
+});
+
+test('changedRows finds the smallest band of rows that differ', () => {
+  const stride = W * 4;
+  const prev = makeSurface(W, H);
+  assert.strictEqual(changedRows(prev, Buffer.from(prev), stride), null);
+  for (const [from, to] of [[0, 0], [1, 2], [H - 1, H - 1], [0, H - 1]]) {
+    const next = Buffer.from(prev);
+    next[from * stride] ^= 1; // first byte of the first row
+    next[(to + 1) * stride - 1] ^= 1; // last byte of the last row
+    assert.deepStrictEqual(changedRows(prev, next, stride), { y: from, h: to - from + 1 });
+    // The band is all the streamer needs to end up with the new picture.
+    const patched = Buffer.from(prev);
+    next.copy(patched, from * stride, from * stride, (to + 1) * stride);
+    assert.ok(patched.equals(next));
+  }
+});
+
+test('a header and its pixels written apart are the same bytes as encodeFrame', () => {
+  const surface = makeSurface(W, H);
+  const rect = { x: 0, y: 1, w: W, h: 2 };
+  const pixels = surface.subarray(W * 4, 3 * W * 4);
+  assert.ok(
+    Buffer.concat([encodeFrameHeader(W, H, W * 4, [rect], 7), pixels])
+      .equals(encodeFrame(W, H, W * 4, [rect], pixels, 7)),
+  );
+});
+
+test('a page that has painted is not held back for being nearly empty', () => {
+  const held = {
+    blank: true, streamerSeeded: true, surfaceEstablished: true, loading: true, withinHoldWindow: true,
+  };
+  assert.strictEqual(shouldHoldBlank({ ...held, contentPainted: false }), true);
+  assert.strictEqual(shouldHoldBlank({ ...held, contentPainted: true }), false);
 });

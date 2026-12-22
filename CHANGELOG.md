@@ -6,6 +6,23 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+These changes need the new sandbox image.
+
+### Changed
+
+- **Clicks, keys and scrolling show up sooner.** Each picture is sent to the
+  viewer when it is encoded instead of one frame later, a change reaches the
+  encoder without waiting for the next tick, and only the rows that changed are
+  copied out of the browser. In a 1920x1018 sandbox with software encoding, the
+  median time from click to picture packet fell from 148 to 80 ms.
+- Pages that animate at the frame limit keep it more steadily, with less CPU.
+
+### Fixed
+
+- A nearly empty page, such as a short text page or a page still loading an
+  image, appeared about 3 seconds after it had been drawn. It now appears as soon
+  as the browser draws it. The blank flash between pages is still suppressed.
+
 ## [1.12.0] - 2026-12-22
 
 **Update the backend and the sandbox image together.** Everyday mode, the new
