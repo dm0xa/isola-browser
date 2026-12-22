@@ -65,6 +65,8 @@ Base URL for a local deployment: `http://localhost:8080`.
 | `tor_country` | string | One or more two-letter country codes (ISO 3166-1) for Tor exits, comma-separated, for example `"se"` or `"se,no"`. Requires `tor_enabled` and overrides `tor.exit_country`. Only the format is checked (two letters, at most 10 codes). If no exit in the country is reachable, the session fails instead of using another country. |
 | `timezone` | string | IANA timezone the page sees, for example `"Europe/Stockholm"`, checked against the host's timezone data. Unknown names return `400 invalid_timezone`. Overrides `session.timezone`. Empty uses the deployment default; if neither is set, the sandbox uses UTC. A warm container gets it applied over CDP, so setting it does not force a cold start. |
 | `locale` | string | BCP-47 tag the page sees, for example `"sv-SE"`, checked against `^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$`. Invalid tags return `400 invalid_locale`. Sets `navigator.languages`, `Intl` formatting and `Accept-Language`. The tag is expanded the way Chrome does it (`sv-SE` → `sv-SE,sv;q=0.9,en-US;q=0.8,en;q=0.7`). Overrides `session.locale`. Empty uses the deployment default; if neither is set, the sandbox uses `en-US`. |
+| `mode` | string | `hostile` (default) or `everyday`. Anything else returns `400 invalid_mode`. See [Everyday mode](#everyday-mode). |
+| `allowed_sites` | string[] | Sites an `everyday` session may open, for example `["example.com"]`. See [Everyday mode](#everyday-mode). |
 | `network_monitor` | bool | Send CDP network events to the viewer's Network tab. |
 | `fingerprint` | string | Client fingerprint, used for rate limiting. |
 
@@ -110,9 +112,30 @@ If the launch fails, the session has `status: "error"` and one of these `error_c
 | `sandbox_publish_unreachable` | The container runtime stopped forwarding published ports, so the backend cannot reach the sandbox. The container may still be running. Restart the runtime (for example `colima restart`). |
 | `sandbox_exited` | The sandbox stopped by itself before its streamer answered. Usually Tor did not connect in time, or a browser process crashed. |
 | `stream_not_ready` | The container kept running, but its streamer did not answer in time. |
+| `mode_unsupported` | The browser image does not enforce everyday mode, usually because it is older than isola. The session is refused instead of running without its limits. Update the browser image. |
 | `create_failed` | Any other launch error. |
 
 Healthy sessions have no `error_code`.
+
+### Everyday mode
+
+By default a session is `hostile`: the page is assumed to be malicious, and it loads even when its certificate is broken, so you can look at it. `"mode": "everyday"` is for ordinary browsing. The sandbox is exactly the same; two things change:
+
+- **Certificates are checked.** A page whose certificate is not trusted does not load.
+- **`allowed_sites` can limit where the session goes.** Each entry is a host name and covers its subdomains. Links, redirects, scripts, forms, popups, the address bar and `navigate` cannot open a page on any other site; the request is not sent.
+
+```bash
+curl -s -X POST http://localhost:8080/api/sessions \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://example.com", "mode": "everyday", "allowed_sites": ["example.com"]}'
+```
+
+- Entries are plain host names with at least one dot, at most 50. A scheme, port, path, wildcard or IP address returns `400 invalid_allowed_sites`, and so does a list without `mode: everyday`. Write international names in their `xn--` form.
+- The start URL must be on the list, or the request returns `400 url_outside_allowed_sites`.
+- Without `allowed_sites` there is no limit. An entry that many owners share, such as `co.uk` or `github.io`, allows all of them.
+- The limit covers the page in a tab. Images, scripts, requests and frames that an allowed page uses may still come from other sites, because most pages need them. An allowed page can therefore still send data elsewhere.
+- Everyday sessions always start a new container, never a warm one.
+- `GET /api/sessions/{id}` returns `mode` and `allowed_sites` for everyday sessions.
 
 ## Control a session
 
@@ -197,7 +220,7 @@ The network log already contains the same analysis. Each entry from `GET /api/se
 
 `origin_host` is the page a request belongs to: the host of the tab's main document when the request was made. An iframe (a consent banner or payment widget, for example) belongs to its parent page, so grouping by `origin_host` gives you the pages the user actually visited, in order.
 
-`tls.security_state` is CDP's own verdict on the connection: `secure`, `info`, `neutral`, `insecure`, `insecure-broken` or `unknown`. This matters because the sandbox browser ignores certificate errors. `insecure` means a certificate was sent but was not trusted. `/posture` has the same value as `tls_state`. An `insecure`, `insecure-broken` or `neutral` connection caps the header grade at `C` and adds a `note`, because headers can only be trusted as much as the connection that delivered them.
+`tls.security_state` is CDP's own verdict on the connection: `secure`, `info`, `neutral`, `insecure`, `insecure-broken` or `unknown`. This matters because the sandbox browser ignores certificate errors by default. `insecure` means a certificate was sent but was not trusted. `/posture` has the same value as `tls_state`. An `insecure`, `insecure-broken` or `neutral` connection caps the header grade at `C` and adds a `note`, because headers can only be trusted as much as the connection that delivered them.
 
 ## Network log
 

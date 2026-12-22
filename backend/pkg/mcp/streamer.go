@@ -350,7 +350,7 @@ func (s *Service) waitSessionRunning(ctx context.Context, sessionID string) erro
 				return nil
 			}
 		case "error", "terminated":
-			return fmt.Errorf("session entered status %s", sess.Status)
+			return errors.New(strings.TrimSpace("session entered status " + sess.Status + " " + sess.ErrorCode))
 		}
 		time.Sleep(500 * time.Millisecond)
 	}

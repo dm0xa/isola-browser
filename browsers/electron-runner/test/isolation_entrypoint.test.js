@@ -80,3 +80,11 @@ test('MAC precondition runs before the firewall is applied', () => {
     'MAC check must run before apply_egress_ipv4',
   );
 });
+
+test('certificate errors are ignored only when strict certificates are off', () => {
+  assert.strictEqual(electron.split('--ignore-certificate-errors').length, 2, 'expected exactly one use of the flag');
+  assert.match(
+    electron,
+    /if \[ "\$\{ISOLA_STRICT_CERTS:-0\}" != "1" \]; then\n\s+ELECTRON_EXTRA_FLAGS\+=\(--ignore-certificate-errors\)\nfi/,
+  );
+});

@@ -6,6 +6,15 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+### Added
+
+- **Everyday mode** — `mode: "everyday"` on session create (REST and MCP) is for
+  ordinary browsing: pages with an untrusted certificate do not load, and
+  `allowed_sites` limits which sites the session can open, including through
+  links, redirects and popups. The default, `hostile`, is unchanged. Needs the
+  matching browser image; with an older one the session is refused with
+  `mode_unsupported`.
+
 ### Changed
 
 - MCP `type` with a `ref` replaces what the field holds instead of adding to it;

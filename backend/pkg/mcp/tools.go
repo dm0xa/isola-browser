@@ -21,6 +21,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/dm0xa/isola-browser/backend/pkg/api"
+	"github.com/dm0xa/isola-browser/backend/pkg/config"
 	"github.com/dm0xa/isola-browser/backend/pkg/graphopts"
 	"github.com/dm0xa/isola-browser/backend/pkg/models"
 	"github.com/dm0xa/isola-browser/backend/pkg/netfilter"
@@ -86,11 +87,13 @@ type sessionIDParams struct {
 }
 
 type createSessionParams struct {
-	URL          string `json:"url" jsonschema:"URL to open in the isolated browser"`
-	Tor          bool   `json:"tor,omitempty" jsonschema:"Route the session through Tor (SOCKS5). The browser gets no unproxied egress; the first load waits for a live circuit. Default false."`
-	TorCountry   string `json:"tor_country,omitempty" jsonschema:"Optional Tor exit country or countries to pin to, as ISO 3166-1 alpha-2 codes (e.g. 'se' or 'se,no'). Requires tor=true. Omit to use the server default, or any exit."`
-	WaitReady    *bool  `json:"wait_ready,omitempty" jsonschema:"Wait for CDP/snapshot readiness before returning (default true)"`
-	WaitDocument *bool  `json:"wait_document,omitempty" jsonschema:"After CDP is ready, wait for a main-document network entry (default true)"`
+	URL          string   `json:"url" jsonschema:"URL to open in the isolated browser"`
+	Tor          bool     `json:"tor,omitempty" jsonschema:"Route the session through Tor (SOCKS5). The browser gets no unproxied egress; the first load waits for a live circuit. Default false."`
+	TorCountry   string   `json:"tor_country,omitempty" jsonschema:"Optional Tor exit country or countries to pin to, as ISO 3166-1 alpha-2 codes (e.g. 'se' or 'se,no'). Requires tor=true. Omit to use the server default, or any exit."`
+	Mode         string   `json:"mode,omitempty" jsonschema:"hostile (default): for pages you do not trust; broken certificates are accepted so the page still loads. everyday: for ordinary browsing; pages with a broken certificate do not load, and allowed_sites can limit where the session goes"`
+	AllowedSites []string `json:"allowed_sites,omitempty" jsonschema:"Requires mode=everyday. Host names the session may open, subdomains included, e.g. ['example.com']. Links, redirects and popups to other sites are blocked. Omit for no limit"`
+	WaitReady    *bool    `json:"wait_ready,omitempty" jsonschema:"Wait for CDP/snapshot readiness before returning (default true)"`
+	WaitDocument *bool    `json:"wait_document,omitempty" jsonschema:"After CDP is ready, wait for a main-document network entry (default true)"`
 }
 
 // toRequest maps the MCP arguments onto the API's create-session request.
@@ -99,6 +102,8 @@ func (p *createSessionParams) toRequest() models.CreateSessionRequest {
 		URL:            strings.TrimSpace(p.URL),
 		TorEnabled:     p.Tor,
 		TorCountry:     strings.TrimSpace(p.TorCountry),
+		Mode:           p.Mode,
+		AllowedSites:   p.AllowedSites,
 		NetworkMonitor: true,
 	}
 }
@@ -222,6 +227,10 @@ func (s *Service) toolCreateSession(ctx context.Context, _ *mcp.CallToolRequest,
 		"automation_ready": automationReady,
 		"document_seen":    documentSeen,
 	}
+	if p.Mode == config.ModeEveryday {
+		result["mode"] = p.Mode
+		result["allowed_sites"] = p.AllowedSites
+	}
 	if p.Tor {
 		// Report the effective pin (server default applied) rather than only what
 		// was passed, so an agent can confirm what the session actually uses.
@@ -250,7 +259,7 @@ func (s *Service) toolNavigate(ctx context.Context, _ *mcp.CallToolRequest, p *n
 	if err := s.ensureSession(ctx, p.SessionID); err != nil {
 		return nil, nil, err
 	}
-	target, err := s.checkNavigationURL(p.URL)
+	target, err := s.checkSessionURL(ctx, p.SessionID, p.URL)
 	if err != nil {
 		return nil, nil, err
 	}
