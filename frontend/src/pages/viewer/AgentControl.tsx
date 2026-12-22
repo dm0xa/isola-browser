@@ -9,6 +9,7 @@ const PLAIN = `${BUTTON} bg-zinc-300 hover:bg-zinc-400 dark:bg-gray-800 dark:hov
 const PRIMARY = `${BUTTON} bg-green-700 hover:bg-green-800 text-white font-medium`;
 const CARD = 'absolute top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-zinc-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm text-zinc-900 dark:text-white shadow-2xl';
 const PANEL = `${CARD} p-4`;
+const PILL_BUTTON = 'whitespace-nowrap rounded-full bg-zinc-700 px-3 py-1 font-medium transition-colors hover:bg-zinc-600';
 
 /** What each tool looks like to someone watching. Unlisted ones read as looking. */
 const DID: Record<string, string> = {
@@ -47,7 +48,7 @@ export function AgentControl({ agent, inviting, onCloseInvite }: {
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [codeOpen, setCodeOpen] = useState(false);
-  const [held, setHeld] = useState(false);
+  const [copies, setCopies] = useState(0);
 
   useEffect(() => {
     if (status.state !== 'invited') return;
@@ -68,20 +69,28 @@ export function AgentControl({ agent, inviting, onCloseInvite }: {
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onCloseInvite]);
 
-  useEffect(() => {
-    setCodeOpen(!!invite);
-    setHeld(false);
-  }, [invite]);
+  useEffect(() => setCodeOpen(!!invite), [invite]);
 
-  // Without a copy the person still needs the sentence, so the notice stays.
+  // Always closes, also under a resting pointer. Only without a copy does it
+  // stay, because the person still needs the sentence.
   const showCode = status.state === 'invited' && !!invite && codeOpen;
   useEffect(() => {
-    if (!showCode || !copied || held) return;
+    if (!showCode || !copied) return;
     const t = setTimeout(() => setCodeOpen(false), NOTICE_MS);
     return () => clearTimeout(t);
-  }, [showCode, copied, held]);
+  }, [showCode, copied, copies]);
 
-  const copy = async (sentence: string) => setCopied(!!sentence && await copyToClipboard(sentence));
+  const { error: failure, clearError } = agent;
+  useEffect(() => {
+    if (!failure || open) return;
+    const t = setTimeout(clearError, NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [failure, open, clearError]);
+
+  const copy = async (sentence: string) => {
+    setCopied(await copyToClipboard(sentence));
+    setCopies((n) => n + 1);
+  };
 
   const start = async (act: boolean) => {
     setBusy(true);
@@ -125,7 +134,7 @@ export function AgentControl({ agent, inviting, onCloseInvite }: {
           disabled={!invite}
           aria-expanded={showCode}
           title={invite ? 'Show the invite' : undefined}
-          onClick={() => { setHeld(false); setCodeOpen((v) => !v); }}
+          onClick={() => setCodeOpen((v) => !v)}
           className="whitespace-nowrap rounded px-1 py-1 text-xs text-zinc-800 enabled:hover:bg-zinc-300 dark:text-gray-200 dark:enabled:hover:bg-gray-800"
         >
           Waiting for the agent, <span className="tabular-nums">{clock(left)}</span> left
@@ -134,29 +143,26 @@ export function AgentControl({ agent, inviting, onCloseInvite }: {
         {(showCode || agent.error) && (
           <div
             role="status"
-            onMouseEnter={() => setHeld(true)}
-            onMouseLeave={() => setHeld(false)}
-            className={`${CARD} right-4 p-3`}
+            className="fixed bottom-6 left-1/2 z-50 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col items-center gap-2 text-[13px] text-white"
           >
-            {showCode && (
-              <>
-                <div className="flex items-start gap-2">
-                  {copied && <Check size={16} aria-hidden className="mt-0.5 shrink-0 text-green-700 dark:text-green-400" />}
-                  <p className="flex-1 font-medium">{copied ? 'Invite copied' : "Paste this into your agent's chat:"}</p>
-                  <button type="button" aria-label="Close" onClick={() => setCodeOpen(false)} className="-m-1 rounded p-1 text-zinc-500 hover:text-zinc-900 dark:text-gray-400 dark:hover:text-white">
-                    <X size={14} aria-hidden />
-                  </button>
-                </div>
-                {copied
-                  ? <p className="ml-6 text-[13px] text-zinc-600 dark:text-gray-400">Paste it into your agent's chat.</p>
-                  : <p className="mt-2 select-all break-words rounded bg-zinc-100 dark:bg-gray-800 px-2 py-1.5">{invite}</p>}
-                <div className={`mt-2 flex items-center justify-between gap-3 ${copied ? 'ml-6' : ''}`}>
-                  <span className="font-semibold tracking-wide">{copied && invite.match(/\w{4}-\w{4}/)?.[0]}</span>
-                  <button type="button" className={PLAIN} onClick={() => void copy(invite)}>{copied ? 'Copy again' : 'Copy'}</button>
-                </div>
-              </>
+            {agent.error && <p role="alert" className="rounded-full bg-red-700 px-4 py-2 shadow-xl">{agent.error}</p>}
+            {showCode && copied && (
+              <div className="flex items-center gap-2.5 rounded-full bg-zinc-900 py-2 pl-4 pr-2 shadow-xl ring-1 ring-white/15">
+                <Check size={16} aria-hidden className="shrink-0 text-green-400" />
+                <span>Invite copied. Paste it into your agent's chat.</span>
+                <button type="button" className={PILL_BUTTON} onClick={() => void copy(invite)}>Copy again</button>
+              </div>
             )}
-            {error}
+            {showCode && !copied && (
+              <div className="w-96 max-w-full rounded-2xl bg-zinc-900 p-4 shadow-xl ring-1 ring-white/15">
+                <p className="font-medium">Paste this into your agent's chat:</p>
+                <p className="mt-2 select-all break-words rounded-lg bg-zinc-800 px-2.5 py-2">{invite}</p>
+                <div className="mt-3 flex justify-end gap-2">
+                  <button type="button" className={PILL_BUTTON} onClick={() => setCodeOpen(false)}>Close</button>
+                  <button type="button" className={PILL_BUTTON} onClick={() => void copy(invite)}>Copy</button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
