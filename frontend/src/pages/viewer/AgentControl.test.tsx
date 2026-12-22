@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,7 +16,14 @@ let status: Record<string, unknown>;
 
 function Viewer() {
   const agent = useInvitedAgent('sid', true);
-  return <><AgentControl agent={agent} /><AgentBanner agent={agent} /></>;
+  const [inviting, setInviting] = useState(false);
+  return (
+    <>
+      <button onClick={() => setInviting(true)}>open the dialog</button>
+      <AgentControl agent={agent} inviting={inviting} onCloseInvite={() => setInviting(false)} />
+      <AgentBanner agent={agent} />
+    </>
+  );
 }
 
 const sent = () => request.mock.calls.map(([c]) => c).filter((c) => c.method !== 'get');
@@ -42,7 +50,7 @@ describe('AgentControl', () => {
   it('invites with look only unless the person chooses more', async () => {
     render(<Viewer />);
     await act(async () => {});
-    await click('Invite an agent');
+    await click('open the dialog');
     expect((screen.getByLabelText(/Look only/) as HTMLInputElement).checked).toBe(true);
     await click('Copy invite');
     expect(sent()[0]).toMatchObject({ method: 'post', url: '/api/sessions/sid/agent/invite', data: { act: false }, headers: { 'X-Session-Token': 'owner' } });
@@ -52,14 +60,15 @@ describe('AgentControl', () => {
     status = { state: 'none', act: false, paused: false };
     await click('Cancel');
     expect(sent().at(-1)).toMatchObject({ method: 'delete', url: '/api/sessions/sid/agent' });
-    expect(screen.getByRole('button', { name: 'Invite an agent' })).toBeTruthy();
+    expect(screen.queryByText(/Waiting for the agent/)).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('shows the sentence when the clipboard refuses', async () => {
     copy.mockResolvedValue(false);
     render(<Viewer />);
     await act(async () => {});
-    await click('Invite an agent');
+    await click('open the dialog');
     fireEvent.click(screen.getByLabelText(/Look and act/));
     await click('Copy invite');
     expect(sent()[0].data).toEqual({ act: true });

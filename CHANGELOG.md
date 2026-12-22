@@ -12,9 +12,9 @@ screenshots from the viewer and full-page screenshots fail.
 
 ### Added
 
-- **Invite an AI agent into your session.** The viewer's new **Invite an agent**
-  button copies a sentence with a code that works once and for 5 minutes. You
-  choose whether the agent may only look, or also click and type. The toolbar
+- **Invite an AI agent into your session.** **Invite an agent** in the
+  viewer's **⋮** menu copies a sentence with a code that works once and for
+  5 minutes. You choose whether the agent may only look, or also click and type. The toolbar
   shows what it does, with **Pause** and **Remove**; an agent that may only look
   can ask for more, and its actions wait while you use the page yourself.
 - **Agents can ask you to solve a captcha in any session** (`request_human` with

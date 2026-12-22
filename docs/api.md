@@ -409,7 +409,7 @@ curl -s -X POST http://localhost:8080/api/handover/<token> -H "X-Handover-Key: $
 
 ## Invited agent
 
-The owner of a session can let an AI agent in through MCP; the viewer's **Invite an agent** button uses these calls. See [Inviting an agent into your session](automation.md#inviting-an-agent-into-your-session) for what the agent may do. All of them need `X-Session-Token`.
+The owner of a session can let an AI agent in through MCP; **Invite an agent** in the viewer's **⋮** menu uses these calls. See [Inviting an agent into your session](automation.md#inviting-an-agent-into-your-session) for what the agent may do. All of them need `X-Session-Token`.
 
 ```bash
 curl -s -X POST http://localhost:8080/api/sessions/<id>/agent/invite -H "X-Session-Token: <token>" \
