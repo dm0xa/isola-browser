@@ -6,6 +6,12 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+### Security
+
+- The local dev stack (`deploy/docker-compose.yml`, `just up-dev`) publishes
+  nginx on `127.0.0.1:80` instead of every interface. nginx forwards to the Vite
+  dev server, so other machines on the network could reach it.
+
 ## [1.11.0] - 2026-12-02
 
 ### Added
