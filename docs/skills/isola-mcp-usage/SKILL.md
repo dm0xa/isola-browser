@@ -117,7 +117,7 @@ When the page may be malicious, which is the point of using isola:
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `create_session` | `url`; `tor` (false), `tor_country` ("se" or "se,no", requires `tor`), `wait_ready` (true), `wait_document` (true) | `session_id`, `url`, `tor_enabled`, `tor_country`, `automation_ready`, `document_seen`, `inspect` |
+| `create_session` | `url`; `tor` (false), `tor_country` ("se" or "se,no", requires `tor`), `mode` (`hostile`, or `everyday`), `allowed_sites` (requires `everyday`), `wait_ready` (true), `wait_document` (true) | `session_id`, `url`, `tor_enabled`, `tor_country`, `automation_ready`, `document_seen`, `inspect` |
 | `navigate` | `session_id`, `url`; `wait_document` (true) | `inspect` + `document_seen`; retries while the control socket is still connecting (503) |
 | `attach_session` | `session_id`, `session_token` | takes over a session a person started; afterwards only this MCP token reaches it |
 | `close_session` | `session_id` | `terminated`; deletes the container |
@@ -130,6 +130,11 @@ When the page may be malicious, which is the point of using isola:
   same exit country (`warm_pool.tor_size`); otherwise it starts cold.
   `tor_country` is strict: if no exit in that country is reachable, the launch
   fails instead of using another country.
+- `mode: everyday` is for ordinary browsing: a page with a broken certificate
+  does not load. Add `allowed_sites: ["example.com"]` to keep the session on
+  those sites and their subdomains. `navigate` to another site returns an
+  error; a click or redirect to one leaves the page as it was. Keep the default
+  for pages you do not trust and want to examine.
 - Always call `close_session`. If your client crashes, the session still expires
   when its time runs out, but the container uses resources until then.
 

@@ -201,8 +201,12 @@ type CreateSessionParams struct {
 	// Timezone / Locale are the page-visible identity values baked into the
 	// container. The streamer applies them over CDP at target creation; the
 	// container's own TZ follows Timezone. Empty = image defaults (UTC, en-US).
-	Timezone       string
-	Locale         string
+	Timezone string
+	Locale   string
+	// Everyday turns certificate checks on and, with AllowedSites, limits which
+	// sites the session's tabs may open. False is the hostile default.
+	Everyday       bool
+	AllowedSites   []string
 	DNSMode        string   // "plain" | "tls" | "https" — how containers resolve names
 	DNSServers     []string // plaintext resolvers passed via `docker run --dns` (empty = runtime embedded resolver)
 	NetworkMonitor bool     // isola: stream CDP network events to the viewer
@@ -364,6 +368,7 @@ func (o *Orchestrator) CreateSession(ctx context.Context, params CreateSessionPa
 		"--network", "browser-net",
 	}
 	cmdArgs = append(cmdArgs, identitySessionArgs(params.Timezone, params.Locale)...)
+	cmdArgs = append(cmdArgs, everydaySessionArgs(params.Everyday, params.AllowedSites)...)
 	gpuPassthrough := os.Getenv("ISOLA_GPU") == "1"
 	if gpuPassthrough {
 		if _, err := os.Stat("/dev/dri/renderD128"); err != nil {

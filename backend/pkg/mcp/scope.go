@@ -14,6 +14,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/dm0xa/isola-browser/backend/pkg/api"
+	"github.com/dm0xa/isola-browser/backend/pkg/config"
 )
 
 // An MCP token reaches only the sessions it created or was handed with
@@ -89,6 +90,27 @@ func (s *Service) checkNavigationURL(raw string) (string, error) {
 	}
 	if err := api.ValidateNavigationURL(u); err != nil {
 		return "", fmt.Errorf("url rejected: %v", err)
+	}
+	return u, nil
+}
+
+// checkSessionURL is checkNavigationURL plus the session's own site limits. The
+// sandbox enforces those too, but silently: the page just stays where it was.
+func (s *Service) checkSessionURL(ctx context.Context, sessionID, raw string) (string, error) {
+	u, err := s.checkNavigationURL(raw)
+	if err != nil {
+		return "", err
+	}
+	id, err := parseUUID(sessionID)
+	if err != nil {
+		return "", fmt.Errorf("invalid session_id")
+	}
+	sess, err := s.deps.Store.GetSession(ctx, id)
+	if err != nil || sess == nil {
+		return "", fmt.Errorf("session not found")
+	}
+	if !config.SiteAllowed(sess.AllowedSites, u) {
+		return "", fmt.Errorf("url rejected: this session may only open %s", strings.Join(sess.AllowedSites, ", "))
 	}
 	return u, nil
 }

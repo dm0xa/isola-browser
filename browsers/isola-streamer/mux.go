@@ -100,6 +100,7 @@ func setupMux(port string, wsHandler http.HandlerFunc) (net.Listener, error) {
 	mux.HandleFunc("/navigate", navigateHandler)
 	mux.HandleFunc("/seed", handleSeed)
 	mux.HandleFunc("/identity", handleIdentity)
+	mux.HandleFunc("/limits", limitsHandler)
 	mux.HandleFunc("/network", networkDumpHandler)
 	mux.HandleFunc("/posture", postureHandler)
 	mux.HandleFunc("/trackers", trackersHandler)

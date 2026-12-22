@@ -37,7 +37,7 @@ Get "https://example.com/robots.txt": tls: failed to verify certificate:
 x509: certificate signed by unknown authority
 ```
 
-The browser still works because Chromium runs with `--ignore-certificate-errors`. Recon does not ignore certificate errors. The Headers tab still shows what Chromium received, along with the browser's verdict (CDP `securityState`). A response that only loaded because certificate errors were ignored is labelled `untrusted cert`, and its posture grade is capped at `C`.
+The browser still works because Chromium runs with `--ignore-certificate-errors` (except in [everyday mode](api.md#everyday-mode), where such pages do not load). Recon does not ignore certificate errors. The Headers tab still shows what Chromium received, along with the browser's verdict (CDP `securityState`). A response that only loaded because certificate errors were ignored is labelled `untrusted cert`, and its posture grade is capped at `C`.
 
 Add the proxy's root certificate instead of turning off verification:
 

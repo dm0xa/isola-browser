@@ -19,29 +19,33 @@ const (
 
 // Session represents a remote browser session.
 type Session struct {
-	ID             uuid.UUID  `json:"id"`
-	UserID         uuid.UUID  `json:"user_id"`
-	Status         string     `json:"status"`
-	ContainerID    string     `json:"container_id,omitempty"`
-	ContainerHost  string     `json:"container_host,omitempty"`
-	ContainerPort  int        `json:"container_port,omitempty"`
-	TargetURL      string     `json:"target_url"`
-	Resolution     string     `json:"resolution"`
-	BrowserType    string     `json:"browser_type"`
-	Transport      string     `json:"transport,omitempty"`  // always "isola"
-	FrameRate      int        `json:"frame_rate,omitempty"` // capture framerate the session was created with
-	VncPassword    string     `json:"vnc_password"`
-	TorEnabled     bool       `json:"tor_enabled"`           // session-level Tor proxy flag (not a browser type)
-	TorCountry     string     `json:"tor_country,omitempty"` // pinned Tor exit country/countries, when tor_enabled
-	Timezone       string     `json:"timezone,omitempty"`    // page-visible IANA zone the session launched with
-	Locale         string     `json:"locale,omitempty"`      // page-visible BCP-47 tag the session launched with
+	ID            uuid.UUID `json:"id"`
+	UserID        uuid.UUID `json:"user_id"`
+	Status        string    `json:"status"`
+	ContainerID   string    `json:"container_id,omitempty"`
+	ContainerHost string    `json:"container_host,omitempty"`
+	ContainerPort int       `json:"container_port,omitempty"`
+	TargetURL     string    `json:"target_url"`
+	Resolution    string    `json:"resolution"`
+	BrowserType   string    `json:"browser_type"`
+	Transport     string    `json:"transport,omitempty"`  // always "isola"
+	FrameRate     int       `json:"frame_rate,omitempty"` // capture framerate the session was created with
+	VncPassword   string    `json:"vnc_password"`
+	TorEnabled    bool      `json:"tor_enabled"`           // session-level Tor proxy flag (not a browser type)
+	TorCountry    string    `json:"tor_country,omitempty"` // pinned Tor exit country/countries, when tor_enabled
+	Timezone      string    `json:"timezone,omitempty"`    // page-visible IANA zone the session launched with
+	Locale        string    `json:"locale,omitempty"`      // page-visible BCP-47 tag the session launched with
+	// Mode is "everyday" for a session that checks certificates and may be
+	// limited to AllowedSites. Absent on hostile sessions, the default.
+	Mode           string     `json:"mode,omitempty"`
+	AllowedSites   []string   `json:"allowed_sites,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
 	ExpiresAt      *time.Time `json:"expires_at,omitempty"`
 	TerminatedAt   *time.Time `json:"terminated_at,omitempty"`
 	LastActivityAt *time.Time `json:"last_activity_at,omitempty"`
 	// ErrorCode is the stable snake_case reason a launch failed, set only when
 	// Status is error (sandbox_publish_unreachable, sandbox_exited,
-	// stream_not_ready, create_failed). Absent on healthy sessions.
+	// stream_not_ready, mode_unsupported, create_failed). Absent on healthy sessions.
 	ErrorCode string `json:"error_code,omitempty"`
 }
 
@@ -55,20 +59,24 @@ type TorExit struct {
 
 // CreateSessionRequest is the payload for POST /api/sessions.
 type CreateSessionRequest struct {
-	URL            string `json:"url"`
-	Resolution     string `json:"resolution"`
-	BrowserType    string `json:"browser_type"`
-	BrowserTheme   string `json:"browser_theme,omitempty"`
-	Transport      string `json:"transport,omitempty"`      // ignored; always isola
-	AudioEnabled   *bool  `json:"audio_enabled,omitempty"`  // Opus audio capture
-	BandwidthKbps  int    `json:"bandwidth_kbps,omitempty"` // encoder bitrate cap (kbps)
-	FrameRate      int    `json:"frame_rate,omitempty"`     // capture framerate (default 30)
-	TorEnabled     bool   `json:"tor_enabled"`
-	TorCountry     string `json:"tor_country,omitempty"`     // pinned Tor exit country/countries (ISO 3166-1 alpha-2); requires tor_enabled
-	Timezone       string `json:"timezone,omitempty"`        // page-visible IANA zone (e.g. Europe/Stockholm); empty = deployment default or UTC
-	Locale         string `json:"locale,omitempty"`          // page-visible BCP-47 tag (e.g. sv-SE); empty = deployment default or en-US
-	NetworkMonitor bool   `json:"network_monitor,omitempty"` // isola: stream CDP network events to the viewer
-	Fingerprint    string `json:"fingerprint,omitempty"`     // client fingerprint for rate limiting
+	URL           string `json:"url"`
+	Resolution    string `json:"resolution"`
+	BrowserType   string `json:"browser_type"`
+	BrowserTheme  string `json:"browser_theme,omitempty"`
+	Transport     string `json:"transport,omitempty"`      // ignored; always isola
+	AudioEnabled  *bool  `json:"audio_enabled,omitempty"`  // Opus audio capture
+	BandwidthKbps int    `json:"bandwidth_kbps,omitempty"` // encoder bitrate cap (kbps)
+	FrameRate     int    `json:"frame_rate,omitempty"`     // capture framerate (default 30)
+	TorEnabled    bool   `json:"tor_enabled"`
+	TorCountry    string `json:"tor_country,omitempty"` // pinned Tor exit country/countries (ISO 3166-1 alpha-2); requires tor_enabled
+	Timezone      string `json:"timezone,omitempty"`    // page-visible IANA zone (e.g. Europe/Stockholm); empty = deployment default or UTC
+	Locale        string `json:"locale,omitempty"`      // page-visible BCP-47 tag (e.g. sv-SE); empty = deployment default or en-US
+	// Mode is "hostile" (default) or "everyday". AllowedSites limits an everyday
+	// session to these sites and their subdomains; empty means no limit.
+	Mode           string   `json:"mode,omitempty"`
+	AllowedSites   []string `json:"allowed_sites,omitempty"`
+	NetworkMonitor bool     `json:"network_monitor,omitempty"` // isola: stream CDP network events to the viewer
+	Fingerprint    string   `json:"fingerprint,omitempty"`     // client fingerprint for rate limiting
 }
 
 // SessionSeed is custom data pushed into a running session's page: cookies,

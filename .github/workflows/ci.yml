@@ -234,6 +234,15 @@ jobs:
           ISOLA_INPUT_E2E_RESOLUTION: 960x540
         run: go test -run TestSandboxAgentLoop -v -count=1 -timeout 10m .
 
+      # Certificate checks and site limits live in the image, so only a running
+      # container shows that they hold and that hostile sessions are unchanged.
+      - name: Everyday mode in a real sandbox
+        working-directory: browsers/isola-streamer
+        env:
+          ISOLA_INPUT_E2E: '1'
+          ISOLA_INPUT_E2E_RESOLUTION: 960x540
+        run: go test -run TestSandboxEverydayMode -v -count=1 -timeout 10m .
+
       - name: Container inventory
         if: failure()
         run: docker ps -a

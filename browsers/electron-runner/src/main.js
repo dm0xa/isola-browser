@@ -23,6 +23,7 @@ const {
 } = require('./render_policy');
 const { applyTorProxy, isTorEnabled } = require('./tor');
 const { isAllowedPageNavigation, resolveAddressBar } = require('./navigation_url');
+const { parseSites, siteAllows, enforceSites } = require('./site_limits');
 const { shouldRetryLoad } = require('./load_retry');
 const { themeColours, fillPageCanvas } = require('./theme');
 const { applyUserAgent } = require('./user_agent');
@@ -39,6 +40,8 @@ const PRODUCER_KEEPALIVE_MS = Math.max(16, parseInt(process.env.ISOLA_PRODUCER_K
 const ISOLA_FRAME_SOCK = process.env.ISOLA_FRAME_SOCK || '/run/isola/frame.sock';
 const ISOLA_CTRL_SOCK = process.env.ISOLA_CTRL_SOCK || '/run/isola/ctrl.sock';
 const TOR_ENABLED = isTorEnabled(process.env.TOR_ENABLED);
+// null: no limits, which is every session that is not in everyday mode.
+const ALLOWED_SITES = parseSites(process.env.ISOLA_ALLOWED_SITES);
 const BROWSER_THEME = process.env.BROWSER_THEME || 'light';
 
 // intEnv reads an integer switch, keeping 0 and negatives meaningful (unlike
@@ -699,9 +702,15 @@ function themeBackgroundColor() {
   return colours.window;
 }
 
+// isAllowedPage is the policy for a tab's own document: the address rules every
+// session has, then the session's site limits. Frames only get the first.
+function isAllowedPage(url) {
+  return isAllowedPageNavigation(url) && siteAllows(ALLOWED_SITES, url);
+}
+
 function loadResolved(win, input) {
   const url = resolveAddressBar(input);
-  if (!url) {
+  if (!url || !siteAllows(ALLOWED_SITES, url)) {
     logBlocked('address', input);
     return false;
   }
@@ -964,7 +973,7 @@ function attachTabWindow(tab, url) {
   win.webContents.on('did-fail-load', (event, code, desc, url, isMainFrame) => {
     console.log(`[electron] load fail ${url}: ${code}`);
     if (!shouldRetryLoad({ code, isMainFrame, url, lastRetry: lastLoadRetry })) return;
-    if (!isAllowedPageNavigation(url)) return;
+    if (!isAllowedPage(url)) return;
     lastLoadRetry = { url, at: Date.now() };
     console.log(`[electron] retrying ${url} once after address unreachable`);
     setTimeout(() => {
@@ -973,7 +982,8 @@ function attachTabWindow(tab, url) {
   });
 
   const blockDisallowed = (event, navUrl) => {
-    if (isAllowedPageNavigation(navUrl)) return;
+    const allowed = event.isMainFrame === false ? isAllowedPageNavigation : isAllowedPage;
+    if (allowed(navUrl)) return;
     event.preventDefault();
     logBlocked('navigation', navUrl);
   };
@@ -992,7 +1002,7 @@ function attachTabWindow(tab, url) {
   // target=_blank / window.open / middle-click → a new sandbox tab.
   // Denying the native window lets the tab strip own all browsing surfaces.
   win.webContents.setWindowOpenHandler(({ url, disposition }) => {
-    if (!isAllowedPageNavigation(url)) {
+    if (!isAllowedPage(url)) {
       logBlocked('window.open', url);
       return { action: 'deny' };
     }
@@ -1161,6 +1171,7 @@ app.whenReady().then(async () => {
       return;
     }
   }
+  enforceSites(session.defaultSession, ALLOWED_SITES, (url) => logBlocked('page', url));
   udsSocket = await connectToUds(ISOLA_FRAME_SOCK);
   createTab(START_URL, true);
   setupCtrlSocket();

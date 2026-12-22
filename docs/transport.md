@@ -192,6 +192,8 @@ These are on the streamer's local port and are called by the backend. Like `/nav
 
 **`POST /identity`** sets what a running page sees: `{timezone, locale, theme}`. Any of them can be empty to go back to Chromium's default. The streamer applies `Emulation.setUserAgentOverride` (with the locale's `Accept-Language`), `Emulation.setTimezoneOverride`, `Emulation.setLocaleOverride` and `Emulation.setEmulatedMedia` (`prefers-color-scheme` for `theme`, `light` or `dark`) to every open tab and to every tab opened later, and returns `{"timezone","locale","theme","targets"}`. The backend calls it after taking a warm container and before the first page load, because the container's environment is only read at startup. It returns `400` for an invalid value, `502` when CDP rejects the change, and `503` while the identity connection is down.
 
+**`GET /limits`** changes nothing: it returns `{"strict_certs","allowed_sites"}`, the everyday-mode limits the container was started with. The backend reads it before it reports an everyday session as running and refuses the session when they differ from the request, which is how an image too old to enforce them is caught.
+
 **`POST /seed`** is called for `POST /api/sessions/{id}/seed`. It takes a JSON body with `cookies`, `headers`, `storage` and `reload` and applies it to the running page over CDP.
 
 - Cookies are set through a short-lived browser-level connection (`Storage.setCookies`). They apply to the whole cookie jar, so tabs opened later get them too.

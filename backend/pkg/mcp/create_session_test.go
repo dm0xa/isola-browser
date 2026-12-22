@@ -5,13 +5,17 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/dm0xa/isola-browser/backend/pkg/api"
 	"github.com/dm0xa/isola-browser/backend/pkg/config"
+	"github.com/dm0xa/isola-browser/backend/pkg/models"
 	"github.com/dm0xa/isola-browser/backend/pkg/orchestrator"
 	"github.com/dm0xa/isola-browser/backend/pkg/store"
 )
@@ -34,6 +38,10 @@ func TestCreateSessionParamsToRequest(t *testing.T) {
 	}
 	if req.TorCountry != "se" {
 		t.Fatalf("tor_country = %q, want trimmed 'se'", req.TorCountry)
+	}
+	every := createSessionParams{URL: "https://example.com", Mode: "everyday", AllowedSites: []string{"example.com"}}
+	if r := every.toRequest(); r.Mode != "everyday" || len(r.AllowedSites) != 1 {
+		t.Fatalf("mode and allowed_sites must reach the request: %+v", r)
 	}
 	if !req.NetworkMonitor {
 		t.Fatal("network_monitor must stay enabled for MCP-created sessions")
@@ -166,5 +174,42 @@ func TestMCPCreateSessionRequestBypassesAPITokenGate(t *testing.T) {
 	}
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// A session with site limits answers a forbidden URL with an error that names
+// the limit; the sandbox itself would only leave the page where it was.
+func TestToolsRefuseURLsOutsideAllowedSites(t *testing.T) {
+	calls := 0
+	streamer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { calls++ }))
+	defer streamer.Close()
+	id := uuid.New()
+	svc := newStreamerService(t, id.String(), strings.TrimPrefix(streamer.URL, "http://"))
+	svc.deps.Cfg = &config.Config{DisableURLValidation: true}
+	ctx := context.Background()
+	limited := uuid.New()
+	if err := svc.deps.Store.CreateSession(ctx, &models.Session{
+		ID: limited, Status: models.SessionStatusRunning, Mode: config.ModeEveryday, AllowedSites: []string{"example.com"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = svc.deps.Cache.Set(ctx, sessionAddrKey(limited.String()), strings.TrimPrefix(streamer.URL, "http://"), time.Hour)
+	_ = svc.deps.Cache.Set(ctx, mcpOwnerKey(limited.String()), "", 0)
+
+	_, _, navErr := svc.toolNavigate(ctx, nil, &navigateParams{SessionID: limited.String(), URL: "https://evil.test"})
+	_, _, tabErr := svc.toolTabs(ctx, nil, &tabsParams{SessionID: limited.String(), Action: "new", URL: "https://evil.test"})
+	for name, err := range map[string]error{"navigate": navErr, "tabs new": tabErr} {
+		if err == nil || !strings.Contains(err.Error(), "may only open example.com") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if calls != 0 {
+		t.Errorf("%d requests reached the sandbox", calls)
+	}
+	if u, err := svc.checkSessionURL(ctx, limited.String(), "www.example.com"); err != nil || u != "https://www.example.com" {
+		t.Errorf("allowed url: %q %v", u, err)
+	}
+	if _, err := svc.checkSessionURL(ctx, id.String(), "https://evil.test"); err != nil {
+		t.Errorf("a session without limits: %v", err)
 	}
 }
