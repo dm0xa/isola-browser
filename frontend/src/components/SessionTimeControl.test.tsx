@@ -73,14 +73,27 @@ describe('SessionTimeControl', () => {
     expect(onExtend).toHaveBeenCalledTimes(1);
   });
 
-  it('does not confirm when the extend request fails', async () => {
+  it('says so when the extend request fails', async () => {
     const onExtend = vi.fn().mockResolvedValue(false);
     render(<SessionTimeControl {...base} onExtend={onExtend} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Extend session by 5 minutes' }));
 
-    await waitFor(() => expect(onExtend).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByText('failed')).toBeTruthy());
     expect(screen.queryByText('ok')).toBeNull();
-    expect(screen.getByText('+5m')).toBeTruthy();
+  });
+
+  it('sends one request while an extend is in flight', async () => {
+    let finish: (ok: boolean) => void = () => {};
+    const onExtend = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    render(<SessionTimeControl {...base} onExtend={onExtend} />);
+
+    const button = screen.getByRole('button', { name: 'Extend session by 5 minutes' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(onExtend).toHaveBeenCalledTimes(1);
+
+    finish(true);
+    await waitFor(() => expect(screen.getByText('ok')).toBeTruthy());
   });
 });

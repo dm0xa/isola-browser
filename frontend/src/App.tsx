@@ -1,5 +1,5 @@
 import React from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import LandingPage from './pages/LandingPage';
 
 // Route-level chunks: the landing page must not download the viewer, the
@@ -14,7 +14,9 @@ const HandoverPage = React.lazy(() => import('./pages/HandoverPage'));
 import { ThemeProvider } from './lib/ThemeContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoadingOverlay } from './components/LoadingOverlay';
-import { useLaunchProgress } from './lib/launchProgress';
+import { endLaunch, useLaunchProgress } from './lib/launchProgress';
+import { api } from './lib/api';
+import { clearSessionToken, getSessionToken } from './lib/sessionToken';
 import { getPluginRoutes, usePlugins } from './plugins/registry';
 
 function LazyFallback() {
@@ -25,10 +27,23 @@ function LazyFallback() {
 // RunPage hands the freshly created session over to ViewerPage.
 function LaunchOverlayHost() {
   const launch = useLaunchProgress();
+  const location = useLocation();
+  const navigate = useNavigate();
   if (!launch.active) return null;
+  // Leaving /run aborts the create request; past that point the session exists and must be ended.
+  const cancel = () => {
+    const id = location.pathname.match(/^\/session\/([^/]+)/)?.[1];
+    if (id) {
+      const token = getSessionToken(id);
+      api.delete(`/api/sessions/${id}`, token ? { headers: { 'X-Session-Token': token } } : undefined).catch(() => {});
+      clearSessionToken(id);
+    }
+    endLaunch();
+    navigate('/', { replace: true });
+  };
   return (
     <div className="fixed inset-0 z-[60]">
-      <LoadingOverlay status={launch.status} isReconnecting={false} caption={launch.caption} />
+      <LoadingOverlay status={launch.status} isReconnecting={false} caption={launch.caption} onCancel={cancel} />
     </div>
   );
 }

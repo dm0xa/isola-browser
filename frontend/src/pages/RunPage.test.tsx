@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 import RunPage from './RunPage';
 
@@ -109,5 +109,42 @@ describe('RunPage launch request', () => {
 
     expect(body).not.toHaveProperty('timezone');
     expect(body).not.toHaveProperty('locale');
+  });
+
+  function Home() {
+    return <div data-testid="home">{useLocation().search}</div>;
+  }
+
+  const renderFailing = (fetchMock: ReturnType<typeof vi.fn>) => {
+    sessionStorage.setItem('isola_launch_config', JSON.stringify({ url: 'https://example.com', resolution: '1280x720' }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(
+      <MemoryRouter initialEntries={['/run?url=https%3A%2F%2Fexample.com']}>
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/run" element={<RunPage />} />
+          <Route path="/session/:id" element={<div data-testid="viewer" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  };
+  const failure = { ok: false, status: 500, json: async () => ({ error: { code: 'x', message: 'Docker is down' } }) };
+
+  it('retries a failed launch in place with the same settings', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(failure)
+      .mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'sess-1' }) });
+    renderFailing(fetchMock);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    await screen.findByTestId('viewer');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).resolution).toBe('1280x720');
+  });
+
+  it('keeps the address when going back after a failure', async () => {
+    renderFailing(vi.fn().mockResolvedValue(failure));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit address' }));
+    expect(new URLSearchParams(screen.getByTestId('home').textContent!).get('q')).toBe('https://example.com');
   });
 });

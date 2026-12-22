@@ -6,7 +6,7 @@ import { LoadingOverlay } from '../components/LoadingOverlay';
 import { getToolbarButtons, getPluginProviders, usePlugins } from '../plugins/registry';
 import { useTheme } from '../lib/ThemeContext';
 import { api } from '../lib/api';
-import { apiErrorStatus } from '../lib/apiError';
+import { apiErrorStatus, apiErrorText } from '../lib/apiError';
 import { getCommit, getVersion, isCaptureEnabled, isIntelEnabled, isTimerEnabled } from '../lib/config';
 import { fetchSessionIntel, type DocumentHeaders, type IntelFetch } from '../lib/intel';
 import { clearSessionToken, consumeSessionTokenFromUrl, getSessionToken, storeSessionToken } from '../lib/sessionToken';
@@ -58,7 +58,12 @@ export default function ViewerPage() {
     else next.set('debug', '1');
     setSearchParams(next, { replace: true });
   };
-  const [shareCopied, setShareCopied] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; error?: boolean; link?: string } | null>(null);
+  useEffect(() => {
+    if (!notice || notice.error) return;
+    const t = setTimeout(() => setNotice(null), 2500);
+    return () => clearTimeout(t);
+  }, [notice]);
   const [menuOpen, setMenuOpen] = useState(false);
   // Lets the toolbar add an exit control and fold the browser chrome (tabs +
   // address bar) into its own row.
@@ -410,7 +415,8 @@ export default function ViewerPage() {
         setAudioMuted(!audioMuted);
       }
     } catch (err) {
-      console.error('[viewer] audio toggle', err);
+      setAudioMuted(true);
+      setNotice({ text: `Could not turn audio on: ${apiErrorText(err, 'try again')}`, error: true });
     }
   }, [id, audioActive, audioMuted, setAudioMuted, viewOnly, shadow]);
 
@@ -719,7 +725,7 @@ export default function ViewerPage() {
     connectingRef.current = false;
     connectStartedAtRef.current = 0;
 
-    navigate('/', { replace: true });
+    navigate(`/?error=session_expired&q=${encodeURIComponent(sessionConfigRef.current.targetUrl)}`, { replace: true });
   }, [remainingSec, isUnlimited, restarting, expiresAt, sessionStatus, status, navigate]);
 
   // Reset the restart-in-progress flag when the route param changes.
@@ -761,6 +767,7 @@ export default function ViewerPage() {
     if (!sessionConfigRef.current.targetUrl) return;
 
     setRestarting(true);
+    setNotice(null);
     try {
       const resolution =
         sessionConfigRef.current.resolution ||
@@ -819,7 +826,7 @@ export default function ViewerPage() {
         clearSessionToken(oldId);
       }
     } catch (err) {
-      console.error('[restart]', err);
+      setNotice({ text: `Could not restart: ${apiErrorText(err, 'try again')}`, error: true });
       setRestarting(false);
     }
   };
@@ -833,13 +840,11 @@ export default function ViewerPage() {
         sessionToken ? { headers: { 'X-Session-Token': sessionToken } } : undefined,
       );
       const data = res.data;
-      if (data.share_url) {
-        navigator.clipboard.writeText(data.share_url).then(() => {
-          setShareCopied(true);
-          setTimeout(() => setShareCopied(false), 2000);
-        });
-      }
-    } catch { /* ignore */ }
+      if (await copyTextToClipboard(data.share_url)) setNotice({ text: 'Share link copied' });
+      else setNotice({ text: 'Copy this link:', error: true, link: data.share_url });
+    } catch (err) {
+      setNotice({ text: `Could not share: ${apiErrorText(err, 'try again')}`, error: true });
+    }
   };
 
   const statusText =
@@ -1011,7 +1016,7 @@ export default function ViewerPage() {
     }
   }, [debugInfo]);
 
-  useIsolaMonitorEvents(netEntriesRef, setNetEntries, consoleRef, setConsoleEntries, cookieRef, setCookieEntries, setDocHeaders);
+  useIsolaMonitorEvents(netEntriesRef, setNetEntries, consoleRef, setConsoleEntries, cookieRef, setCookieEntries, setDocHeaders, netPanel !== 'off');
 
     // Wrap toolbar + canvas in plugin providers
   // Toolbar is hidden when ?hide_toolbar=1 is present
@@ -1065,11 +1070,12 @@ export default function ViewerPage() {
         capturePanel={capturePanel}
         openNetworkPopOut={openNetworkPopOut}
         onOpenSessionData={() => setSessionDataOpen(true)}
-        shareCopied={shareCopied}
+        notice={notice}
+        onDismissNotice={() => setNotice(null)}
         handleShare={handleShare}
         toolbarButtons={toolbarButtons}
         restarting={restarting}
-        sessionTargetUrl={sessionConfigRef.current.targetUrl}
+        sessionTargetUrl={seedTargetUrl}
         handleRestart={handleRestart}
         handleEndSession={handleEndSession}
         onRecoverRenderer={() => isola.recoverRenderer()}
@@ -1171,7 +1177,7 @@ export default function ViewerPage() {
           </p>
           <div className="flex items-center">
             <Link
-              to="/"
+              to={seedTargetUrl ? `/?q=${encodeURIComponent(seedTargetUrl)}` : '/'}
               className="text-xs font-mono text-cyan-700 dark:text-[#00e5ff] hover:text-cyan-500 dark:hover:text-cyan-300 hover:underline underline-offset-4 decoration-cyan-700/40 dark:decoration-[#00e5ff]/40 transition-colors duration-150"
             >
               New session →

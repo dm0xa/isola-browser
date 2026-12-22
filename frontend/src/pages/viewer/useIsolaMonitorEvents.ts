@@ -14,8 +14,16 @@ export function useIsolaMonitorEvents(
   cookieRef: MutableRefObject<CookieEntry[]>,
   setCookieEntries: Dispatch<SetStateAction<CookieEntry[]>>,
   setDocHeaders: Dispatch<SetStateAction<Record<string, DocumentHeaders>>>,
+  visible: boolean,
 ) {
   useEffect(() => {
+    // While the panel is hidden only the refs collect: publishing would
+    // re-render the whole viewer up to 20 times a second for nothing.
+    if (visible) {
+      setNetEntries(netEntriesRef.current.slice());
+      setConsoleEntries(consoleRef.current.slice());
+      setCookieEntries(cookieRef.current.slice());
+    }
     // One render per burst, not per event. A page load emits ~4 snapshots per
     // request (requestWillBeSent, responseReceived, finished, hash), and each
     // one used to copy the whole list and repaint the panel — several hundred
@@ -39,6 +47,7 @@ export function useIsolaMonitorEvents(
       }
     };
     const schedule = (kind: 'net' | 'console' | 'cookie') => {
+      if (!visible) return;
       pending[kind] = true;
       if (flushTimer === null) flushTimer = window.setTimeout(flush, 50);
     };
@@ -81,12 +90,8 @@ export function useIsolaMonitorEvents(
       const max = getNetworkLogMaxEntries();
       const trimmed = entries.length > max ? entries.slice(entries.length - max) : entries;
       netEntriesRef.current = trimmed;
-      pending.net = false;
-      if (flushTimer !== null) {
-        window.clearTimeout(flushTimer);
-        flushTimer = null;
-      }
-      setNetEntries(trimmed);
+      schedule('net');
+      flushNow();
     };
     const onHeaders = (e: Event) => {
       const doc = (e as CustomEvent<DocumentHeaders>).detail;
@@ -124,5 +129,5 @@ export function useIsolaMonitorEvents(
       window.removeEventListener('isola-cookie', onCookie);
       window.removeEventListener('isola-headers', onHeaders);
     };
-  }, [netEntriesRef, setNetEntries, consoleRef, setConsoleEntries, cookieRef, setCookieEntries, setDocHeaders]);
+  }, [netEntriesRef, setNetEntries, consoleRef, setConsoleEntries, cookieRef, setCookieEntries, setDocHeaders, visible]);
 }

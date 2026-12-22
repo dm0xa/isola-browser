@@ -192,7 +192,7 @@ describe('IsolaNetworkPanel method/status filters', () => {
     ...over,
   });
 
-  const setup = (entries: NetEntry[]) => {
+  const setup = (entries: NetEntry[], props: { full?: boolean; layout?: 'bottom' | 'side' } = {}) => {
     render(
       <IsolaNetworkPanel
         entries={entries}
@@ -203,6 +203,7 @@ describe('IsolaNetworkPanel method/status filters', () => {
         onTab={() => {}}
         onLayout={() => {}}
         onClose={() => {}}
+        {...props}
       />,
     );
   };
@@ -210,6 +211,33 @@ describe('IsolaNetworkPanel method/status filters', () => {
   // Each request row renders the host in its own span, so counting those spans
   // counts the visible rows.
   const rowCount = () => screen.queryAllByText('example.com').length;
+
+  const openFilters = () => fireEvent.click(screen.getByRole('button', { name: /^filters/ }));
+
+  it('keeps filters folded until asked for, and counts the active ones', () => {
+    setup([req({ id: 'a', m: 'GET' }), req({ id: 'b', m: 'POST' })]);
+    expect(screen.queryByTitle('Filter by POST')).toBeNull();
+
+    openFilters();
+    fireEvent.click(screen.getByTitle('Filter by POST'));
+    fireEvent.click(screen.getByRole('button', { name: /^filters/ }));
+
+    expect(screen.queryByTitle('Filter by POST')).toBeNull();
+    expect(screen.getByRole('button', { name: 'filters (1)' })).toBeInTheDocument();
+    expect(rowCount()).toBe(1);
+  });
+
+  it('shows fewer columns docked, and every column on the full page', () => {
+    const columns = () => ['time', 'type', 'sha1', 'source IP'].filter((c) => screen.queryByText(c));
+    setup([req({})]);
+    expect(columns()).toEqual(['time', 'type']);
+    cleanup();
+    setup([req({})], { layout: 'side' });
+    expect(columns()).toEqual([]);
+    cleanup();
+    setup([req({})], { full: true });
+    expect(columns()).toEqual(['time', 'type', 'sha1', 'source IP']);
+  });
 
   it('narrows rows to the clicked method and restores them when cleared', () => {
     setup([
@@ -220,6 +248,7 @@ describe('IsolaNetworkPanel method/status filters', () => {
 
     expect(rowCount()).toBe(3);
 
+    openFilters();
     fireEvent.click(screen.getByRole('button', { name: /POST/ }));
     expect(rowCount()).toBe(2);
 
@@ -237,6 +266,7 @@ describe('IsolaNetworkPanel method/status filters', () => {
       req({ id: 'c', url: 'https://example.com/c', m: 'POST', s: 200 }),
     ]);
 
+    openFilters();
     fireEvent.click(screen.getByRole('button', { name: /GET/ }));
     expect(rowCount()).toBe(2);
 
@@ -253,6 +283,7 @@ describe('IsolaNetworkPanel method/status filters', () => {
 
     expect(rowCount()).toBe(3);
 
+    openFilters();
     fireEvent.click(screen.getByTitle('Filter by Script'));
     expect(rowCount()).toBe(1);
 
@@ -273,11 +304,11 @@ describe('IsolaNetworkPanel method/status filters', () => {
     expect(screen.getByRole('button', { name: /Copy SHA-1/ })).toBeInTheDocument();
   });
 
-  it('shows a truncated SHA-1 in every row so files can be compared without expanding', () => {
+  it('shows a truncated SHA-1 in every full-page row so files can be compared without expanding', () => {
     setup([
       req({ id: 'a', url: 'https://example.com/app.js', t: 'Script', h: 'abcdef0123456789abcdef0123456789abcdef01' }),
       req({ id: 'b', url: 'https://example.com/style.css', t: 'Stylesheet', h: '0123456789abcdef0123456789abcdef01234567' }),
-    ]);
+    ], { full: true });
 
     // Header column plus one truncated digest per row, visible with no click.
     expect(screen.getByText('sha1')).toBeInTheDocument();
@@ -286,7 +317,7 @@ describe('IsolaNetworkPanel method/status filters', () => {
   });
 
   it('leaves the SHA-1 column empty for a file the streamer could not hash', () => {
-    setup([req({ id: 'a', url: 'https://example.com/app.js', t: 'Script' })]);
+    setup([req({ id: 'a', url: 'https://example.com/app.js', t: 'Script' })], { full: true });
 
     expect(screen.getByTitle(/no hash/)).toBeInTheDocument();
   });
@@ -419,5 +450,26 @@ describe('analyze', () => {
     expect(info.host).toBe('www.example.com');
     expect(info.path).toBe('/a/b.js?x=1');
     expect(info.label).toBe('b.js');
+  });
+});
+
+describe('row identity', () => {
+  it('keeps rows mounted and the open row open when the capture window drops its head', () => {
+    const rows = (from: number): NetEntry[] => Array.from({ length: 5 }, (_, i) => ({
+      id: `r${from + i}`, url: `https://example.com/${from + i}.js`, m: 'GET', s: 200, t: 'Script', h: `${from + i}`.repeat(40),
+    }));
+    const panel = (entries: NetEntry[]) => (
+      <IsolaNetworkPanel
+        entries={entries} consoleEntries={[]} cookieEntries={[]} layout="bottom" tab="network"
+        onTab={() => {}} onLayout={() => {}} onClose={() => {}}
+      />
+    );
+    const { rerender } = render(panel(rows(1)));
+    fireEvent.click(screen.getByTitle('https://example.com/3.js'));
+    const row = screen.getByTitle('https://example.com/3.js');
+
+    rerender(panel(rows(2)));
+    expect(screen.getByTitle('https://example.com/3.js')).toBe(row);
+    expect(screen.getByRole('button', { name: 'Copy URL' })).toBeTruthy();
   });
 });

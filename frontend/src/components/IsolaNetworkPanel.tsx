@@ -449,6 +449,7 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
   const [methodFilter, setMethodFilter] = useState<ReadonlySet<string>>(new Set());
   const [statusFilter, setStatusFilter] = useState<ReadonlySet<StatusGroup>>(new Set());
   const [typeFilter, setTypeFilter] = useState<ReadonlySet<ResourceClass>>(new Set());
+  const [showFilters, setShowFilters] = useState(!!full);
   const [hot, setHot] = useState(false);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [copiedTag, setCopiedTag] = useState('');
@@ -519,21 +520,22 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
   // analyze() cache keyed by URL: the snapshot is republished per capture burst,
   // and a request is republished as its status/size/hash arrive.
   const analyzeCacheRef = useRef(new Map<string, AnalyzedURL>());
-  const analyzed = useMemo(() => {
+  const analyzeCached = useCallback((url: string) => {
     const cache = analyzeCacheRef.current;
+    let info = cache.get(url);
+    if (!info) {
+      info = analyze(url);
+      cache.set(url, info);
+    }
+    return info;
+  }, []);
+  const analyzed = useMemo(() => {
     // Grow the cache to twice the capture window before dropping it: clearing
     // at a fixed 5000 re-parsed every URL on every publish once the operator
     // configured the 10000-entry cap.
-    if (cache.size > getNetworkLogMaxEntries() * 2) cache.clear();
-    return tabFiltered.map((e) => {
-      let info = cache.get(e.url);
-      if (!info) {
-        info = analyze(e.url);
-        cache.set(e.url, info);
-      }
-      return { e, ...info };
-    });
-  }, [tabFiltered]);
+    if (analyzeCacheRef.current.size > getNetworkLogMaxEntries() * 2) analyzeCacheRef.current.clear();
+    return tabFiltered.map((e) => ({ e, ...analyzeCached(e.url) }));
+  }, [tabFiltered, analyzeCached]);
   const visible = useMemo(() => {
     const q = filter.trim().toLowerCase();
     return analyzed.filter(({ e, host, flags }) => {
@@ -631,13 +633,17 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
     [analyzed],
   );
 
-  // id+url is not a unique row identity (one request streams several updates);
-  // rows are keyed by position, `openId` recovers the open row's request id.
-  const openId = useMemo(() => {
-    if (!openKey) return null;
-    const i = Number.parseInt(openKey.slice(openKey.lastIndexOf('#') + 1), 10);
-    return Number.isNaN(i) ? null : visible[i]?.e.id ?? null;
-  }, [openKey, visible]);
+  // Keyed by request id plus its occurrence, not by position: at the capture cap
+  // every new request shifts all positions, which would remount the whole list.
+  const rowKeys = useMemo(() => {
+    const seen = new Map<string, number>();
+    return visible.map(({ e }) => {
+      const n = seen.get(e.id) ?? 0;
+      seen.set(e.id, n + 1);
+      return `${e.id}#${n}`;
+    });
+  }, [visible]);
+  const openId = openKey === null ? null : openKey.slice(0, openKey.lastIndexOf('#'));
 
   interface DomainRow {
     host: string;
@@ -709,7 +715,7 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
     const byHost = new Map<string, TrackerRow & { ipSet: Set<string> }>();
     let beacons = 0;
     for (const e of entries) {
-      const { host } = analyze(e.url);
+      const { host } = analyzeCached(e.url);
       if (!host) continue;
       let row = byHost.get(host);
       if (!row) {
@@ -731,7 +737,7 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
       beacons,
       cookieFamilies: cookieEntries.filter((c) => !!c.fp),
     };
-  }, [entries, cookieEntries]);
+  }, [entries, cookieEntries, analyzeCached]);
 
   const runRecon = useCallback(async (checks?: string) => {
     if (!onIntel) return;
@@ -929,6 +935,9 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
       // Clear the 36px isola browser chrome (tab strip) plus the float margin.
       : { top: FLOAT_INSET + 32, right: FLOAT_INSET, bottom: FLOAT_INSET, width: `${sideWidth}px` };
 
+  const activeFilters = methodFilter.size + statusFilter.size + typeFilter.size;
+  const narrow = !full && layout === 'side';
+
   return (
     <div
       onMouseEnter={() => setHot(true)}
@@ -967,11 +976,21 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
           <span className={`whitespace-nowrap ${flaggedCount ? 'rounded bg-amber-500/20 px-1.5 py-0.5 text-amber-700 dark:text-amber-300' : 'text-zinc-500 dark:text-gray-500'}`}>
             {tabFilter === '' ? entries.length : `${tabFiltered.length}/${entries.length}`} req · {flaggedCount} flagged
           </span>
-          <input type="text" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="filter…" className="w-40 rounded border border-zinc-300 bg-white px-2 py-0.5 text-zinc-800 outline-hidden focus:border-cyan-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200" />
+          <input type="text" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="filter…" className={`${narrow ? 'w-24' : 'w-40'} rounded border border-zinc-300 bg-white px-2 py-0.5 text-zinc-800 outline-hidden focus:border-cyan-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200`} />
           <label className="flex cursor-pointer items-center gap-1 select-none">
             <input type="checkbox" checked={onlyFlagged} onChange={(e) => setOnlyFlagged(e.target.checked)} className="accent-amber-400" />
             flagged
           </label>
+          {tab === 'network' && (
+            <button
+              onClick={() => setShowFilters((v) => !v)}
+              aria-expanded={showFilters}
+              title="Filter by method, status and type"
+              className={`whitespace-nowrap rounded px-1.5 py-0.5 hover:bg-zinc-200 dark:hover:bg-gray-700 ${showFilters || activeFilters > 0 ? 'text-cyan-600 dark:text-cyan-400' : 'text-zinc-500 dark:text-gray-400'}`}
+            >
+              filters{activeFilters > 0 && ` (${activeFilters})`}
+            </button>
+          )}
           {tabOptions.length >= 2 && (
             <select
               value={tabFilter}
@@ -1007,20 +1026,18 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
           <button key={t} onClick={() => onTab(t)}
             className={`whitespace-nowrap px-3 py-1 text-[11px] capitalize transition-colors ${tab === t ? 'border-b-2 border-cyan-500 text-cyan-600 dark:border-cyan-400 dark:text-cyan-300' : 'text-zinc-500 hover:text-zinc-700 dark:text-gray-500 dark:hover:text-gray-300'}`}>
             {t}
-            {t === 'network' && ` (${tabFiltered.length})`}
-            {t === 'graph' && ` (${tabFiltered.length})`}
-            {t === 'domains' && ` (${domainRows.length})`}
-            {t === 'headers' && ` (${docHeaderRows.length})`}
-            {t === 'trackers' && ` (${trackerAgg.trackers.length})`}
+            {t === 'domains' && domainRows.length > 0 && ` (${domainRows.length})`}
+            {t === 'headers' && docHeaderRows.length > 0 && ` (${docHeaderRows.length})`}
+            {t === 'trackers' && trackerAgg.trackers.length > 0 && ` (${trackerAgg.trackers.length})`}
             {t === 'recon' && reconResult ? ` (${Object.keys(reconResult.probes || reconResult.dns || {}).length})` : null}
-            {t === 'console' && ` (${consoleFiltered.length})`}
-            {t === 'cookies' && ` (${cookieEntries.length})`}
+            {t === 'console' && consoleFiltered.length > 0 && ` (${consoleFiltered.length})`}
+            {t === 'cookies' && cookieEntries.length > 0 && ` (${cookieEntries.length})`}
           </button>
         ))}
       </div>
       {tab === 'network' && (
         <>
-          {(methodLegend.length > 0 || statusLegend.length > 0 || typeLegend.length > 0) && (
+          {showFilters && (methodLegend.length > 0 || statusLegend.length > 0 || typeLegend.length > 0) && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-zinc-200 px-2 py-1 text-[10px] dark:border-gray-800">
               <div className="flex flex-wrap items-center gap-1">
                 {methodLegend.map(([m, n]) => {
@@ -1107,7 +1124,7 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
                   })}
                 </div>
               )}
-              {(methodFilter.size > 0 || statusFilter.size > 0 || typeFilter.size > 0) && (
+              {activeFilters > 0 && (
                 <button onClick={clearFacets} className="whitespace-nowrap rounded px-1.5 py-0.5 text-cyan-600 hover:bg-zinc-200 hover:text-cyan-700 dark:text-cyan-400 dark:hover:bg-gray-700 dark:hover:text-cyan-200" title="Clear method, status and type filters">
                   ✕ clear
                 </button>
@@ -1115,17 +1132,18 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
             </div>
           )}
           <div className="flex items-center gap-2 border-b border-zinc-200 px-2 py-0.5 text-[10px] uppercase tracking-wide text-zinc-500 dark:border-gray-800 dark:text-gray-500">
-            <span className="w-[92px] shrink-0">time</span>
-            <span className="w-10 shrink-0">method</span><span className="w-10 shrink-0">status</span>
-            <span className="min-w-0 flex-1">host + path</span><span className="w-16 shrink-0">type</span>
-            <span className="w-14 shrink-0 text-right">size</span><span className="w-28 shrink-0">sha1</span>
-            <span className="w-24 shrink-0">source IP</span>
+            {!narrow && <span className={`${full ? 'w-[92px]' : 'w-16'} shrink-0`}>time</span>}
+            <span className="w-12 shrink-0">method</span><span className="w-10 shrink-0">status</span>
+            <span className="min-w-0 flex-1">host + path</span>
+            {!narrow && <span className="w-20 shrink-0">type</span>}
+            <span className="w-14 shrink-0 text-right">size</span>
+            {full && <><span className="w-28 shrink-0">sha1</span><span className="w-24 shrink-0">source IP</span></>}
           </div>
           <div ref={listRef} onScroll={(e) => { const el = e.currentTarget; stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }} className="flex-1 overflow-y-auto">
             {visible.length === 0 && <div className="px-2 py-3 text-zinc-500 dark:text-gray-500">{entries.length === 0 ? 'No requests captured yet — browse the site.' : 'No rows match the filter.'}</div>}
             {visible.map(({ e, host, path, flags }, i) => {
               const flagged = Object.entries(flags).filter(([, v]) => v).map(([k]) => FLAG_LABEL[k as keyof NetFlags]);
-              const rowKey = `${e.id}#${i}`;
+              const rowKey = rowKeys[i];
               const open = openKey === rowKey;
               const similar = !open && openId !== null && e.id === openId;
               return (
@@ -1138,37 +1156,39 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
                     className={`group flex cursor-pointer items-center gap-2 px-2 py-0.5 hover:bg-zinc-200/70 dark:hover:bg-gray-800/70 ${open ? 'bg-zinc-200/90 dark:bg-gray-800/90' : similar ? 'bg-cyan-500/10' : flagged.length ? 'bg-amber-500/5' : ''}`}
                     title={e.url + (e.e ? ` — ${e.e}` : '') + (similar ? ' — same request as the open row' : '')}
                   >
-                    <span className="w-[92px] shrink-0 text-zinc-500 dark:text-gray-500">{fmtTime(e.ts)}</span>
-                    <span className="w-10 shrink-0 text-blue-600 dark:text-blue-400">{e.m || 'GET'}</span>
+                    {!narrow && <span className={`${full ? 'w-[92px]' : 'w-16'} shrink-0 text-zinc-500 dark:text-gray-500`}>{full ? fmtTime(e.ts) : fmtTime(e.ts).slice(0, 8)}</span>}
+                    <span className="w-12 shrink-0 text-blue-600 dark:text-blue-400">{e.m || 'GET'}</span>
                     <span className={`w-10 shrink-0 ${statusStyle(e.s, !!e.f)}`}>{e.f ? 'ERR' : e.s || '…'}</span>
                     <span className="min-w-0 flex-1 truncate select-text">
                       <span className="text-zinc-800 dark:text-gray-300">{host}</span><span className="text-zinc-500 dark:text-gray-500">{path}</span>
                       {flagged.length > 0 && <span className="ml-2 text-amber-700 dark:text-amber-300">⚠ {flagged.join(' · ')}</span>}
                     </span>
-                    <span className="w-16 shrink-0 truncate text-zinc-400 dark:text-gray-500">{e.t || '—'}</span>
+                    {e.h && savedHashes?.has(e.h) && (
+                      <span
+                        className="shrink-0 rounded bg-emerald-500/15 px-1 text-[9px] uppercase tracking-wide text-emerald-700 dark:text-emerald-300"
+                        title="Saved in the capture archive"
+                      >
+                        saved
+                      </span>
+                    )}
+                    {!narrow && <span className="w-20 shrink-0 truncate text-zinc-400 dark:text-gray-500">{e.t || '—'}</span>}
                     <span className="w-14 shrink-0 text-right text-zinc-600 dark:text-gray-400">{fmtSize(e.b)}</span>
-                    <span className="flex w-28 shrink-0 items-center gap-1">
-                      {e.h ? (
-                        <button
-                          onClick={(ev) => { ev.stopPropagation(); copyText(e.h as string, `${rowKey}:sha1`); }}
-                          className="min-w-0 flex-1 truncate text-left font-mono text-[10px] text-zinc-500 hover:text-cyan-700 dark:text-gray-500 dark:hover:text-cyan-200"
-                          title={`sha1 ${e.h} — click to copy`}
-                        >
-                          {copiedTag === `${rowKey}:sha1` ? '✓ copied' : shortHash(e.h)}
-                        </button>
-                      ) : (
-                        <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-zinc-300 dark:text-gray-600" title="no hash (not hashable, too large, still hashing, or capture off)">—</span>
-                      )}
-                      {e.h && savedHashes?.has(e.h) && (
-                        <span
-                          className="shrink-0 rounded bg-emerald-500/15 px-1 text-[9px] uppercase tracking-wide text-emerald-700 dark:text-emerald-300"
-                          title="Saved in the capture archive"
-                        >
-                          saved
-                        </span>
-                      )}
-                    </span>
-                    <span className="w-24 shrink-0 truncate text-zinc-400 dark:text-gray-500">{e.ip || '—'}</span>
+                    {full && (
+                      <>
+                        {e.h ? (
+                          <button
+                            onClick={(ev) => { ev.stopPropagation(); copyText(e.h as string, `${rowKey}:sha1`); }}
+                            className="w-28 shrink-0 truncate text-left font-mono text-[10px] text-zinc-500 hover:text-cyan-700 dark:text-gray-500 dark:hover:text-cyan-200"
+                            title={`sha1 ${e.h} — click to copy`}
+                          >
+                            {copiedTag === `${rowKey}:sha1` ? '✓ copied' : shortHash(e.h)}
+                          </button>
+                        ) : (
+                          <span className="w-28 shrink-0 truncate font-mono text-[10px] text-zinc-300 dark:text-gray-600" title="no hash (not hashable, too large, still hashing, or capture off)">—</span>
+                        )}
+                        <span className="w-24 shrink-0 truncate text-zinc-400 dark:text-gray-500">{e.ip || '—'}</span>
+                      </>
+                    )}
                     <button
                       onClick={(ev) => { ev.stopPropagation(); copyText(e.url, rowKey); }}
                       className="hidden shrink-0 rounded px-1 text-zinc-400 hover:text-cyan-700 group-hover:block dark:text-gray-400 dark:hover:text-cyan-200"

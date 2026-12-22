@@ -34,6 +34,8 @@ export default function RunPage() {
   const [searchParams] = useSearchParams();
   const { theme } = useTheme();
   const [error, setError] = useState<string>('');
+  const [targetUrl, setTargetUrl] = useState('');
+  const [attempt, setAttempt] = useState(0);
   // True once this page has handed the session over to the viewer. The overlay
   // lives above the router (.lib/launchProgress), so it must NOT be ended by
   // this page's unmount at that hand-off.
@@ -64,6 +66,7 @@ export default function RunPage() {
       url = 'https://' + url;
     }
     body.url = url;
+    setTargetUrl(url);
     if (!body.browser_theme) {
       body.browser_theme = theme;
     }
@@ -91,7 +94,7 @@ export default function RunPage() {
       });
 
     const launch = async () => {
-      for (let attempt = 0; ; attempt++) {
+      for (let tries = 0; ; tries++) {
         setLaunchStatus('provisioning');
         controller = new AbortController();
         let res: Response;
@@ -149,10 +152,10 @@ export default function RunPage() {
         }
 
         if (isCapacityLimit(res.status, data)) {
-          if (attempt < MAX_CAPACITY_RETRIES) {
+          if (tries < MAX_CAPACITY_RETRIES) {
             const retryAfter = Number(res.headers.get('Retry-After'));
             setLaunchStatus('queued', 'AT CAPACITY — WAITING FOR A FREE SESSION');
-            await sleep(capacityRetryDelayMs(attempt + 1, Number.isFinite(retryAfter) ? retryAfter : null));
+            await sleep(capacityRetryDelayMs(tries + 1, Number.isFinite(retryAfter) ? retryAfter : null));
             if (cancelled) return;
             continue;
           }
@@ -190,7 +193,7 @@ export default function RunPage() {
         resolve();
       }
     };
-  }, [navigate, searchParams, theme]);
+  }, [navigate, searchParams, theme, attempt]);
 
   // Unmount-only: left the launch page without a session (back button, etc.),
   // so don't leave the app-level overlay covering whatever page comes next.
@@ -207,17 +210,26 @@ export default function RunPage() {
           <div className="mb-8 opacity-60">
             <IsolaLogo className="w-20 h-20" glow={false} />
           </div>
-          <p className="text-sm font-mono text-red-600 dark:text-[#f87171] mb-2 text-center">{error}</p>
+          <p role="alert" className="text-sm font-mono text-red-600 dark:text-[#f87171] mb-2 text-center">{error}</p>
           <p className="text-xs font-mono text-zinc-500 dark:text-[#6b7280] mb-10 max-w-sm text-center">
             The session was not created.
           </p>
-          <button
-            type="button"
-            onClick={() => navigate('/', { replace: true })}
-            className="text-xs font-mono text-cyan-700 dark:text-[#00e5ff] hover:text-cyan-500 dark:hover:text-cyan-300 hover:underline underline-offset-4 decoration-cyan-700/40 dark:decoration-[#00e5ff]/40 transition-colors duration-150 focus-visible:underline focus-visible:outline-hidden"
-          >
-            Back to main →
-          </button>
+          <div className="flex items-center gap-8">
+            <button
+              type="button"
+              onClick={() => { setError(''); setAttempt((n) => n + 1); }}
+              className="text-xs font-mono text-cyan-700 dark:text-[#00e5ff] hover:text-cyan-500 dark:hover:text-cyan-300 hover:underline underline-offset-4 decoration-cyan-700/40 dark:decoration-[#00e5ff]/40 transition-colors duration-150 focus-visible:underline focus-visible:outline-hidden"
+            >
+              Try again
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate(`/?q=${encodeURIComponent(targetUrl)}`, { replace: true })}
+              className="text-xs font-mono text-cyan-700 dark:text-[#00e5ff] hover:text-cyan-500 dark:hover:text-cyan-300 hover:underline underline-offset-4 decoration-cyan-700/40 dark:decoration-[#00e5ff]/40 transition-colors duration-150 focus-visible:underline focus-visible:outline-hidden"
+            >
+              Edit address
+            </button>
+          </div>
         </div>
       )}
     </div>

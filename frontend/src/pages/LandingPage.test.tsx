@@ -66,7 +66,7 @@ function renderAt(entry: string, { strict = false }: { strict?: boolean } = {}) 
   return render(strict ? <StrictMode>{tree}</StrictMode> : tree);
 }
 
-const addressBox = () => screen.getByPlaceholderText('Enter URL...');
+const addressBox = () => screen.getByRole('textbox', { name: 'Search or enter address' });
 
 const storedLaunchConfig = () => {
   const raw = sessionStorage.getItem('isola_launch_config');
@@ -211,5 +211,13 @@ describe('launch identity', () => {
     renderAt('/');
     fireEvent.click(screen.getByTitle('Settings'));
     expect(screen.getByRole('button', { name: /Advanced/ })).toHaveTextContent('Random on launch');
+  });
+});
+
+describe('LandingPage after an expired session', () => {
+  it('says why the user is back and keeps their address', async () => {
+    renderAt('/?error=session_expired&q=https%3A%2F%2Fexample.com');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Session time ran out');
+    expect(addressBox()).toHaveValue('https://example.com');
   });
 });

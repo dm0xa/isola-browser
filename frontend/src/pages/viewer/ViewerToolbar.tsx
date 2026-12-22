@@ -72,7 +72,9 @@ export type ViewerToolbarProps = {
   openNetworkPopOut: () => void;
   /** Open the live custom-data dialog (cookies/headers/storage). */
   onOpenSessionData: () => void;
-  shareCopied: boolean;
+  /** Result of the last session action; failures stay until dismissed. */
+  notice: { text: string; error?: boolean; link?: string } | null;
+  onDismissNotice: () => void;
   handleShare: () => void;
   toolbarButtons: ToolbarButton[];
   restarting: boolean;
@@ -91,7 +93,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
     toggleDebug, networkCaptureEnabled, captureEnabled, captureState, captureStatus,
     captureSummary, captureError, onToggleCapture, onToggleCapturePanel, onOpenCaptures, captureHasKey,
     netPanel, setNetPanel, capturePanel, openNetworkPopOut, onOpenSessionData,
-    shareCopied, handleShare, toolbarButtons, restarting, sessionTargetUrl, handleRestart, handleEndSession,
+    notice, onDismissNotice, handleShare, toolbarButtons, restarting, sessionTargetUrl, handleRestart, handleEndSession,
     onRecoverRenderer,
   } = props;
   // The Tor badge mounts one frame before it becomes visible, so the
@@ -307,6 +309,38 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
               capture stalled{isola.metrics.captureFallback ? ' — recovering' : ''}
             </span>
           )}
+          {notice && (
+            <span
+              role={notice.error ? 'alert' : 'status'}
+              className={`absolute right-4 top-full z-50 mt-2 flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-md px-3 py-1.5 text-xs shadow-lg ring-1 ring-inset bg-white dark:bg-gray-900 ${
+                notice.error
+                  ? 'text-red-700 ring-red-500/40 dark:text-red-300'
+                  : 'text-emerald-700 ring-emerald-500/40 dark:text-emerald-300'
+              }`}
+            >
+              {notice.error ? <AlertTriangle size={13} aria-hidden className="shrink-0" /> : <Check size={13} aria-hidden className="shrink-0" />}
+              <span className={notice.link ? 'whitespace-nowrap' : ''}>{notice.text}</span>
+              {notice.link && (
+                <input
+                  readOnly
+                  aria-label="Share link"
+                  value={notice.link}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="w-56 min-w-0 rounded border border-zinc-300 bg-transparent px-1.5 py-0.5 font-mono text-zinc-800 dark:border-gray-700 dark:text-gray-200"
+                />
+              )}
+              {notice.error && (
+                <button
+                  type="button"
+                  onClick={onDismissNotice}
+                  aria-label="Dismiss message"
+                  className="-mr-1 shrink-0 rounded p-0.5 transition-colors hover:bg-red-500/15"
+                >
+                  <X size={13} aria-hidden />
+                </button>
+              )}
+            </span>
+          )}
           {clipboardSynced && (
             <span className="hidden sm:inline text-xs text-emerald-600 dark:text-emerald-400 font-mono transition-opacity mr-1">Synced</span>
           )}
@@ -467,8 +501,8 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                   )}
                   {!viewOnly && (
                     <ViewerMenuItem
-                      icon={shareCopied ? <Check size={15} /> : <Share2 size={15} />}
-                      label={shareCopied ? 'Link copied' : 'Copy share link'}
+                      icon={<Share2 size={15} />}
+                      label="Copy share link"
                       dimmed
                       onClick={() => { setMenuOpen(false); void handleShare(); }}
                     />
@@ -529,13 +563,19 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
               onClick={onEndClick}
               title={endArmed ? 'Click again to end session' : 'End session'}
               aria-label={endArmed ? 'Click again to end session' : 'End session'}
-              className={`p-1.5 rounded transition-colors ${
+              className={`relative p-1.5 transition-colors ${
                 endArmed
-                  ? 'bg-red-600 text-white hover:bg-red-500'
-                  : 'text-red-600 dark:text-red-400 hover:bg-red-500/10'
+                  ? 'rounded-r bg-red-600 text-white'
+                  : 'rounded text-red-600 dark:text-red-400 hover:bg-red-500/10'
               }`}
             >
-              <X size={16} />
+              <X size={16} aria-hidden />
+              {/* Overlaid, so arming moves nothing under the pointer. */}
+              {endArmed && (
+                <span className="absolute right-full inset-y-0 flex items-center whitespace-nowrap rounded-l bg-red-600 pl-2.5 pr-1 text-xs font-medium">
+                  End session?
+                </span>
+              )}
             </button>
           )}
         </div>

@@ -8,8 +8,17 @@ publishes the section matching the tag.
 
 ### Changed
 
+- The network panel updates about three times faster once the capture window is
+  full, and the viewer no longer redraws for it while it is closed.
+- The network tab is less crowded: method, status and type filters fold behind a
+  "filters" button, and the docked panel shows only the main columns. Click a row
+  for the SHA-1 and source IP, or open the panel in a new tab for every column.
 - Sessions that expire or go idle together are ended side by side, up to four at
   a time, so their slots free up sooner.
+- A launch can be cancelled, and shows how long it has been running once it takes
+  more than a few seconds. A failed launch offers "Try again" and "Edit address"
+  with your settings kept.
+- "End session?" is spelled out while the button waits for its second click.
 
 ### Fixed
 
@@ -17,7 +26,12 @@ publishes the section matching the tag.
   sparse pages (search, sign-in) come back in about 0.2 s instead of 3 s. This
   also makes launching onto such a page faster. The 0.2 s needs the new sandbox
   image.
+- Sharing, restarting, extending and turning on audio say when they fail. A
+  copied share link is confirmed, and is shown for manual copying when the
+  browser blocks the clipboard, as on plain-http hosts.
+- When a session's time runs out, the start page says so and keeps the address.
 - Holding Backspace, an arrow or a letter in the viewer repeats the key.
+- An open row in the network panel stays open when new requests arrive.
 - The viewer no longer gives up after five reconnects spread over a long
   session, no longer reconnects after you end the session, and keeps audio on
   after a reconnect.

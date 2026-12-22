@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Clock, Check } from 'lucide-react';
+import { AlertTriangle, Clock, Check } from 'lucide-react';
 
 export function formatTime(totalSec: number): string {
   if (totalSec <= 0) return '0:00';
@@ -34,7 +34,8 @@ export default function SessionTimeControl({
   viewOnly: boolean;
   onExtend: () => Promise<boolean> | boolean;
 }) {
-  const [added, setAdded] = useState(false);
+  const [result, setResult] = useState<'idle' | 'pending' | 'added' | 'failed'>('idle');
+  const pendingRef = useRef(false);
   const addedTimer = useRef<number | null>(null);
 
   useEffect(() => () => {
@@ -64,7 +65,7 @@ export default function SessionTimeControl({
     : formatTime(remainingSec);
 
   const canExtend = !viewOnly && extendAvailable && !isUnlimited && status !== 'error';
-  const disabled = remainingSec <= 0;
+  const disabled = remainingSec <= 0 || result === 'pending';
 
   const readoutColor = isUnlimited
     ? 'text-zinc-500 dark:text-gray-400'
@@ -81,8 +82,10 @@ export default function SessionTimeControl({
       ? 'text-amber-500 dark:text-amber-400'
       : 'text-zinc-400 dark:text-gray-500';
 
-  const actionTone = added
+  const actionTone = result === 'added'
     ? 'text-emerald-700 dark:text-emerald-300'
+    : result === 'failed'
+    ? 'text-red-700 dark:text-red-300'
     : urgency === 'critical'
     ? 'text-red-700 hover:bg-red-500/15 dark:text-red-200 dark:hover:bg-red-400/15'
     : urgency === 'warning'
@@ -90,11 +93,14 @@ export default function SessionTimeControl({
     : 'text-zinc-600 hover:bg-zinc-300/80 dark:text-gray-300 dark:hover:bg-gray-700';
 
   const handleExtend = async () => {
+    if (pendingRef.current) return;
+    pendingRef.current = true;
+    setResult('pending');
     const ok = await onExtend();
-    if (ok === false) return;
-    setAdded(true);
+    pendingRef.current = false;
+    setResult(ok === false ? 'failed' : 'added');
     if (addedTimer.current !== null) window.clearTimeout(addedTimer.current);
-    addedTimer.current = window.setTimeout(() => setAdded(false), 1800);
+    addedTimer.current = window.setTimeout(() => setResult('idle'), ok === false ? 4000 : 1800);
   };
 
   return (
@@ -125,7 +131,12 @@ export default function SessionTimeControl({
             aria-label="Extend session by 5 minutes"
             className={`flex h-full items-center gap-1 rounded-r-[5px] px-2 font-mono tabular-nums transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-400/70 dark:focus-visible:ring-gray-500 disabled:cursor-not-allowed disabled:opacity-40 ${actionTone}`}
           >
-            {added ? (
+            {result === 'failed' ? (
+              <>
+                <AlertTriangle size={12} aria-hidden />
+                <span role="alert">failed</span>
+              </>
+            ) : result === 'added' ? (
               <>
                 <Check size={12} aria-hidden strokeWidth={2.5} />
                 <span>ok</span>

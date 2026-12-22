@@ -11,7 +11,7 @@ to the client.
 
 | Tab | Shows |
 | :--- | :--- |
-| **Network** | Every request: method, status, type, size, source IP. Filter by tab, text, status family, type or `flagged`. |
+| **Network** | Every request: method, status, type, size, source IP. Filter by tab, text or `flagged`; **filters** adds method, status family and type. The docked panel shows the main columns: click a row for the rest, or open the panel in a new tab to see them all. |
 | **Graph** | The initiator → host → resource chain, colour-coded by resource class. |
 | **Domains** | One row per host: request count, bytes, resolved IPs and that host's latest requests. |
 | **Headers** | Document response headers, TLS certificate summary and a security-header posture grade (HSTS, CSP, frame protection, nosniff, Referrer-Policy, Permissions-Policy, COOP/COEP). |

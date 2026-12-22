@@ -299,6 +299,8 @@ export default function LandingPage() {
       setError('Session not found');
     } else if (err === 'share_invalid') {
       setError('Share link expired or invalid');
+    } else if (err === 'session_expired') {
+      setError('Session time ran out');
     }
   }, [searchParams]);
 
@@ -346,8 +348,9 @@ export default function LandingPage() {
         <button
           type="button"
           onClick={toggleTheme}
-          className="text-zinc-500 hover:text-zinc-700 dark:text-gray-600 dark:hover:text-gray-300 transition-colors"
+          className="text-zinc-500 hover:text-zinc-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
           title={theme === 'dark' ? 'Switch to light' : 'Switch to dark'}
+          aria-label={theme === 'dark' ? 'Switch to light' : 'Switch to dark'}
         >
           {theme === 'dark' ? <Sun className="w-5 h-5" aria-hidden /> : <Moon className="w-5 h-5" aria-hidden />}
         </button>
@@ -384,7 +387,8 @@ export default function LandingPage() {
         <div className="flex items-end gap-3 border-b border-zinc-400 dark:border-gray-700 focus-within:border-zinc-600 dark:focus-within:border-gray-400 transition-colors pb-2">
           <input
             type="text"
-            placeholder="Enter URL..."
+            placeholder="Search or enter address"
+            aria-label="Search or enter address"
             value={url}
             onChange={(e) => { setUrl(e.target.value); setError(''); if (searchParams.has('error')) setSearchParams({}); }}
             className="flex-1 bg-transparent text-zinc-800 dark:text-[#aea2a2] text-base sm:text-sm placeholder-zinc-500 dark:placeholder-white/50 focus:outline-hidden py-1"
@@ -577,12 +581,12 @@ export default function LandingPage() {
         </div>
         )}
         {!backendOk && (
-          <p role="status" className="mt-3 text-red-400 text-sm text-center">
+          <p role="status" className="mt-3 text-red-600 dark:text-red-400 text-sm text-center">
             Backend unreachable — start the server or check your connection
           </p>
         )}
         {error && (
-          <p className="mt-3 text-red-400 text-sm text-center">{error}</p>
+          <p role="alert" className="mt-3 text-red-600 dark:text-red-400 text-sm text-center">{error}</p>
         )}
 
         {me && me.apps.length > 0 && (

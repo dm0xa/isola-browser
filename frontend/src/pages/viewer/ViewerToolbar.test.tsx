@@ -79,7 +79,8 @@ const baseProps: ViewerToolbarProps = {
   capturePanel: 'off',
   openNetworkPopOut: () => {},
   onOpenSessionData: () => {},
-  shareCopied: false,
+  notice: null,
+  onDismissNotice: () => {},
   handleShare: () => {},
   toolbarButtons: [],
   restarting: false,
@@ -239,5 +240,46 @@ describe('ViewerToolbar capture row', () => {
     renderToolbar({ captureError: 'already recording', captureState: 'error' });
     const chip = screen.getByText('capture failed');
     expect(chip).toHaveAttribute('title', 'already recording');
+  });
+});
+
+describe('ViewerToolbar feedback', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', memoryStorage());
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('confirms an action with the menu closed', () => {
+    renderToolbar({ menuOpen: false, notice: { text: 'Share link copied' } });
+    expect(screen.getByRole('status')).toHaveTextContent('Share link copied');
+  });
+
+  it('keeps a failure up until dismissed', () => {
+    const onDismissNotice = vi.fn();
+    renderToolbar({ menuOpen: false, notice: { text: 'Could not restart', error: true }, onDismissNotice });
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not restart');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }));
+    expect(onDismissNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the share link itself when it could not be copied', () => {
+    renderToolbar({ menuOpen: false, notice: { text: 'Copy this link', error: true, link: 'http://host/share/abc' } });
+    expect(screen.getByRole('textbox', { name: 'Share link' })).toHaveValue('http://host/share/abc');
+  });
+
+  it('says in words that a second click ends the session', () => {
+    const handleEndSession = vi.fn();
+    renderToolbar({ menuOpen: false, handleEndSession });
+    const button = screen.getByRole('button', { name: 'End session' });
+    expect(button).toHaveTextContent('');
+    fireEvent.click(button);
+    expect(button).toHaveTextContent('End session?');
+    expect(handleEndSession).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(handleEndSession).toHaveBeenCalledTimes(1);
   });
 });

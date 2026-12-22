@@ -1,5 +1,5 @@
 import type { ReactNode, ReactElement, CSSProperties } from 'react';
-import { cloneElement, isValidElement } from 'react';
+import { cloneElement, isValidElement, useEffect, useState } from 'react';
 import { ISOLA_LOGO_KEYFRAMES, IsolaLogo } from './IsolaLogo';
 
 type Phase = 'provisioning' | 'launching' | 'connecting' | 'ready' | 'restarting';
@@ -39,7 +39,12 @@ type LoadingOverlayProps = {
    *     needs to establish the stream.
    */
   phases?: 'launch' | 'connect';
+  /** Shows a Cancel button. */
+  onCancel?: () => void;
 };
+
+// A warm launch is done before this; past it, a running count shows the wait is alive.
+const SHOW_ELAPSED_AFTER_SEC = 4;
 
 const PHASES_LAUNCH: { key: Phase; label: string }[] = [
   { key: 'provisioning', label: 'Provisioning container' },
@@ -70,7 +75,13 @@ function resolvePhase(status: string, isReconnecting: boolean, isRestarting?: bo
   }
 }
 
-export function LoadingOverlay({ status, isReconnecting, isRestarting, caption, phases }: LoadingOverlayProps) {
+export function LoadingOverlay({ status, isReconnecting, isRestarting, caption, phases, onCancel }: LoadingOverlayProps) {
+  const [elapsedSec, setElapsedSec] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const progress = elapsedSec >= SHOW_ELAPSED_AFTER_SEC ? `${elapsedSec}s` : '…';
   const phaseList = phases === 'connect' ? PHASES_CONNECT : PHASES_LAUNCH;
   const activePhase = resolvePhase(status, isReconnecting, isRestarting);
   const activeIndex = phaseList.findIndex((p) => p.key === activePhase);
@@ -129,7 +140,7 @@ export function LoadingOverlay({ status, isReconnecting, isRestarting, caption, 
       {/* Phase progress — during restart we collapse to a single
           "Restarting session" line so the user doesn't see stale phases
           from the previous run. */}
-      <div className="w-80 max-w-[80vw] flex flex-col gap-2">
+      <div role="status" className="w-80 max-w-[80vw] flex flex-col gap-2">
         {isRestarting ? (
           <div className="flex items-center gap-3 text-xs font-mono">
             <span className="w-4 flex justify-center">
@@ -139,7 +150,7 @@ export function LoadingOverlay({ status, isReconnecting, isRestarting, caption, 
               />
             </span>
             <span className="loader-phase-active">Restarting session</span>
-            <span className="loader-phase-progress ml-auto animate-pulse">…</span>
+            <span aria-hidden="true" className="loader-phase-progress ml-auto tabular-nums">{progress}</span>
           </div>
         ) : (
           phaseList.map((phase, index) => {
@@ -171,13 +182,23 @@ export function LoadingOverlay({ status, isReconnecting, isRestarting, caption, 
                   {phase.label}
                 </span>
                 {state === 'active' && (
-                  <span className="loader-phase-progress ml-auto animate-pulse">…</span>
+                  <span aria-hidden="true" className="loader-phase-progress ml-auto tabular-nums">{progress}</span>
                 )}
               </div>
             );
           })
         )}
       </div>
+
+      {onCancel && (
+        <button
+          type="button"
+          onClick={onCancel}
+          className="loader-cancel mt-10 rounded px-3 py-1.5 text-xs font-mono transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+        >
+          Cancel
+        </button>
+      )}
 
       {/* Bottom hint */}
       <p className="absolute bottom-6 text-[11px] font-mono loader-bottom-hint tracking-wider">
@@ -229,11 +250,13 @@ export function LoadingOverlay({ status, isReconnecting, isRestarting, caption, 
         .dark .loader-cursor { background: #00e5ff; }
         .dark .loader-phase-done { color: #00e5ff; }
         .dark .loader-phase-dot { background: #00e5ff; box-shadow: 0 0 8px rgba(0,229,255,0.7); }
-        .dark .loader-phase-pending { color: #374151; }
+        .dark .loader-phase-pending { color: #7d8590; }
+        .dark .loader-cancel { color: #9ca3af; }
+        .dark .loader-cancel:hover { color: #ffffff; background: rgba(255, 255, 255, 0.06); }
         .dark .loader-phase-active { color: #67e8f9; }
-        .dark .loader-phase-done-text { color: #9ca3af; }
-        .dark .loader-phase-progress { color: #6b7280; }
-        .dark .loader-bottom-hint { color: #4b5563; }
+        .dark .loader-phase-done-text { color: #c9d1d9; }
+        .dark .loader-phase-progress { color: #9ca3af; }
+        .dark .loader-bottom-hint { color: #7d8590; }
 
         /* === Light theme === */
         :root:not(.dark) .loader-root {
@@ -259,11 +282,13 @@ export function LoadingOverlay({ status, isReconnecting, isRestarting, caption, 
         :root:not(.dark) .loader-cursor { background: #0891b2; }
         :root:not(.dark) .loader-phase-done { color: #0891b2; }
         :root:not(.dark) .loader-phase-dot { background: #0891b2; box-shadow: 0 0 6px rgba(8,145,178,0.5); }
-        :root:not(.dark) .loader-phase-pending { color: #d4d4d8; }
+        :root:not(.dark) .loader-phase-pending { color: #6b6b74; }
+        :root:not(.dark) .loader-cancel { color: #52525b; }
+        :root:not(.dark) .loader-cancel:hover { color: #18181b; background: rgba(0, 0, 0, 0.06); }
         :root:not(.dark) .loader-phase-active { color: #0e7490; }
-        :root:not(.dark) .loader-phase-done-text { color: #52525b; }
-        :root:not(.dark) .loader-phase-progress { color: #71717a; }
-        :root:not(.dark) .loader-bottom-hint { color: #a1a1aa; }
+        :root:not(.dark) .loader-phase-done-text { color: #3f3f46; }
+        :root:not(.dark) .loader-phase-progress { color: #52525b; }
+        :root:not(.dark) .loader-bottom-hint { color: #6b6b74; }
       `}</style>
     </div>
   );
