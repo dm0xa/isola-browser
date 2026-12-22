@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Bot, Check, Pause, Play, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, Pause, Play, X } from 'lucide-react';
 
 import type { AgentStatus, InvitedAgent } from '../../hooks/useInvitedAgent';
 import { copyToClipboard } from '../../lib/clipboard';
@@ -7,7 +7,7 @@ import { copyToClipboard } from '../../lib/clipboard';
 const BUTTON = 'flex items-center gap-1 whitespace-nowrap rounded px-2 py-1 text-xs transition-colors';
 const PLAIN = `${BUTTON} bg-zinc-300 hover:bg-zinc-400 dark:bg-gray-800 dark:hover:bg-gray-700 text-zinc-900 dark:text-white`;
 const PRIMARY = `${BUTTON} bg-green-700 hover:bg-green-800 text-white font-medium`;
-const PANEL = 'absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-zinc-300 dark:border-gray-700 bg-white dark:bg-gray-900 p-4 text-sm text-zinc-900 dark:text-white shadow-2xl';
+const PANEL = 'absolute top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-zinc-300 dark:border-gray-700 bg-white dark:bg-gray-900 p-4 text-sm text-zinc-900 dark:text-white shadow-2xl';
 
 /** What each tool looks like to someone watching. Unlisted ones read as looking. */
 const DID: Record<string, string> = {
@@ -30,15 +30,19 @@ function clock(ms: number): string {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 }
 
-/** Toolbar part: invite an agent, see it at work, pause it or remove it. */
-export function AgentControl({ agent }: { agent: InvitedAgent }) {
+/** Toolbar part: see the agent at work, pause it or remove it. Takes no room
+ *  until there is an invite; the session menu opens the invite dialog. */
+export function AgentControl({ agent, inviting, onCloseInvite }: {
+  agent: InvitedAgent;
+  inviting: boolean;
+  onCloseInvite: () => void;
+}) {
   const { status, invite } = agent;
-  const [open, setOpen] = useState(false);
+  const open = inviting && status.state === 'none';
   const [act, setAct] = useState(false);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const trigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (status.state !== 'invited') return;
@@ -47,16 +51,17 @@ export function AgentControl({ agent }: { agent: InvitedAgent }) {
     return () => clearInterval(t);
   }, [status.state]);
 
+  // Invited from another tab meanwhile: do not come back once that agent leaves.
+  useEffect(() => {
+    if (inviting && status.state !== 'none') onCloseInvite();
+  }, [inviting, status.state, onCloseInvite]);
+
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      setOpen(false);
-      trigger.current?.focus();
-    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCloseInvite(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+  }, [open, onCloseInvite]);
 
   const copy = async (sentence: string) => setCopied(!!sentence && await copyToClipboard(sentence));
 
@@ -64,7 +69,7 @@ export function AgentControl({ agent }: { agent: InvitedAgent }) {
     setBusy(true);
     const sentence = await agent.createInvite(act);
     if (sentence) {
-      setOpen(false);
+      onCloseInvite();
       setAct(false);
       await copy(sentence);
     }
@@ -89,7 +94,7 @@ export function AgentControl({ agent }: { agent: InvitedAgent }) {
         <button type="button" className={`${BUTTON} text-red-700 dark:text-red-300 ring-1 ring-inset ring-red-500/40 hover:bg-red-500/10`} onClick={() => void agent.remove()}>
           Remove
         </button>
-        {agent.error && <div className={PANEL}>{error}</div>}
+        {agent.error && <div className={`${PANEL} right-0`}>{error}</div>}
       </div>
     );
   }
@@ -103,7 +108,7 @@ export function AgentControl({ agent }: { agent: InvitedAgent }) {
         </span>
         <button type="button" className={PLAIN} onClick={() => void agent.remove()}>Cancel</button>
         {invite && (
-          <div className={PANEL}>
+          <div className={`${PANEL} right-0`}>
             <p className="font-medium">{copied ? "Copied. Paste it into your agent's chat:" : "Paste this into your agent's chat:"}</p>
             <p className="mt-2 select-all rounded bg-zinc-100 dark:bg-gray-800 px-2 py-1.5">{invite}</p>
             <button type="button" className={`${PLAIN} mt-2`} onClick={() => void copy(invite)}>Copy again</button>
@@ -114,45 +119,32 @@ export function AgentControl({ agent }: { agent: InvitedAgent }) {
     );
   }
 
+  if (!open) return null;
   return (
-    <div className="relative mr-1">
-      <button
-        ref={trigger}
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => { agent.clearError(); setOpen((v) => !v); }}
-        className={PLAIN}
-      >
-        <Bot size={14} aria-hidden /> <span className="hidden sm:inline">Invite an agent</span>
-      </button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div role="dialog" aria-label="Invite an agent" className={PANEL}>
-            <fieldset className="flex flex-col gap-2">
-              <legend className="mb-2 font-semibold">Invite an agent</legend>
-              {([
-                [false, 'Look only', 'It reads the page and can ask to do more.'],
-                [true, 'Look and act', 'It can also click, type and open pages.'],
-              ] as const).map(([value, name, detail]) => (
-                <label key={name} className={`flex cursor-pointer gap-2 rounded-lg border-2 p-2.5 ${act === value ? 'border-green-700' : 'border-zinc-300 dark:border-gray-700'}`}>
-                  <input type="radio" name="agent-access" autoFocus={act === value} checked={act === value} onChange={() => setAct(value)} className="mt-1 accent-green-700" />
-                  <span><span className="font-medium">{name}</span><br /><span className="text-zinc-600 dark:text-gray-400">{detail}</span></span>
-                </label>
-              ))}
-            </fieldset>
-            <p className="mt-2 text-xs text-zinc-600 dark:text-gray-400">
-              {act ? 'It will act' : 'It sees the page'} with whatever you're signed in to here.
-            </p>
-            <button type="button" disabled={busy} onClick={() => void start()} className={`${PRIMARY} mt-3 w-full justify-center py-2 text-sm disabled:opacity-50`}>
-              Copy invite
-            </button>
-            {error}
-          </div>
-        </>
-      )}
-    </div>
+    <>
+      <div className="fixed inset-0 z-40" onClick={onCloseInvite} />
+      <div role="dialog" aria-label="Invite an agent" className={`${PANEL} right-4`}>
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 font-semibold">Invite an agent</legend>
+          {([
+            [false, 'Look only', 'It reads the page and can ask to do more.'],
+            [true, 'Look and act', 'It can also click, type and open pages.'],
+          ] as const).map(([value, name, detail]) => (
+            <label key={name} className={`flex cursor-pointer gap-2 rounded-lg border-2 p-2.5 ${act === value ? 'border-green-700' : 'border-zinc-300 dark:border-gray-700'}`}>
+              <input type="radio" name="agent-access" autoFocus={act === value} checked={act === value} onChange={() => setAct(value)} className="mt-1 accent-green-700" />
+              <span><span className="font-medium">{name}</span><br /><span className="text-zinc-600 dark:text-gray-400">{detail}</span></span>
+            </label>
+          ))}
+        </fieldset>
+        <p className="mt-2 text-xs text-zinc-600 dark:text-gray-400">
+          {act ? 'It will act' : 'It sees the page'} with whatever you're signed in to here.
+        </p>
+        <button type="button" disabled={busy} onClick={() => void start()} className={`${PRIMARY} mt-3 w-full justify-center py-2 text-sm disabled:opacity-50`}>
+          Copy invite
+        </button>
+        {error}
+      </div>
+    </>
   );
 }
 

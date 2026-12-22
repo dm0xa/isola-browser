@@ -283,3 +283,42 @@ describe('ViewerToolbar feedback', () => {
     expect(handleEndSession).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ViewerToolbar agent row', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', memoryStorage());
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  const agentIn = (state: 'none' | 'connected') => ({
+    status: { state, act: false, paused: false }, invite: '', error: '', clearError: vi.fn(),
+  }) as unknown as NonNullable<ViewerToolbarProps['agent']>;
+
+  it('opens the invite from the menu and keeps it out of the toolbar', () => {
+    const { unmount } = renderToolbar({ agent: agentIn('none'), menuOpen: false });
+    expect(screen.queryByText(/Invite an agent/)).toBeNull();
+    unmount();
+
+    renderToolbar({ agent: agentIn('none') });
+    fireEvent.click(screen.getByRole('menuitem', { name: /Invite an agent/ }));
+    expect(screen.getByRole('dialog', { name: 'Invite an agent' })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus();
+  });
+
+  it('keeps a connected agent in the toolbar and offers no second invite', () => {
+    renderToolbar({ agent: agentIn('connected') });
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Invite an agent/ })).toBeDisabled();
+  });
+
+  it('has no row when agents cannot be invited', () => {
+    renderToolbar({ agent: null });
+    expect(screen.queryByText(/Invite an agent/)).toBeNull();
+  });
+});

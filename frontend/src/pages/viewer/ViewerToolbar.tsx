@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Share2, X, Check, RotateCw, Bug, Maximize2, Minimize2, MoreVertical,
+  Bot, Share2, X, Check, RotateCw, Bug, Maximize2, Minimize2, MoreVertical,
   Activity, SignalHigh, SignalLow, SignalMedium, ExternalLink, AlertTriangle, Circle, Download, Cookie, Eye,
 } from 'lucide-react';
 import { AudioToggleButton } from '../../components/AudioToggleButton';
@@ -136,6 +136,11 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
   // closes it and returns focus to the ⋮ trigger, arrow keys walk its rows.
   const menuTriggerRef = React.useRef<HTMLButtonElement>(null);
   const menuPanelRef = React.useRef<HTMLDivElement>(null);
+  const [inviting, setInviting] = React.useState(false);
+  const closeInvite = React.useCallback(() => {
+    setInviting(false);
+    menuTriggerRef.current?.focus();
+  }, []);
   React.useEffect(() => {
     if (!menuOpen) return;
     const rows = () => Array.from(menuPanelRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
@@ -351,7 +356,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
             <span className="hidden sm:inline text-xs text-emerald-600 dark:text-emerald-400 font-mono transition-opacity mr-1">Synced</span>
           )}
 
-          {agent && isConnected && <AgentControl agent={agent} />}
+          {agent && isConnected && <AgentControl agent={agent} inviting={inviting} onCloseInvite={closeInvite} />}
 
           <AudioToggleButton
             muted={audioMuted}
@@ -505,6 +510,18 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                       disabled={!isConnected}
                       title={isConnected ? undefined : 'Available once the stream connects'}
                       onClick={() => { setMenuOpen(false); onOpenSessionData(); }}
+                    />
+                  )}
+                  {agent && (
+                    <ViewerMenuItem
+                      icon={<Bot size={15} />}
+                      label="Invite an agent…"
+                      dimmed
+                      disabled={!isConnected || agent.status.state !== 'none'}
+                      title={!isConnected
+                        ? 'Available once the stream connects'
+                        : agent.status.state !== 'none' ? 'One agent at a time' : undefined}
+                      onClick={() => { setMenuOpen(false); agent.clearError(); setInviting(true); }}
                     />
                   )}
                   {!viewOnly && (

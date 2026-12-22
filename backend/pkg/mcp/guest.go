@@ -223,7 +223,7 @@ type attachSessionParams struct {
 
 func (s *Service) toolAttachSession(ctx context.Context, _ *mcp.CallToolRequest, p *attachSessionParams) (*mcp.CallToolResult, any, error) {
 	if p == nil || strings.TrimSpace(p.Invite) == "" {
-		return nil, nil, fmt.Errorf("invite is required; the person gets one from 'Invite an agent' in the viewer")
+		return nil, nil, fmt.Errorf("invite is required; the person gets one from 'Invite an agent' in the viewer's menu")
 	}
 	sid, a, err := s.deps.API.JoinWithInvite(ctx, p.Invite, callerFromContext(ctx))
 	if err != nil {
