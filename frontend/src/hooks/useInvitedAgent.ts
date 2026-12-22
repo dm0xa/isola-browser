@@ -22,8 +22,9 @@ export type AgentStatus = {
 const NONE: AgentStatus = { state: 'none', act: false, paused: false };
 const POLL_MS = 1500;
 
+/** Names the MCP tool: without it, agents looked for a page to type the code into. */
 export function inviteSentence(code: string): string {
-  return `Join my isola session with invite code ${code}.`;
+  return `Join my isola browser session through the isola MCP server: call attach_session with invite code ${code}. If you don't have that tool, tell me.`;
 }
 
 /** The AI agent the owner invited into this session, and what they can do about it. */

@@ -54,7 +54,7 @@ describe('AgentControl', () => {
     expect(document.activeElement?.textContent).toContain('asks before doing more');
     await click(/^Copy invite to look(?! and act)/);
     expect(sent()[0]).toMatchObject({ method: 'post', url: '/api/sessions/sid/agent/invite', data: { act: false }, headers: { 'X-Session-Token': 'owner' } });
-    expect(copy).toHaveBeenCalledWith('Join my isola session with invite code K7QM-42XD.');
+    expect(copy).toHaveBeenCalledWith(expect.stringMatching(/isola MCP server: call attach_session with invite code K7QM-42XD\./));
     expect(screen.getByText(/Copied\. Paste it/)).toBeTruthy();
     expect(screen.getByText('K7QM-42XD')).toBeTruthy();
     expect(screen.getByText('5:00')).toBeTruthy();
