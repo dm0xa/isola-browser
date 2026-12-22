@@ -119,7 +119,7 @@ export function AgentControl({ agent, inviting, onCloseInvite }: {
   if (status.state === 'invited') {
     const left = status.invite_expires_at ? new Date(status.invite_expires_at).getTime() - now : 0;
     return (
-      <div className="relative flex items-center gap-1.5 mr-1">
+      <div className="flex items-center gap-1.5 mr-1">
         <button
           type="button"
           disabled={!invite}
@@ -136,7 +136,7 @@ export function AgentControl({ agent, inviting, onCloseInvite }: {
             role="status"
             onMouseEnter={() => setHeld(true)}
             onMouseLeave={() => setHeld(false)}
-            className="fixed bottom-4 right-4 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-zinc-300 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 text-sm text-zinc-900 dark:text-white shadow-2xl"
+            className={`${CARD} right-4 p-3`}
           >
             {showCode && (
               <>
