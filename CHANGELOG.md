@@ -8,6 +8,9 @@ publishes the section matching the tag.
 
 ### Security
 
+- The local dev stack (`deploy/docker-compose.yml`, `just up-dev`) publishes
+  nginx on `127.0.0.1:80` instead of every interface. nginx forwards to the Vite
+  dev server, so other machines on the network could reach it.
 - Release binaries and both Docker images are built with Go 1.26.12 (was
   1.26.10), which includes the Go 1.26.11 and 1.26.12 security fixes to
   `net/http`, `mime` and `mime/multipart`. CI and both Go modules pin the same
