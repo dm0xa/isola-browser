@@ -129,7 +129,7 @@ Some steps belong to a person: a captcha, a password, a one-time code, a payment
 
 An agent can join a session you opened in the viewer. You never hand over a session id or token.
 
-1. Choose **Invite an agent** in the **⋮** menu, pick **Look only** or **Look and act**, and press **Copy invite**. The menu row is there when [MCP](configuration.md#mcp) is on.
+1. Choose **Invite an agent** in the **⋮** menu, then **Copy invite to look** or **Copy invite to look and act**. That copies the invite straight away. The menu row is there when [MCP](configuration.md#mcp) is on.
 2. Paste the sentence into your agent's chat. The code in it works once and for 5 minutes.
 3. The agent calls `attach_session` with the code. The toolbar shows that it joined and what it did last.
 

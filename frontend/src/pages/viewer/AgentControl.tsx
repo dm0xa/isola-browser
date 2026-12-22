@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Pause, Play, X } from 'lucide-react';
+import { Check, Eye, MousePointer2, Pause, Play, X } from 'lucide-react';
 
 import type { AgentStatus, InvitedAgent } from '../../hooks/useInvitedAgent';
 import { copyToClipboard } from '../../lib/clipboard';
@@ -7,7 +7,8 @@ import { copyToClipboard } from '../../lib/clipboard';
 const BUTTON = 'flex items-center gap-1 whitespace-nowrap rounded px-2 py-1 text-xs transition-colors';
 const PLAIN = `${BUTTON} bg-zinc-300 hover:bg-zinc-400 dark:bg-gray-800 dark:hover:bg-gray-700 text-zinc-900 dark:text-white`;
 const PRIMARY = `${BUTTON} bg-green-700 hover:bg-green-800 text-white font-medium`;
-const PANEL = 'absolute top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-zinc-300 dark:border-gray-700 bg-white dark:bg-gray-900 p-4 text-sm text-zinc-900 dark:text-white shadow-2xl';
+const CARD = 'absolute top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-zinc-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm text-zinc-900 dark:text-white shadow-2xl';
+const PANEL = `${CARD} p-4`;
 
 /** What each tool looks like to someone watching. Unlisted ones read as looking. */
 const DID: Record<string, string> = {
@@ -39,7 +40,6 @@ export function AgentControl({ agent, inviting, onCloseInvite }: {
 }) {
   const { status, invite } = agent;
   const open = inviting && status.state === 'none';
-  const [act, setAct] = useState(false);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -65,12 +65,11 @@ export function AgentControl({ agent, inviting, onCloseInvite }: {
 
   const copy = async (sentence: string) => setCopied(!!sentence && await copyToClipboard(sentence));
 
-  const start = async () => {
+  const start = async (act: boolean) => {
     setBusy(true);
     const sentence = await agent.createInvite(act);
     if (sentence) {
       onCloseInvite();
-      setAct(false);
       await copy(sentence);
     }
     setBusy(false);
@@ -109,9 +108,16 @@ export function AgentControl({ agent, inviting, onCloseInvite }: {
         <button type="button" className={PLAIN} onClick={() => void agent.remove()}>Cancel</button>
         {invite && (
           <div className={`${PANEL} right-0`}>
-            <p className="font-medium">{copied ? "Copied. Paste it into your agent's chat:" : "Paste this into your agent's chat:"}</p>
-            <p className="mt-2 select-all rounded bg-zinc-100 dark:bg-gray-800 px-2 py-1.5">{invite}</p>
-            <button type="button" className={`${PLAIN} mt-2`} onClick={() => void copy(invite)}>Copy again</button>
+            <p className="flex items-start gap-2 font-medium">
+              {copied && <Check size={16} aria-hidden className="mt-0.5 shrink-0 text-green-700 dark:text-green-400" />}
+              {copied ? "Copied. Paste it into your agent's chat." : "Paste this into your agent's chat:"}
+            </p>
+            {!copied && <p className="mt-2 select-all rounded bg-zinc-100 dark:bg-gray-800 px-2 py-1.5">{invite}</p>}
+            <div className="mt-3 flex items-center justify-between gap-3">
+              {copied && <span className="text-xl font-semibold tracking-wide">{invite.match(/\w{4}-\w{4}/)?.[0]}</span>}
+              <button type="button" className={PLAIN} onClick={() => void copy(invite)}>{copied ? 'Copy again' : 'Copy'}</button>
+            </div>
+            <p className="mt-2 text-[13px] text-zinc-600 dark:text-gray-400">The code works once.</p>
             {error}
           </div>
         )}
@@ -123,26 +129,30 @@ export function AgentControl({ agent, inviting, onCloseInvite }: {
   return (
     <>
       <div className="fixed inset-0 z-40" onClick={onCloseInvite} />
-      <div role="dialog" aria-label="Invite an agent" className={`${PANEL} right-4`}>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 font-semibold">Invite an agent</legend>
-          {([
-            [false, 'Look only', 'It reads the page and can ask to do more.'],
-            [true, 'Look and act', 'It can also click, type and open pages.'],
-          ] as const).map(([value, name, detail]) => (
-            <label key={name} className={`flex cursor-pointer gap-2 rounded-lg border-2 p-2.5 ${act === value ? 'border-green-700' : 'border-zinc-300 dark:border-gray-700'}`}>
-              <input type="radio" name="agent-access" autoFocus={act === value} checked={act === value} onChange={() => setAct(value)} className="mt-1 accent-green-700" />
-              <span><span className="font-medium">{name}</span><br /><span className="text-zinc-600 dark:text-gray-400">{detail}</span></span>
-            </label>
-          ))}
-        </fieldset>
-        <p className="mt-2 text-xs text-zinc-600 dark:text-gray-400">
-          {act ? 'It will act' : 'It sees the page'} with whatever you're signed in to here.
-        </p>
-        <button type="button" disabled={busy} onClick={() => void start()} className={`${PRIMARY} mt-3 w-full justify-center py-2 text-sm disabled:opacity-50`}>
-          Copy invite
-        </button>
-        {error}
+      <div role="dialog" aria-label="Invite an agent" className={`${CARD} right-4 overflow-hidden py-1`}>
+        {([
+          [false, Eye, 'Copy invite to look', 'It reads the page and asks before doing more.'],
+          [true, MousePointer2, 'Copy invite to look and act', 'It can also click, type and open pages.'],
+        ] as const).map(([act, Icon, name, detail]) => (
+          <button
+            key={name}
+            type="button"
+            autoFocus={!act}
+            disabled={busy}
+            onClick={() => void start(act)}
+            className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-zinc-100 focus-visible:bg-zinc-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-green-600 disabled:opacity-50 dark:hover:bg-gray-800 dark:focus-visible:bg-gray-800"
+          >
+            <Icon size={18} aria-hidden className="mt-0.5 shrink-0 text-zinc-500 dark:text-gray-400" />
+            <span>
+              <span className="block font-medium">{name}</span>
+              <span className="block text-[13px] text-zinc-600 dark:text-gray-400">{detail}</span>
+            </span>
+          </button>
+        ))}
+        <div className="mt-1 border-t border-zinc-200 px-4 pb-2 pt-2.5 text-[13px] text-zinc-600 dark:border-gray-800 dark:text-gray-400">
+          Either way it sees what you're signed in to here.
+          {error}
+        </div>
       </div>
     </>
   );
