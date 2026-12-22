@@ -21,6 +21,6 @@ func TestLimitsHandler(t *testing.T) {
 	t.Setenv("ISOLA_STRICT_CERTS", "1")
 	t.Setenv("ISOLA_ALLOWED_SITES", "example.com,shop.test")
 	if got := get(); got != `{"allowed_sites":["example.com","shop.test"],"strict_certs":true}` {
-		t.Errorf("everyday session: %s", got)
+		t.Errorf("restricted session: %s", got)
 	}
 }

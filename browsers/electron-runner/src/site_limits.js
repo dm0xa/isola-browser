@@ -1,6 +1,6 @@
 'use strict';
 
-// Site limits of an everyday session: the only sites its tabs may open.
+// Site limits of a restricted session: the only sites its tabs may open.
 //
 // The limit applies to pages (top-level documents), however the load started:
 // a link, a redirect, a script, a form, a popup, the address bar or CDP. The

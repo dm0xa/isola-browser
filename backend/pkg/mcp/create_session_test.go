@@ -39,8 +39,8 @@ func TestCreateSessionParamsToRequest(t *testing.T) {
 	if req.TorCountry != "se" {
 		t.Fatalf("tor_country = %q, want trimmed 'se'", req.TorCountry)
 	}
-	every := createSessionParams{URL: "https://example.com", Mode: "everyday", AllowedSites: []string{"example.com"}}
-	if r := every.toRequest(); r.Mode != "everyday" || len(r.AllowedSites) != 1 {
+	every := createSessionParams{URL: "https://example.com", Mode: "restricted", AllowedSites: []string{"example.com"}}
+	if r := every.toRequest(); r.Mode != "restricted" || len(r.AllowedSites) != 1 {
 		t.Fatalf("mode and allowed_sites must reach the request: %+v", r)
 	}
 	if !req.NetworkMonitor {
@@ -189,7 +189,7 @@ func TestToolsRefuseURLsOutsideAllowedSites(t *testing.T) {
 	ctx := context.Background()
 	limited := uuid.New()
 	if err := svc.deps.Store.CreateSession(ctx, &models.Session{
-		ID: limited, Status: models.SessionStatusRunning, Mode: config.ModeEveryday, AllowedSites: []string{"example.com"},
+		ID: limited, Status: models.SessionStatusRunning, Mode: config.ModeRestricted, AllowedSites: []string{"example.com"},
 	}); err != nil {
 		t.Fatal(err)
 	}

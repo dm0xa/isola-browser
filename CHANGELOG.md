@@ -8,9 +8,12 @@ publishes the section matching the tag.
 
 ### Changed
 
+- Everyday mode is now called **restricted mode**: use `mode: "restricted"` on
+  session create (REST and MCP). The old value, `everyday`, was added in 1.12.0
+  and is no longer accepted; it returns `400 invalid_mode`.
 - MCP agents are told to leave `mode` out of `create_session`, so ordinary browsing
-  uses the default mode. `everyday` is for when you ask for it, or when a task
-  needs `request_human`, a named secret or `allowed_sites`.
+  uses the default mode. `restricted` is for when you ask for it, or when a
+  task needs `request_human`, a named secret or `allowed_sites`.
 
 ## [1.12.1] - 2026-12-22
 

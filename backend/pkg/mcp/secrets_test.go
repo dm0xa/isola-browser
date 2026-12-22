@@ -40,7 +40,7 @@ func withSecretStreamer(t *testing.T, f handoverFixture) *[]string {
 }
 
 func TestSecretByName(t *testing.T) {
-	f := newHandoverFixture(t, config.ModeEveryday, []string{"shop.test"})
+	f := newHandoverFixture(t, config.ModeRestricted, []string{"shop.test"})
 	got := withSecretStreamer(t, f)
 	wantBody, _ := json.Marshal(map[string]any{"ref": "e2", "sites": []string{"shop.test"}, "value": secretValue})
 
@@ -78,7 +78,7 @@ func TestSecretByName(t *testing.T) {
 func TestSecretNeedsLimits(t *testing.T) {
 	for name, f := range map[string]handoverFixture{
 		"hostile":  newHandoverFixture(t, "", nil),
-		"no sites": newHandoverFixture(t, config.ModeEveryday, nil),
+		"no sites": newHandoverFixture(t, config.ModeRestricted, nil),
 	} {
 		got := withSecretStreamer(t, f)
 		_, _, err := f.svc.toolType(f.ctx, nil, &typeParams{SessionID: f.id, Ref: "e2", Text: "{{shop}}"})
@@ -95,10 +95,10 @@ func TestUsableSecrets(t *testing.T) {
 		sites []string
 		want  int
 	}{
-		{config.ModeEveryday, []string{"other.test", "shop.test"}, 1},
-		{config.ModeEveryday, []string{"login.shop.test"}, 1},
-		{config.ModeEveryday, []string{"other.test"}, 0},
-		{config.ModeEveryday, nil, 0},
+		{config.ModeRestricted, []string{"other.test", "shop.test"}, 1},
+		{config.ModeRestricted, []string{"login.shop.test"}, 1},
+		{config.ModeRestricted, []string{"other.test"}, 0},
+		{config.ModeRestricted, nil, 0},
 		{"", nil, 0},
 	} {
 		got := svc.usableSecrets(tc.mode, tc.sites)

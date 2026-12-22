@@ -97,7 +97,7 @@ See [Getting started](./docs/getting-started.md) and
 | Evidence for a ticket | Response-body archive, `graph.png`, screenshots, view-only share link |
 | Scripted triage | REST traffic log and MCP tools; no raw CDP |
 | Locale-dependent pages | Per-session timezone and locale |
-| AI agent work that needs a sign-in or a fixed list of sites | Everyday mode: certificates checked, limited to the sites you name |
+| AI agent work that needs a sign-in or a fixed list of sites | Restricted mode: certificates checked, limited to the sites you name |
 
 ---
 

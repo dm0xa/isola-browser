@@ -28,16 +28,17 @@ func TestCreateSessionMode(t *testing.T) {
 	}{
 		{name: "default", req: models.CreateSessionRequest{}},
 		{name: "hostile by name", req: models.CreateSessionRequest{Mode: "hostile"}},
-		{name: "everyday", req: models.CreateSessionRequest{Mode: "everyday"}, wantMode: "everyday"},
+		{name: "restricted", req: models.CreateSessionRequest{Mode: "restricted"}, wantMode: "restricted"},
+		{name: "former name", req: models.CreateSessionRequest{Mode: "everyday"}, wantCode: "invalid_mode"},
 		{
-			name:     "everyday with sites",
-			req:      models.CreateSessionRequest{Mode: "everyday", AllowedSites: []string{"Example.com", "shop.test"}},
-			wantMode: "everyday", wantSites: []string{"example.com", "shop.test"},
+			name:     "restricted with sites",
+			req:      models.CreateSessionRequest{Mode: "restricted", AllowedSites: []string{"Example.com", "shop.test"}},
+			wantMode: "restricted", wantSites: []string{"example.com", "shop.test"},
 		},
-		{name: "unknown mode", req: models.CreateSessionRequest{Mode: "Everyday"}, wantCode: "invalid_mode"},
-		{name: "sites without everyday", req: models.CreateSessionRequest{AllowedSites: []string{"example.com"}}, wantCode: "invalid_allowed_sites"},
-		{name: "bad site", req: models.CreateSessionRequest{Mode: "everyday", AllowedSites: []string{"*.com"}}, wantCode: "invalid_allowed_sites"},
-		{name: "url elsewhere", req: models.CreateSessionRequest{Mode: "everyday", AllowedSites: []string{"shop.test"}}, wantCode: "url_outside_allowed_sites"},
+		{name: "unknown mode", req: models.CreateSessionRequest{Mode: "Restricted"}, wantCode: "invalid_mode"},
+		{name: "sites without restricted", req: models.CreateSessionRequest{AllowedSites: []string{"example.com"}}, wantCode: "invalid_allowed_sites"},
+		{name: "bad site", req: models.CreateSessionRequest{Mode: "restricted", AllowedSites: []string{"*.com"}}, wantCode: "invalid_allowed_sites"},
+		{name: "url elsewhere", req: models.CreateSessionRequest{Mode: "restricted", AllowedSites: []string{"shop.test"}}, wantCode: "url_outside_allowed_sites"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, st := newCapacityTestHandler(t, &config.Config{

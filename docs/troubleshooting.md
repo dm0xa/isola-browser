@@ -77,7 +77,7 @@ The orchestrator logs the `docker` error as is. These errors have known causes:
 If a session never reaches `running`, it ends with one of these errors (see [API](api.md#create-a-session)):
 
 - `error_code: sandbox_exited`: the container stopped during startup. The backend log records the exit.
-- `mode_unsupported`: an everyday session was refused because the browser image does not enforce its limits. Update the image to the version of isola you run.
+- `mode_unsupported`: a restricted session was refused because the browser image does not enforce its limits. Update the image to the version of isola you run.
 - `stream_not_ready`: the container stayed up but its streamer never answered.
 
 The backend removes the container once it has recorded the exit, so `docker logs` finds nothing afterwards; search the backend log for `container exited on its own` instead. To watch a startup failure live, run the image by hand:

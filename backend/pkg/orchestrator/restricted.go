@@ -12,12 +12,12 @@ import (
 
 // ErrModeUnsupported means the running browser image does not enforce what the
 // session asked for, usually because it is older than the control plane.
-var ErrModeUnsupported = errors.New("browser image does not enforce everyday mode")
+var ErrModeUnsupported = errors.New("browser image does not enforce restricted mode")
 
-// everydaySessionArgs turns on certificate checks and the site limits. Nothing
+// restrictedSessionArgs turns on certificate checks and the site limits. Nothing
 // is passed for a hostile session, so its container is unchanged. Pure function.
-func everydaySessionArgs(everyday bool, sites []string) []string {
-	if !everyday {
+func restrictedSessionArgs(restricted bool, sites []string) []string {
+	if !restricted {
 		return nil
 	}
 	args := []string{"-e", "ISOLA_STRICT_CERTS=1"}
@@ -27,10 +27,10 @@ func everydaySessionArgs(everyday bool, sites []string) []string {
 	return args
 }
 
-// ConfirmEveryday asks the sandbox which limits it enforces and fails unless
+// ConfirmRestricted asks the sandbox which limits it enforces and fails unless
 // they are the requested ones. An older image ignores the environment above
 // without a word, and the session would run without its limits.
-func (o *Orchestrator) ConfirmEveryday(ctx context.Context, host string, port int, sites []string) error {
+func (o *Orchestrator) ConfirmRestricted(ctx context.Context, host string, port int, sites []string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, streamerURL(host, port, "/limits"), nil)
 	if err != nil {
 		return err

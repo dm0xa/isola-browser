@@ -35,7 +35,7 @@ describe('sessionErrorDetail', () => {
     expect(sessionErrorDetail('Session encountered an error', 'create_failed')).toContain('could not create');
   });
 
-  it('tells the user to update an image that cannot enforce everyday mode', () => {
+  it('tells the user to update an image that cannot enforce restricted mode', () => {
     expect(sessionErrorDetail('Session encountered an error', 'mode_unsupported')).toContain('Update the browser image');
   });
 

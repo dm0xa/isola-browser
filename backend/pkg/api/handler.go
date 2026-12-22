@@ -352,16 +352,16 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		locale = h.cfg.SessionLocale
 	}
 
-	everyday := req.Mode == config.ModeEveryday
-	if !everyday && req.Mode != "" && req.Mode != config.ModeHostile {
+	restricted := req.Mode == config.ModeRestricted
+	if !restricted && req.Mode != "" && req.Mode != config.ModeHostile {
 		respondErrorMessage(w, http.StatusBadRequest, "invalid_mode",
-			fmt.Sprintf("mode must be hostile or everyday (got %q)", req.Mode))
+			fmt.Sprintf("mode must be hostile or restricted (got %q)", req.Mode))
 		return
 	}
 	// A list on a hostile session is an error, not ignored: the caller would
 	// believe in a limit that is not there.
-	if !everyday && len(req.AllowedSites) > 0 {
-		respondErrorMessage(w, http.StatusBadRequest, "invalid_allowed_sites", "allowed_sites requires mode everyday")
+	if !restricted && len(req.AllowedSites) > 0 {
+		respondErrorMessage(w, http.StatusBadRequest, "invalid_allowed_sites", "allowed_sites requires mode restricted")
 		return
 	}
 	sites, sitesErr := config.NormalizeSites(req.AllowedSites)
@@ -374,8 +374,8 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sessionMode := ""
-	if everyday {
-		sessionMode = config.ModeEveryday
+	if restricted {
+		sessionMode = config.ModeRestricted
 	}
 
 	// All sessions use the Isola transport (Electron image).
@@ -480,8 +480,8 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		var info *orchestrator.SessionInfo
 		warmed := false
 		// Warm containers are hostile: the certificate flag and the site list are
-		// fixed when a container starts, so an everyday session starts its own.
-		if !everyday {
+		// fixed when a container starts, so a restricted session starts its own.
+		if !restricted {
 			info, warmed = h.claimWarmContainer(bgCtx, session.ID.String(), req.URL, req.Resolution, browserTheme, userID.String(), effectiveFPS, req.TorEnabled, req.TorCountry, req.BandwidthKbps, timezone, locale, validatedTarget)
 		}
 		if !warmed {
@@ -509,7 +509,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 				TorCountry:   req.TorCountry,
 				Timezone:     timezone,
 				Locale:       locale,
-				Everyday:     everyday,
+				Restricted:   restricted,
 				AllowedSites: sites,
 				// Capture CDP events at creation so the panel can toggle on later (env can't change after launch).
 				NetworkMonitor: true,
@@ -546,8 +546,8 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		streamMode := "isola"
 		if !warmed {
 			err := h.orch.WaitForStream(bgCtx, info.ContainerID, info.Host, info.Port, streamMode, req.BrowserType, streamReadyTimeout(req.TorEnabled, req.TorCountry))
-			if err == nil && everyday {
-				err = h.orch.ConfirmEveryday(bgCtx, info.Host, info.Port, sites)
+			if err == nil && restricted {
+				err = h.orch.ConfirmRestricted(bgCtx, info.Host, info.Port, sites)
 			}
 			if err != nil {
 				log.Printf("create session: %v", err)
@@ -2079,7 +2079,7 @@ func errorMessageForCode(code string) string {
 	case "invalid_locale":
 		return "Locale is invalid"
 	case "invalid_mode":
-		return "Mode must be hostile or everyday"
+		return "Mode must be hostile or restricted"
 	case "invalid_allowed_sites":
 		return "The list of allowed sites is invalid"
 	case "url_outside_allowed_sites":

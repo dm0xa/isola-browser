@@ -90,8 +90,8 @@ type createSessionParams struct {
 	URL          string   `json:"url" jsonschema:"URL to open in the isolated browser"`
 	Tor          bool     `json:"tor,omitempty" jsonschema:"Route the session through Tor (SOCKS5). The browser gets no unproxied egress; the first load waits for a live circuit. Default false."`
 	TorCountry   string   `json:"tor_country,omitempty" jsonschema:"Optional Tor exit country or countries to pin to, as ISO 3166-1 alpha-2 codes (e.g. 'se' or 'se,no'). Requires tor=true. Omit to use the server default, or any exit."`
-	Mode         string   `json:"mode,omitempty" jsonschema:"Omit it to get hostile, the default, which is right for reading, searching and testing any site; broken certificates are accepted so the page still loads. Set everyday only when the person asks for it, or when the task needs request_human, a named secret or allowed_sites; pages with an untrusted certificate do not load there"`
-	AllowedSites []string `json:"allowed_sites,omitempty" jsonschema:"Requires mode=everyday. Host names the session may open, subdomains included, e.g. ['example.com']. Links, redirects and popups to other sites are blocked. Omit for no limit"`
+	Mode         string   `json:"mode,omitempty" jsonschema:"Omit it to get hostile, the default, which is right for reading, searching and testing any site; broken certificates are accepted so the page still loads. Set restricted only when the person asks for it, or when the task needs request_human, a named secret or allowed_sites; pages with an untrusted certificate do not load there"`
+	AllowedSites []string `json:"allowed_sites,omitempty" jsonschema:"Requires mode=restricted. Host names the session may open, subdomains included, e.g. ['example.com']. Links, redirects and popups to other sites are blocked. Omit for no limit"`
 	WaitReady    *bool    `json:"wait_ready,omitempty" jsonschema:"Wait for CDP/snapshot readiness before returning (default true)"`
 	WaitDocument *bool    `json:"wait_document,omitempty" jsonschema:"After CDP is ready, wait for a main-document network entry (default true)"`
 }
@@ -235,7 +235,7 @@ func (s *Service) toolCreateSession(ctx context.Context, _ *mcp.CallToolRequest,
 	if left, err := s.sessionTime(ctx, resp.ID); err == nil {
 		result["time"] = left
 	}
-	if p.Mode == config.ModeEveryday {
+	if p.Mode == config.ModeRestricted {
 		result["mode"] = p.Mode
 		result["allowed_sites"] = p.AllowedSites
 		if secrets := s.usableSecrets(p.Mode, p.AllowedSites); secrets != nil {
@@ -825,7 +825,7 @@ func registerTools(server *mcp.Server, svc *Service) {
 	}, svc.toolReadPage)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "request_human",
-		Description: "Ask a person to do one step in this browser: sign in, solve a check, or approve a payment, a message or a deletion. Returns a link to give them. Needs a session with mode=everyday and allowed_sites. Then call wait_for_human.",
+		Description: "Ask a person to do one step in this browser: sign in, solve a check, or approve a payment, a message or a deletion. Returns a link to give them. Needs a session with mode=restricted and allowed_sites. Then call wait_for_human.",
 		Annotations: openAction,
 	}, svc.toolRequestHuman)
 	mcp.AddTool(server, &mcp.Tool{

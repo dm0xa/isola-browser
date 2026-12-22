@@ -11,21 +11,21 @@ import (
 	"testing"
 )
 
-func TestEverydaySessionArgs(t *testing.T) {
+func TestRestrictedSessionArgs(t *testing.T) {
 	t.Parallel()
-	if got := everydaySessionArgs(false, []string{"example.com"}); len(got) != 0 {
+	if got := restrictedSessionArgs(false, []string{"example.com"}); len(got) != 0 {
 		t.Errorf("a hostile session must get no arguments, got %v", got)
 	}
-	if got, want := everydaySessionArgs(true, nil), []string{"-e", "ISOLA_STRICT_CERTS=1"}; !reflect.DeepEqual(got, want) {
+	if got, want := restrictedSessionArgs(true, nil), []string{"-e", "ISOLA_STRICT_CERTS=1"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 	want := []string{"-e", "ISOLA_STRICT_CERTS=1", "-e", "ISOLA_ALLOWED_SITES=example.com,shop.test"}
-	if got := everydaySessionArgs(true, []string{"example.com", "shop.test"}); !reflect.DeepEqual(got, want) {
+	if got := restrictedSessionArgs(true, []string{"example.com", "shop.test"}); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
-func TestConfirmEveryday(t *testing.T) {
+func TestConfirmRestricted(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name   string
@@ -53,7 +53,7 @@ func TestConfirmEveryday(t *testing.T) {
 			defer srv.Close()
 			host, portStr, _ := net.SplitHostPort(srv.Listener.Addr().String())
 			port, _ := strconv.Atoi(portStr)
-			err := (&Orchestrator{}).ConfirmEveryday(context.Background(), host, port, tc.sites)
+			err := (&Orchestrator{}).ConfirmRestricted(context.Background(), host, port, tc.sites)
 			if tc.ok && err != nil {
 				t.Fatal(err)
 			}

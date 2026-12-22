@@ -34,7 +34,7 @@ request's flags.
 
 The sandbox browser ignores certificate errors on purpose, so a phishing page
 with a broken chain still renders (except in
-[everyday mode](api.md#everyday-mode)). The traffic log reports CDP's own
+[restricted mode](api.md#restricted-mode)). The traffic log reports CDP's own
 `tls.security_state` (`insecure` / `insecure-broken` / `neutral`) instead of
 treating the transport as safe, and header posture grades are capped when the
 transport is not trustworthy. See [API → Recon intelligence](api.md#recon-intelligence).

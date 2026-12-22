@@ -32,7 +32,7 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 
 | Tool              | Purpose                                                                                                                                |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `create_session`  | Start a sandbox at `url`. Optional `tor` sends all traffic through Tor, and `tor_country` picks exit countries. `mode=everyday` checks certificates and accepts `allowed_sites`. By default waits until CDP is connected and the main page has loaded. Returns `session_id`, `inspect` and `document_seen`. |
+| `create_session`  | Start a sandbox at `url`. Optional `tor` sends all traffic through Tor, and `tor_country` picks exit countries. `mode=restricted` checks certificates and accepts `allowed_sites`. By default waits until CDP is connected and the main page has loaded. Returns `session_id`, `inspect` and `document_seen`. |
 | `navigate`        | Go to a URL, retrying while the control socket starts. Returns `inspect` and `document_seen` when `wait_document` is true (the default). A page that fails to load gives `status: "failed"` and the reason in `load_error`. |
 | `inspect_session` | Short summary: page title, number of snapshot nodes, HTTP status of each page.                                                          |
 | `set_session_data`| Send cookies (the domain defaults to the session's starting host), extra request headers, and localStorage/sessionStorage for the current origin to the page. Optional `reload`. |
@@ -67,7 +67,7 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 
 | Tool             | Notable arguments                                                                                                                                                 |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create_session` | `url`. `tor` (default false) sends the session through Tor; the browser has no direct internet access then, so startup waits until Tor is connected. `tor_country` (for example `se` or `se,no`) limits Tor exits to those countries (two-letter ISO 3166-1 codes) and requires `tor`. `mode`: `hostile` (default) or `everyday`, and `allowed_sites` (requires `everyday`), as in [Everyday mode](api.md#everyday-mode). Agents are told to leave `mode` out unless the person asks for `everyday` or the task needs `request_human`, a named secret or `allowed_sites`. With `allowed_sites`, `navigate` and `tabs new` refuse other sites with an error, and a click that leads to one reports it as blocked. `wait_ready` (default true). `wait_document` (default true). Returns `session_id`, `tor_enabled`, `tor_country` (the countries in use), `automation_ready`, `document_seen`, and `inspect` when the checks pass. If the session never becomes usable, the tool ends it and returns the error, so a failed launch does not leave a container running. |
+| `create_session` | `url`. `tor` (default false) sends the session through Tor; the browser has no direct internet access then, so startup waits until Tor is connected. `tor_country` (for example `se` or `se,no`) limits Tor exits to those countries (two-letter ISO 3166-1 codes) and requires `tor`. `mode`: `hostile` (default) or `restricted`, and `allowed_sites` (requires `restricted`), as in [Restricted mode](api.md#restricted-mode). Agents are told to leave `mode` out unless the person asks for `restricted` or the task needs `request_human`, a named secret or `allowed_sites`. With `allowed_sites`, `navigate` and `tabs new` refuse other sites with an error, and a click that leads to one reports it as blocked. `wait_ready` (default true). `wait_document` (default true). Returns `session_id`, `tor_enabled`, `tor_country` (the countries in use), `automation_ready`, `document_seen`, and `inspect` when the checks pass. If the session never becomes usable, the tool ends it and returns the error, so a failed launch does not leave a container running. |
 | `navigate`       | `session_id`, `url`, `wait_document` (default true). Retries while the control socket is not ready (HTTP 503).                                                    |
 | `set_session_data` | `session_id`, plus any of: `cookies` (`name`, `value`, and optional `domain`, `path`, `secure`, `http_only`, `same_site`, `expires`), `headers` (`name`, `value`, optional `domains`), `local_storage` (string map, current origin), `session_storage` (string map, current origin), `reload` (default false). Returns how many of each were applied. Same rules as [`POST /api/sessions/{id}/seed`](api.md#send-custom-data-to-the-page), except storage always uses the page's current origin (there is no `origin` argument). |
 | `get_network`    | `type` (e.g. `Document`), `host_contains` (hostname), `url_contains` (full URL), `limit`.                                                                          |
@@ -89,7 +89,7 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 
 - `opened tab 3, now active`: the action opened a tab.
 - `appeared: "Card declined"`: an alert, dialog or validation message that was not there before.
-- `blocked: this session may not open "https://..."`: the page tried to open an address outside the session's [allowed sites](api.md#everyday-mode), or one isola never opens.
+- `blocked: this session may not open "https://..."`: the page tried to open an address outside the session's [allowed sites](api.md#restricted-mode), or one isola never opens.
 - `the page asked to confirm "Delete?"; the answer was no`: a script dialog. A session answers these itself, normally with no; alerts and prompts are reported too.
 - `the page offered the file "report.pdf"`: a download. A session cannot hand the file over.
 - `now at https://..., which did not load: ERR_CERT_AUTHORITY_INVALID`: the page failed to load, and why.
@@ -109,7 +109,7 @@ An agent should not type a person's password or one-time code, or pay, send and 
 2. The person opens the link, sees the instruction, the current site and the live page, and does the step.
 3. `wait_for_human` returns when the person presses **Done** or **Can't do it**, with the page's url and title.
 
-- The session must be created with `mode: everyday` and `allowed_sites`, so that a person only signs in where certificates are checked and the sites are known. List every site the login uses, including a separate sign-in host.
+- The session must be created with `mode: restricted` and `allowed_sites`, so that a person only signs in where certificates are checked and the sites are known. List every site the login uses, including a separate sign-in host.
 - While the person has the browser, every other tool that looks at or changes the page fails. `session_time`, `wait_for_human` and `close_session` still work.
 - The session is extended to at least 10 minutes when the server's maximum allows it.
 - Anyone with the link controls the browser until the step is finished. Asking again replaces the link.
@@ -121,7 +121,7 @@ An agent can use a password without seeing it. Define the password in the server
 
 `create_session` lists the names a session could use under `secrets`. A secret is filled only when all of this holds; otherwise the tool fails and nothing is filled:
 
-- The session has `mode: everyday` and `allowed_sites`.
+- The session has `mode: restricted` and `allowed_sites`.
 - The page itself, not a frame in it, is on one of the secret's sites over https. The sandbox checks this in the same step that fills the field.
 - The field is a password field.
 

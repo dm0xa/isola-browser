@@ -42,7 +42,7 @@ const PRODUCER_KEEPALIVE_MS = Math.max(16, parseInt(process.env.ISOLA_PRODUCER_K
 const ISOLA_FRAME_SOCK = process.env.ISOLA_FRAME_SOCK || '/run/isola/frame.sock';
 const ISOLA_CTRL_SOCK = process.env.ISOLA_CTRL_SOCK || '/run/isola/ctrl.sock';
 const TOR_ENABLED = isTorEnabled(process.env.TOR_ENABLED);
-// null: no limits, which is every session that is not in everyday mode.
+// null: no limits, which is every session that is not in restricted mode.
 const ALLOWED_SITES = parseSites(process.env.ISOLA_ALLOWED_SITES);
 const BROWSER_THEME = process.env.BROWSER_THEME || 'light';
 

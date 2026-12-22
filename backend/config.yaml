@@ -140,7 +140,7 @@ mcp:
   token: ""
   # Passwords MCP agents may use by name, without seeing them. An agent types
   # {{shop_password}}; isola fills the value into a password field on the listed
-  # sites (and their subdomains) over https, in everyday sessions limited with
+  # sites (and their subdomains) over https, in restricted sessions limited with
   # allowed_sites. Values need at least 8 characters. Every MCP token can use every
   # secret. Do not commit real values: prefer the variable.
   # Env: ISOLA_MCP_SECRETS, a JSON array of the same entries
