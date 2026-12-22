@@ -741,6 +741,7 @@ function broadcastTabs() {
       url: t.win && !t.win.isDestroyed() ? t.win.webContents.getURL() : t.url,
       title: t.win && !t.win.isDestroyed() ? t.win.webContents.getTitle() : '',
       active: t.id === activeTabId,
+      target: t.win && !t.win.isDestroyed() ? t.win.webContents.getOrCreateDevToolsTargetId() : undefined,
       load_error: t.loadError,
       load_errors: t.loadErrors,
     })),

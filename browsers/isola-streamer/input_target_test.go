@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -200,5 +201,58 @@ func TestAlignTargetSkipsUnattachableActiveTab(t *testing.T) {
 	}
 	if got := preferredTarget(c); got != unattachable {
 		t.Errorf("preferred target = %q, want %q (must stay armed for the next reconnect)", got, unattachable)
+	}
+}
+
+// A new tab has no URL yet, and may share one with another tab, so input follows
+// the exact target, and an agent's request waits until it does.
+func TestRequestsWaitForTheActiveTab(t *testing.T) {
+	const same = "https://shop.example/"
+	srv, _ := fakeCDP(t, []fakePage{
+		{path: "/devtools/page/AAA", url: same},
+		{path: "/devtools/page/BBB", url: ""},
+		{path: "/devtools/page/CCC", url: same},
+	})
+	c := newCDPClient()
+	c.baseURL = srv.URL
+	prevClient := cdpClient
+	cdpClient = c
+	defer func() { cdpClient = prevClient }()
+	restore := withTabs(nil, -1)
+	defer restore()
+	go c.Start()
+
+	tab := func(id int, url, target string, active bool) tabInfo {
+		return tabInfo{ID: id, URL: url, Target: target, Active: active}
+	}
+	call := func() (bound string, code int) {
+		rec := httptest.NewRecorder()
+		onActiveTab(func(http.ResponseWriter, *http.Request) {
+			c.mu.Lock()
+			bound = c.attachedTarget[strings.LastIndex(c.attachedTarget, "/")+1:]
+			c.mu.Unlock()
+		})(rec, httptest.NewRequest(http.MethodGet, "/snapshot", nil))
+		return bound, rec.Code
+	}
+
+	applyTabsState([]tabInfo{tab(1, same, "AAA", true)})
+	if got, _ := call(); got != "AAA" {
+		t.Fatalf("first tab: bound to %q", got)
+	}
+	applyTabsState([]tabInfo{tab(1, same, "AAA", false), tab(2, "", "BBB", true)})
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		applyTabsState([]tabInfo{tab(1, same, "AAA", false), tab(2, "https://new.example/", "BBB", true)})
+	}()
+	if got, _ := call(); got != "BBB" || activeTab().URL == "" {
+		t.Errorf("new tab without a URL: bound to %q, url %q", got, activeTab().URL)
+	}
+	applyTabsState([]tabInfo{tab(1, same, "AAA", false), tab(3, same, "CCC", true)})
+	if got, _ := call(); got != "CCC" {
+		t.Errorf("second tab on the same URL: bound to %q", got)
+	}
+	applyTabsState([]tabInfo{tab(4, same, "GONE", true)})
+	if got, code := call(); got != "" || code != http.StatusServiceUnavailable {
+		t.Errorf("tab that cannot be reached: ran on %q, code %d", got, code)
 	}
 }

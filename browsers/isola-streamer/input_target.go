@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"net/http"
 	"strings"
 	"time"
 )
@@ -40,6 +41,13 @@ func startInputTargetWatchdog() {
 		defer t.Stop()
 		for range t.C {
 			if cdpClient == nil {
+				continue
+			}
+			if id := activeTab().Target; id != "" {
+				if cdpClient.Available() && !cdpClient.BoundTo(id) {
+					log.Printf("input: realign to target %s", id)
+					cdpClient.FollowTarget(id)
+				}
 				continue
 			}
 			active := activeTabURL()
@@ -84,10 +92,37 @@ func attachedTargetURL() string {
 // landing in a tab the viewer cannot see. Unknown on either side reports true —
 // this is a diagnostic, not a gate, and must not cry wolf.
 func inputTargetOK() bool {
+	if id := activeTab().Target; id != "" && cdpClient != nil {
+		return !cdpClient.Available() || cdpClient.BoundTo(id)
+	}
 	target := attachedTargetURL()
 	active := activeTabURL()
 	if target == "" || active == "" {
 		return true
 	}
 	return matchTabURL(target, active)
+}
+
+// activeTabWait is how long an agent's call waits for a tab that just became
+// active: for input to reach it, and for its first page to arrive.
+const activeTabWait = 2500 * time.Millisecond
+
+// onActiveTab holds a request until the client is bound to the active tab, so an
+// agent told that a new tab is active never reads or clicks the one before it.
+func onActiveTab(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		for deadline := time.Now().Add(activeTabWait); cdpClient != nil; time.Sleep(20 * time.Millisecond) {
+			tab := activeTab()
+			bound := tab.Target == "" || cdpClient.BoundTo(tab.Target)
+			late := time.Now().After(deadline)
+			if bound && (late || tab.Target == "" || tab.URL != "" || tab.LoadError != "") {
+				break
+			}
+			if late {
+				http.Error(w, "the active tab is not ready yet; try again", http.StatusServiceUnavailable)
+				return
+			}
+		}
+		next(w, r)
+	}
 }

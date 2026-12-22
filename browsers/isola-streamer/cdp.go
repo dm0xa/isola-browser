@@ -41,6 +41,9 @@ type CDPClient struct {
 	// preferredURL (when set) makes connect() attach to the page target
 	// matching this URL prefix — the active tab in multi-tab mode.
 	preferredURL string
+	// preferredID, when set, is the exact target to attach to and wins over
+	// preferredURL.
+	preferredID string
 	// preferredSetAt: for a short window after a tab switch, connect() retries rather than fall back to a wrong tab.
 	preferredSetAt time.Time
 
@@ -100,6 +103,34 @@ func (c *CDPClient) SetPreferredTarget(urlPrefix string) {
 	c.mu.Unlock()
 }
 
+// FollowTarget binds input to the target with this id, reattaching unless it is
+// the one already bound.
+func (c *CDPClient) FollowTarget(id string) {
+	c.mu.Lock()
+	if c.preferredID != id {
+		c.preferredID = id
+		c.preferredSetAt = time.Now()
+	}
+	bound := c.connected && isTarget(c.attachedTarget, id)
+	c.mu.Unlock()
+	if !bound {
+		c.ForceReconnect()
+	}
+}
+
+// BoundTo reports whether input reaches the target with this id right now.
+func (c *CDPClient) BoundTo(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.connected && c.conn != nil && isTarget(c.attachedTarget, id)
+}
+
+// isTarget reports whether a debugger URL (ws://host/devtools/page/<id>) is the
+// target with this id.
+func isTarget(debuggerURL, id string) bool {
+	return id != "" && strings.HasSuffix(debuggerURL, "/"+id)
+}
+
 // ForceReconnect drops the current CDP connection and nudges the Start loop
 // to reattach immediately (honouring SetPreferredTarget).
 func (c *CDPClient) ForceReconnect() {
@@ -137,7 +168,7 @@ func (c *CDPClient) waitReconnectDelay(d time.Duration) {
 // when the browser is genuinely unreachable.
 func (c *CDPClient) connectRetryDelay() time.Duration {
 	c.mu.Lock()
-	preferred := c.preferredURL
+	preferred := c.preferredURL + c.preferredID
 	setAt := c.preferredSetAt
 	c.mu.Unlock()
 	if preferred != "" && time.Since(setAt) < preferredRetryWindow {
@@ -323,7 +354,7 @@ func (c *CDPClient) connect() error {
 	}
 
 	c.mu.Lock()
-	preferred := c.preferredURL
+	preferred, preferredID := c.preferredURL, c.preferredID
 	setAt := c.preferredSetAt
 	c.mu.Unlock()
 
@@ -341,7 +372,7 @@ func (c *CDPClient) connect() error {
 		if strings.HasPrefix(t.URL, "devtools://") {
 			continue
 		}
-		if preferred != "" && strings.HasPrefix(t.URL, preferred) {
+		if isTarget(t.WebSocketDebuggerURL, preferredID) || (preferredID == "" && preferred != "" && strings.HasPrefix(t.URL, preferred)) {
 			wsURL, targetURL = t.WebSocketDebuggerURL, t.URL
 			break
 		}
@@ -350,16 +381,18 @@ func (c *CDPClient) connect() error {
 		}
 	}
 	if wsURL == "" {
-		if preferred != "" && time.Since(setAt) < preferredRetryWindow {
+		if preferred+preferredID != "" && time.Since(setAt) < preferredRetryWindow {
 			// Expected target not listed yet: retry rather than send clicks to the wrong tab.
-			return fmt.Errorf("preferred target %q not in /json/list yet, retrying", preferred)
+			return fmt.Errorf("preferred target %q %s not in /json/list yet, retrying", preferred, preferredID)
 		}
 		wsURL = fallback
 	}
 	if wsURL == "" {
 		return fmt.Errorf("no page target in json/list")
 	}
-	if preferred != "" && !strings.HasPrefix(targetURL, preferred) {
+	if preferredID != "" && !isTarget(wsURL, preferredID) {
+		log.Printf("cdp: preferred target %s missing, fallback %q", preferredID, targetURL)
+	} else if preferredID == "" && preferred != "" && !strings.HasPrefix(targetURL, preferred) {
 		// The preferred (active-tab) target is not in /json/list. We are about
 		// to bind somewhere else, and input_target.go must notice — otherwise
 		// clicks and keystrokes go to a page the viewer cannot see.

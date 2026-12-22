@@ -6,45 +6,6 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
-### Changed
-
-- The network panel updates about three times faster once the capture window is
-  full, and the viewer no longer redraws for it while it is closed.
-- The network tab is less crowded: method, status and type filters fold behind a
-  "filters" button, and the docked panel shows only the main columns. Click a row
-  for the SHA-1 and source IP, or open the panel in a new tab for every column.
-- Sessions that expire or go idle together are ended side by side, up to four at
-  a time, so their slots free up sooner.
-- A launch can be cancelled, and shows how long it has been running once it takes
-  more than a few seconds. A failed launch offers "Try again" and "Edit address"
-  with your settings kept.
-- "End session?" is spelled out while the button waits for its second click.
-
-### Fixed
-
-- Resizing the window no longer covers the page with the loading screen, and
-  sparse pages (search, sign-in) come back in about 0.2 s instead of 3 s. This
-  also makes launching onto such a page faster. The 0.2 s needs the new sandbox
-  image.
-- Sharing, restarting, extending and turning on audio say when they fail. A
-  copied share link is confirmed, and is shown for manual copying when the
-  browser blocks the clipboard, as on plain-http hosts.
-- When a session's time runs out, the start page says so and keeps the address.
-- Holding Backspace, an arrow or a letter in the viewer repeats the key.
-- An open row in the network panel stays open when new requests arrive.
-- The viewer no longer gives up after five reconnects spread over a long
-  session, no longer reconnects after you end the session, and keeps audio on
-  after a reconnect.
-- Extending a session extends its share links, which used to stop working at the
-  session's original deadline.
-- Revoking a share link only works for links of the session you own.
-- A backend restart keeps a session when the container runtime gives no clear
-  answer about its container.
-- A session launched during the orphan sweep no longer risks losing its
-  container.
-- `viewer_count` stays correct when a viewer watches for more than an hour, and
-  after a restart.
-
 ## [1.12.0] - 2026-12-22
 
 **Update the backend and the sandbox image together.** Everyday mode, the new
@@ -91,6 +52,17 @@ content instead of adding to it.
   the response stream every 30 seconds, so a proxy with an idle timeout is less
   likely to drop a slow `create_session`. This comes with the MCP Go SDK update
   to 1.9.0.
+- The network panel updates about three times faster once the capture window is
+  full, and the viewer no longer redraws for it while it is closed.
+- The network tab is less crowded: method, status and type filters fold behind a
+  "filters" button, and the docked panel shows only the main columns. Click a row
+  for the SHA-1 and source IP, or open the panel in a new tab for every column.
+- Sessions that expire or go idle together are ended side by side, up to four at
+  a time, so their slots free up sooner.
+- A launch can be cancelled, and shows how long it has been running once it takes
+  more than a few seconds. A failed launch offers "Try again" and "Edit address"
+  with your settings kept.
+- "End session?" is spelled out while the button waits for its second click.
 
 ### Fixed
 
@@ -109,6 +81,32 @@ content instead of adding to it.
   and answered `ok`, and `snapshot` and `read_page` showed an empty page.
 - MCP `snapshot` shows whether a checkbox or radio button is checked, which
   option or tab is selected, and what is disabled.
+- MCP tools act on a new tab as soon as it is reported open. For up to two
+  seconds they still read and clicked the tab before it. Needs the new sandbox
+  image.
+- MCP `type` no longer reports the field's old value now and then.
+- Resizing the window no longer covers the page with the loading screen, and
+  sparse pages (search, sign-in) come back in about 0.2 s instead of 3 s. This
+  also makes launching onto such a page faster. The 0.2 s needs the new sandbox
+  image.
+- Sharing, restarting, extending and turning on audio say when they fail. A
+  copied share link is confirmed, and is shown for manual copying when the
+  browser blocks the clipboard, as on plain-http hosts.
+- When a session's time runs out, the start page says so and keeps the address.
+- Holding Backspace, an arrow or a letter in the viewer repeats the key.
+- An open row in the network panel stays open when new requests arrive.
+- The viewer no longer gives up after five reconnects spread over a long
+  session, no longer reconnects after you end the session, and keeps audio on
+  after a reconnect.
+- Extending a session extends its share links, which used to stop working at the
+  session's original deadline.
+- Revoking a share link only works for links of the session you own.
+- A backend restart keeps a session when the container runtime gives no clear
+  answer about its container.
+- A session launched during the orphan sweep no longer risks losing its
+  container.
+- `viewer_count` stays correct when a viewer watches for more than an hour, and
+  after a restart.
 
 ## [1.11.1] - 2026-12-22
 
