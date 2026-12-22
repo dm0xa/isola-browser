@@ -109,6 +109,7 @@ func setupMux(port string, wsHandler http.HandlerFunc) (net.Listener, error) {
 	mux.HandleFunc("/links", onActiveTab(linksHandler))
 	mux.HandleFunc("/snapshot", onActiveTab(snapshotHandler))
 	mux.HandleFunc("/screenshot", onActiveTab(screenshotHandler))
+	mux.HandleFunc("/screenshot.png", onActiveTab(screenshotPNGHandler))
 	mux.HandleFunc("/click", onActiveTab(mcpClickHandler))
 	mux.HandleFunc("/hover", onActiveTab(mcpHoverHandler))
 	mux.HandleFunc("/type", onActiveTab(mcpTypeHandler))

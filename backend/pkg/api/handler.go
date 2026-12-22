@@ -133,6 +133,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		r.Post("/sessions/{id}/audio", h.ToggleAudio)
 		r.Post("/sessions/{id}/seed", h.ApplySessionSeed)
 		r.Get("/sessions/{id}/graph.png", h.GetResourceGraph)
+		r.Get("/sessions/{id}/screenshot.png", h.GetScreenshot)
 		r.Get("/sessions/{id}/intel", h.GetSessionIntel)
 		r.Post("/sessions/{id}/capture/start", h.StartCapture)
 		r.Post("/sessions/{id}/capture/stop", h.StopCapture)
@@ -2046,6 +2047,8 @@ func errorMessageForCode(code string) string {
 	switch code {
 	case "internal_error":
 		return "An internal error occurred"
+	case "screenshot_failed":
+		return "The sandbox could not take the picture. Try again; a session on an older sandbox image cannot take one"
 	case "invalid_session_id":
 		return "Invalid session ID format"
 	case "session_not_found":

@@ -16,6 +16,7 @@ const stream = {
   disconnect: vi.fn(),
   setAudioMuted: vi.fn(),
   setTabBarHost: vi.fn(),
+  setScreenshotHandler: vi.fn(),
   recoverRenderer: vi.fn(),
 };
 vi.mock('../hooks/useIsolaStream', () => ({ useIsolaStream: () => stream }));

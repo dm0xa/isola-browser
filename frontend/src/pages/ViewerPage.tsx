@@ -14,6 +14,7 @@ import { endLaunch, setLaunchStatus, useLaunchProgress } from '../lib/launchProg
 import { useSessionTimer } from './viewer/useSessionTimer';
 import { useFullscreen } from './viewer/useFullscreen';
 import { useCaptureRecording } from '../hooks/useCaptureRecording';
+import { saveScreenshot } from '../lib/screenshot';
 import { getArchiveKey } from '../lib/captureApi';
 import { useIsolaMonitorEvents } from './viewer/useIsolaMonitorEvents';
 import { ViewerToolbar } from './viewer/ViewerToolbar';
@@ -60,9 +61,9 @@ export default function ViewerPage() {
     else next.set('debug', '1');
     setSearchParams(next, { replace: true });
   };
-  const [notice, setNotice] = useState<{ text: string; error?: boolean; link?: string } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; error?: boolean; pending?: boolean; link?: string } | null>(null);
   useEffect(() => {
-    if (!notice || notice.error) return;
+    if (!notice || notice.error || notice.pending) return;
     const t = setTimeout(() => setNotice(null), 2500);
     return () => clearTimeout(t);
   }, [notice]);
@@ -326,6 +327,23 @@ export default function ViewerPage() {
   useEffect(() => {
     isolaRef.current.setTabBarHost(isFullscreen ? tabBarSlotRef.current : null);
   }, [isFullscreen]);
+
+  // The right-click menu's screenshot icons; a watcher has no session token.
+  useEffect(() => {
+    if (!id || viewOnly || shadow) return;
+    const stream = isolaRef.current;
+    let busy = false;
+    stream.setScreenshotHandler((wholePage) => {
+      if (busy) return;
+      busy = true;
+      setNotice({ text: wholePage ? 'Saving the whole page…' : 'Saving a screenshot…', pending: true });
+      saveScreenshot(id, sessionTokenRef.current || getSessionToken(id) || '', wholePage)
+        .then(({ text, partial }) => setNotice({ text, error: partial }))
+        .catch((err) => setNotice({ text: `No screenshot: ${apiErrorText(err, 'try again')}`, error: true }))
+        .finally(() => { busy = false; });
+    });
+    return () => stream.setScreenshotHandler(null);
+  }, [id, viewOnly, shadow]);
 
   // Match the sandbox viewport to the contain-fitted box: ask the backend to
   // reshape the sandbox (encoder-replacing, so debounced; skipped while the

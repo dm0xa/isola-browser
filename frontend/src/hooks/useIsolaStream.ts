@@ -32,6 +32,7 @@ import {
   resetWcDecoder,
   setupWebCodecsVideoPath,
 } from './isola/webCodecsVideoPath';
+import { buildContextMenu, placeContextMenu, SCREENSHOT_ICON, WHOLE_PAGE_ICON } from './isola/contextMenu';
 import { isPlaceholderUrl, seedForActiveTab, shouldCarryUrlEdit, shouldSkipTabBarRebuild, tabLabels } from './isola/addressBar';
 import { isSessionTerminated } from './isola/sessionLiveness';
 import type { IsolaStreamMetrics } from './isola/streamMetrics';
@@ -488,6 +489,8 @@ export function useIsolaStream(defaultTargetUrl?: string) {
   const menuCleanupRef = useRef<(() => void) | null>(null);
   const wcContainerRef = useRef<HTMLElement | null>(null);
   const wcViewOnlyRef = useRef(false);
+  // Set by the owner's viewer only; without it the menu offers no screenshots.
+  const screenshotRef = useRef<((wholePage: boolean) => void) | null>(null);
   const hoverURLRef = useRef(''); // last link under the pointer (from cursor broadcast)
   // Remote cursor shape; only "text" drags take the DOM select_range path.
   const remoteCursorRef = useRef('default');
@@ -837,47 +840,21 @@ export function useIsolaStream(defaultTargetUrl?: string) {
     hideContextMenu();
 
     const pal = TABBAR_PALETTE[themeRef.current];
-    const menu = document.createElement('div');
-    menu.style.position = 'fixed';
-    menu.style.left = `${clientX}px`;
-    menu.style.top = `${clientY}px`;
-    menu.style.zIndex = '9999';
-    menu.style.minWidth = '160px';
-    menu.style.background = pal.menuBg;
-    menu.style.border = `1px solid ${pal.menuBorder}`;
-    menu.style.borderRadius = '8px';
-    menu.style.padding = '4px';
-    menu.style.boxShadow = pal.menuShadow;
-    menu.style.fontFamily = 'system-ui, sans-serif';
-    menu.style.fontSize = '13px';
-    menu.style.color = pal.menuText;
-
-    const item = (label: string, action: () => void) => {
-      const el = document.createElement('div');
-      el.textContent = label;
-      el.style.padding = '7px 12px';
-      el.style.borderRadius = '5px';
-      el.style.cursor = 'pointer';
-      el.onmouseenter = () => { el.style.background = pal.menuItemHoverBg; };
-      el.onmouseleave = () => { el.style.background = 'transparent'; };
-      el.onmousedown = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        hideContextMenu();
-        action();
-      };
-      menu.appendChild(el);
-    };
-
-    item('Copy', () => sendCtrl({ type: 'get_selection' }));
-    item('Paste', () => { void pasteToRemote(); });
-    item('Select all', () => sendCtrl({ type: 'chord', combo: 'ctrl+a' }));
-    if (hoverURLRef.current) {
-      const u = hoverURLRef.current;
-      item('Open link in new tab', () => sendCtrl({ type: 'tab_new', url: u }));
-    }
-
+    const items = [
+      { label: 'Copy', run: () => sendCtrl({ type: 'get_selection' }) },
+      { label: 'Paste', run: () => { void pasteToRemote(); } },
+      { label: 'Select all', run: () => sendCtrl({ type: 'chord', combo: 'ctrl+a' }) },
+    ];
+    const link = hoverURLRef.current;
+    if (link) items.push({ label: 'Open link in new tab', run: () => sendCtrl({ type: 'tab_new', url: link }) });
+    const shoot = screenshotRef.current;
+    const icons = shoot ? [
+      { label: 'Save screenshot', svg: SCREENSHOT_ICON, run: () => shoot(false) },
+      { label: 'Save whole page', svg: WHOLE_PAGE_ICON, run: () => shoot(true) },
+    ] : [];
+    const menu = buildContextMenu(pal, items, icons, hideContextMenu);
     document.body.appendChild(menu);
+    placeContextMenu(menu, clientX, clientY);
     menuRef.current = menu;
 
     const close = (e: Event) => {
@@ -1360,6 +1337,10 @@ export function useIsolaStream(defaultTargetUrl?: string) {
     tabBarHostRef.current = el;
     if (tabbarRef.current) rebuildTabBar(lastTabsRef.current);
   }, [rebuildTabBar]);
+
+  const setScreenshotHandler = useCallback((fn: ((wholePage: boolean) => void) | null) => {
+    screenshotRef.current = fn;
+  }, []);
 
   const doConnect = useCallback((
     streamWsUrl: string,
@@ -2746,5 +2727,6 @@ export function useIsolaStream(defaultTargetUrl?: string) {
     setQuality,
     recoverRenderer,
     setTabBarHost,
+    setScreenshotHandler,
   };
 }
