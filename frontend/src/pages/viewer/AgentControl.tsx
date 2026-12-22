@@ -149,10 +149,7 @@ export function AgentControl({ agent, inviting, onCloseInvite }: {
             </span>
           </button>
         ))}
-        <div className="mt-1 border-t border-zinc-200 px-4 pb-2 pt-2.5 text-[13px] text-zinc-600 dark:border-gray-800 dark:text-gray-400">
-          Either way it sees what you're signed in to here.
-          {error}
-        </div>
+        {error && <div className="px-4 pb-2">{error}</div>}
       </div>
     </>
   );
