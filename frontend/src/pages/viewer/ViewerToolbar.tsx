@@ -75,7 +75,7 @@ export type ViewerToolbarProps = {
   /** Open the live custom-data dialog (cookies/headers/storage). */
   onOpenSessionData: () => void;
   /** Result of the last session action; failures stay until dismissed. */
-  notice: { text: string; error?: boolean; link?: string } | null;
+  notice: { text: string; error?: boolean; pending?: boolean; link?: string } | null;
   onDismissNotice: () => void;
   handleShare: () => void;
   /** The invited AI agent; null when this viewer cannot invite one. */
@@ -322,7 +322,9 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                   : 'text-emerald-700 ring-emerald-500/40 dark:text-emerald-300'
               }`}
             >
-              {notice.error ? <AlertTriangle size={13} aria-hidden className="shrink-0" /> : <Check size={13} aria-hidden className="shrink-0" />}
+              {notice.error
+                ? <AlertTriangle size={13} aria-hidden className="shrink-0" />
+                : !notice.pending && <Check size={13} aria-hidden className="shrink-0" />}
               <span className={notice.link ? 'whitespace-nowrap' : ''}>{notice.text}</span>
               {notice.link && (
                 <input

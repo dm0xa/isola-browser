@@ -95,6 +95,8 @@ docker compose logs -f
 1. On the landing page, enter a URL and start a session. isola creates a container, starts the browser and connects the stream.
 2. The gear icon next to **Open →** has resolution, browser and **Tor** settings. When Tor is on, a purple `Tor` chip shows in the footer next to the backend status dot, and a purple glow shows behind the logo. The setting is remembered for the next launch.
 3. The viewer shows the live page and a toolbar with **End**, **extend**, resolution, audio and share link controls. With [MCP](automation.md) on, **Invite an agent** lets an AI agent [join the session](automation.md#inviting-an-agent-into-your-session). A session started through Tor has a `Tor · <country>` badge after its short id, showing the exit relay the circuit actually uses (hover for the IP).
+
+   Right-click the page for **Copy**, **Paste**, **Select all** and, on a link, **Open link in new tab**. The two icons below them save a PNG: what is visible now, or the whole page from top to bottom (up to 20,000 pixels). A whole-page picture scrolls the page for a moment and puts it back.
 4. Sessions have a time limit (see [`session` in Configuration](configuration.md#session)). The default is 10 minutes. You can extend it in 5-minute steps up to 30 minutes.
 5. Closing a session deletes its container. Nothing is kept unless you recorded its downloads (below).
 

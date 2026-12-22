@@ -573,6 +573,26 @@ var openAPISpec = []byte(`{
         }
       }
     },
+    "/api/sessions/{id}/screenshot.png": {
+      "get": {
+        "tags": ["Sessions"],
+        "summary": "Take a picture of the active tab",
+        "description": "A PNG of the visible part of the page, or of the whole page with full_page=1. A whole-page picture scrolls through the page first, so that content which loads on scroll is there, and then puts it back; it is at most 20000 pixels high. Never cached. Requires owner authorization (X-Session-Token).",
+        "operationId": "getScreenshot",
+        "security": [{ "sessionToken": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "Session ID" },
+          { "name": "full_page", "in": "query", "schema": { "type": "string", "enum": ["0", "1"], "default": "0" }, "description": "Capture the whole page" }
+        ],
+        "responses": {
+          "200": { "description": "PNG image", "headers": { "X-Isola-Screenshot-Note": { "schema": { "type": "string", "enum": ["cut", "inner_scroll"] }, "description": "Why a whole-page picture is incomplete: the page is higher than the limit, or it scrolls inside one of its elements" } }, "content": { "image/png": { "schema": { "type": "string", "format": "binary" } } } },
+          "403": { "description": "Not authorized", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Session not found or no longer active", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "409": { "description": "Session container is not ready (session is still starting)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "502": { "description": "The sandbox could not take the picture (screenshot_failed)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
     "/api/sessions/{id}/graph.png": {
       "get": {
         "tags": ["Sessions"],

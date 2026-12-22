@@ -120,11 +120,42 @@ func fullPageScreenshot(w http.ResponseWriter, r *http.Request, format string, q
 }
 
 func capturePage(offset int, format string, quality int) (*pageShot, error) {
+	grab, err := grabPage(offset, pageShotPartHeight*pageShotMaxParts)
+	if err != nil {
+		return nil, err
+	}
+	img, err := png.Decode(bytes.NewReader(grab.png))
+	if err != nil {
+		return nil, fmt.Errorf("decode page picture: %w", err)
+	}
+	parts, err := cutPageShot(img, offset, format, quality)
+	if err != nil {
+		return nil, err
+	}
+	shot := &pageShot{
+		Format: format, MIME: "image/" + format, Width: img.Bounds().Dx(),
+		PageHeight: grab.pageHeight, Parts: parts, InnerScroll: grab.innerScroll,
+	}
+	if grab.end < grab.pageHeight {
+		shot.NextOffset = grab.end
+	}
+	return shot, nil
+}
+
+// pageGrab is one picture of the page from an offset down to end.
+type pageGrab struct {
+	png             []byte
+	pageHeight, end int
+	innerScroll     bool
+}
+
+// grabPage captures up to span rows of the page and puts the page back where it
+// was. The caller holds pageShotMu.
+func grabPage(offset, span int) (*pageGrab, error) {
 	client := cdpClient
 	if client == nil || !client.Available() {
 		return nil, errCDPUnavailable
 	}
-	span := pageShotPartHeight * pageShotMaxParts
 
 	// A page that breaks the script is still captured as it stands.
 	var was struct {
@@ -171,22 +202,70 @@ func capturePage(offset int, format string, quality int) (*pageShot, error) {
 	if err := json.Unmarshal(res, &data); err != nil {
 		return nil, err
 	}
-	img, err := png.Decode(bytes.NewReader(data.Data))
-	if err != nil {
-		return nil, fmt.Errorf("decode page picture: %w", err)
+	return &pageGrab{png: data.Data, pageHeight: height, end: offset + rows, innerScroll: was.Inner}, nil
+}
+
+// personShotMaxHeight bounds a picture for a person, which stays in one piece.
+// It is the tallest one this keeps in memory: 1920 pixels wide, about 150 MB.
+const personShotMaxHeight = 20000
+
+// Values of screenshotNoteHeader: why a whole-page picture is not all there.
+const (
+	screenshotNoteHeader = "X-Isola-Screenshot-Note"
+	noteCut              = "cut"
+	noteInnerScroll      = "inner_scroll"
+)
+
+// screenshotPNGHandler answers GET /screenshot.png with one PNG, for the viewer:
+// the visible part, or with full_page=1 the whole page.
+func screenshotPNGHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
 	}
-	parts, err := cutPageShot(img, offset, format, quality)
-	if err != nil {
-		return nil, err
+	defer holdProducerCapture()()
+
+	var picture []byte
+	if r.URL.Query().Get("full_page") == "1" {
+		pageShotMu.Lock()
+		defer pageShotMu.Unlock()
+		if r.Context().Err() != nil {
+			return
+		}
+		grab, err := grabPage(0, personShotMaxHeight)
+		if err != nil {
+			writeScreenshotError(w, err)
+			return
+		}
+		switch {
+		case grab.end < grab.pageHeight:
+			w.Header().Set(screenshotNoteHeader, noteCut)
+		case grab.innerScroll:
+			w.Header().Set(screenshotNoteHeader, noteInnerScroll)
+		}
+		picture = grab.png
+	} else {
+		raw, err := captureScreenshotWithRetry(map[string]interface{}{
+			"format": "png", "fromSurface": true, "captureBeyondViewport": false,
+		}, screenshotRetryBudget)
+		var parsed struct {
+			Data []byte `json:"data"`
+		}
+		if err == nil {
+			err = json.Unmarshal(raw, &parsed)
+		}
+		if err == nil && len(parsed.Data) == 0 {
+			err = errors.New("empty picture")
+		}
+		if err != nil {
+			writeScreenshotError(w, err)
+			return
+		}
+		picture = parsed.Data
 	}
-	shot := &pageShot{
-		Format: format, MIME: "image/" + format, Width: img.Bounds().Dx(),
-		PageHeight: height, Parts: parts, InnerScroll: was.Inner,
-	}
-	if next := offset + rows; next < height {
-		shot.NextOffset = next
-	}
-	return shot, nil
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Content-Length", strconv.Itoa(len(picture)))
+	_, _ = w.Write(picture)
 }
 
 // pageSize is the visible width, without the scrollbar, and the full height.

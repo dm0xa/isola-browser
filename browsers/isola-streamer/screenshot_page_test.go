@@ -177,9 +177,39 @@ func agentScreenshots(t *testing.T, base string, eval func(string) string) {
 		t.Errorf("offset past the end: %d %.100s, want 400", code, out)
 	}
 
+	// A person gets one PNG.
+	picture := func(query string) (image.Rectangle, string) {
+		t.Helper()
+		resp, err := http.Get(base + "/screenshot.png" + query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		img, format, err := image.Decode(resp.Body)
+		if err != nil || format != "png" || resp.Header.Get("Content-Type") != "image/png" {
+			t.Fatalf("screenshot.png%s: %d %s %v", query, resp.StatusCode, format, err)
+		}
+		return img.Bounds(), resp.Header.Get(screenshotNoteHeader)
+	}
+	if b, note := picture("?full_page=1"); b.Dy() != 9000 || note != "" {
+		t.Errorf("whole page in one picture: %v, note %q", b, note)
+	}
+	if b, note := picture(""); strconv.Itoa(b.Dy()) != eval(`String(innerHeight)`) || note != "" {
+		t.Errorf("visible part: %v, note %q", b, note)
+	}
+	a.eventually("scroll position kept", `String(scrollY)`, "3000")
+	eval(`(() => { const d = document.createElement('div'); d.style.height = '15000px'; document.body.append(d); return 'ok'; })()`)
+	if b, note := picture("?full_page=1"); b.Dy() != personShotMaxHeight || note != noteCut {
+		t.Errorf("a very long page: %v, note %q", b, note)
+	}
+
 	eval(`(() => { document.body.innerHTML = '<div style="height:100vh;overflow:auto"><div style="height:4000px">app</div></div>'; return 'ok'; })()`)
 	if shot := take(""); !shot.InnerScroll || len(shot.Parts) != 1 {
 		t.Errorf("page scrolling inside an element: inner=%v parts=%d", shot.InnerScroll, len(shot.Parts))
+	}
+
+	if _, note := picture("?full_page=1"); note != noteInnerScroll {
+		t.Errorf("page scrolling inside an element: note %q", note)
 	}
 
 	// An unwatched page is drawn once a second; a picture must not wait for that.

@@ -25,6 +25,7 @@ Base URL for a local deployment: `http://localhost:8080`.
 | `POST` | `/api/sessions/{id}/audio` | session | Turn audio on or off. |
 | `POST` | `/api/sessions/{id}/seed` | session | Send cookies, request headers and web storage to the running page. |
 | `GET` | `/api/sessions/{id}/graph.png` | session | Draw the session's requests as a PNG graph (`theme`, `direction`, `expand`, `type`, `failed`, `scale`, `width`, `height`, `origin`, `caption`). |
+| `GET` | `/api/sessions/{id}/screenshot.png` | session | A PNG of the visible part of the page, or of the [whole page](#screenshot) with `full_page=1`. |
 | `GET` | `/api/sessions/{id}/intel` | session | Recon for a host: passive DNS/ASN lookups and/or limited active probes (`host`, `ips`, `mode`, `checks`). |
 | `GET` | `/api/sessions/{id}/network` | session | The network log: every request with headers, TLS verdict, redirects and tracker labels (`type`, `host_contains`, `url_contains`, `limit`). Same data as MCP `get_network`. |
 | `DELETE` | `/api/sessions/{id}` | session | End the session. |
@@ -262,6 +263,14 @@ curl -s "http://localhost:8080/api/sessions/$ID/network?type=Script&url_contains
 ```
 
 The viewer shows the same data in the **Analysis** panel. The MCP tools `get_headers`, `get_posture`, `get_redirects`, `get_trackers` and `get_links` return parts of this log in a more convenient form.
+
+## Screenshot
+
+`GET /api/sessions/{id}/screenshot.png` returns what the active tab shows as a PNG. The viewer's right-click menu uses it. With `full_page=1` the picture holds the whole page: the sandbox scrolls through it first, so that content which loads on scroll is there, and then puts the page back where it was. It is never cached.
+
+A whole-page picture can be incomplete. The `X-Isola-Screenshot-Note` header then says why: `cut` means the page is higher than the limit of 20,000 pixels, and `inner_scroll` means the page scrolls inside one of its own elements, so only the visible part is there.
+
+`502 screenshot_failed` means the sandbox could not take the picture, for example because its image is older than this feature.
 
 ## Resource graph image
 

@@ -8,7 +8,7 @@ publishes the section matching the tag.
 
 **Update the backend and the sandbox image together.** With an older image,
 captcha requests get no input, an invited agent cannot read the network log, and
-full-page screenshots are refused.
+screenshots from the viewer and full-page screenshots fail.
 
 ### Added
 
@@ -25,6 +25,10 @@ full-page screenshots are refused.
   sentence that wakes it up.
 - `wait_for_human` tells the agent whether you have opened the link, are working
   on it, or left.
+- **Save a screenshot from the viewer.** The right-click menu has two small icons
+  below its text items: one saves what is visible as a PNG, the other the whole
+  page from top to bottom. The same pictures are at
+  `GET /api/sessions/{id}/screenshot.png`, with `full_page=1` for the whole page.
 - **MCP `screenshot` can capture the whole page.** `full_page: true` returns it
   from top to bottom in up to 5 images of 1400 pixels each, including content
   that loads on scroll, and puts the page back where it was. A longer page ends
