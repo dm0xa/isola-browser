@@ -8,6 +8,9 @@ publishes the section matching the tag.
 
 ### Security
 
+- The sandbox browser moves from Chromium 156.0.8078.49 to 156.0.8078.159
+  (Electron 45.1.0 to 45.8.2), which brings in the Chromium security fixes
+  published since late October. Pull or rebuild the sandbox image to get them.
 - The local dev stack (`deploy/docker-compose.yml`, `just up-dev`) publishes
   nginx on `127.0.0.1:80` instead of every interface. nginx forwards to the Vite
   dev server, so other machines on the network could reach it.

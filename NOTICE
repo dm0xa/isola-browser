@@ -70,7 +70,7 @@ Chromium's `LICENSES.chromium.html` for the full set.
 
 | Package | Range | License | Copyright |
 |---|---|---|---|
-| `electron` | `45.6.1` | MIT | Copyright (c) Electron contributors; Copyright (c) 2013-2020 GitHub Inc. |
+| `electron` | `45.8.2` | MIT | Copyright (c) Electron contributors; Copyright (c) 2013-2020 GitHub Inc. |
 
 ## 4. Frontend — npm runtime dependencies
 
