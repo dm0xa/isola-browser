@@ -12,6 +12,8 @@
 // connection, a DNS failure, or a blocked URL must reach the user unchanged.
 
 const ADDRESS_UNREACHABLE = -106;
+// Another navigation or a download took over; the page itself did not fail.
+const ERR_ABORTED = -3;
 const RETRY_WINDOW_MS = 5000;
 
 function shouldRetryLoad({ code, isMainFrame, url, lastRetry, now = Date.now() }) {
@@ -25,4 +27,4 @@ function shouldRetryLoad({ code, isMainFrame, url, lastRetry, now = Date.now() }
   return true;
 }
 
-module.exports = { ADDRESS_UNREACHABLE, RETRY_WINDOW_MS, shouldRetryLoad };
+module.exports = { ADDRESS_UNREACHABLE, ERR_ABORTED, RETRY_WINDOW_MS, shouldRetryLoad };

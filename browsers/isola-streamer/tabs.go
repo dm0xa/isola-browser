@@ -34,6 +34,11 @@ type tabInfo struct {
 	URL    string `json:"url"`
 	Title  string `json:"title"`
 	Active bool   `json:"active"`
+	// LoadError is why the tab's last page did not load, e.g.
+	// ERR_CERT_AUTHORITY_INVALID. LoadErrors counts them, which tells a new
+	// failure from the one already showing.
+	LoadError  string `json:"load_error,omitempty"`
+	LoadErrors int    `json:"load_errors,omitempty"`
 }
 
 // currentTabID: capture events are attributed to whichever tab was active when they arrived.
@@ -356,12 +361,10 @@ func startTabCtrl() {
 					LastSentMS  int64 `json:"last_sent_ms"`
 					SentTotal   int64 `json:"sent_total"`
 					DedupTotal  int64 `json:"dedup_total"`
-					Tabs        []struct {
-						ID     int    `json:"id"`
-						URL    string `json:"url"`
-						Title  string `json:"title"`
-						Active bool   `json:"active"`
-					} `json:"tabs"`
+					// dialog, download
+					Kind string    `json:"kind"`
+					Text string    `json:"text"`
+					Tabs []tabInfo `json:"tabs"`
 				}
 				if err := dec.Decode(&ev); err != nil {
 					break
@@ -390,14 +393,18 @@ func startTabCtrl() {
 					noteBlocked(ev.URL)
 					continue
 				}
+				if ev.Ev == "dialog" {
+					notePageEvent(pageEvent{Kind: ev.Kind, Text: ev.Text})
+					continue
+				}
+				if ev.Ev == "download" {
+					notePageEvent(pageEvent{Kind: "download", Text: ev.Text})
+					continue
+				}
 				if ev.Ev != "tabs" {
 					continue
 				}
-				tabsOut := make([]tabInfo, 0, len(ev.Tabs))
-				for _, t := range ev.Tabs {
-					tabsOut = append(tabsOut, tabInfo{ID: t.ID, URL: t.URL, Title: t.Title, Active: t.Active})
-				}
-				applyTabsState(tabsOut)
+				applyTabsState(append([]tabInfo{}, ev.Tabs...))
 			}
 
 			tabMu.Lock()

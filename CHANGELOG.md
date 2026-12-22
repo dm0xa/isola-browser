@@ -37,8 +37,8 @@ content instead of adding to it.
   one only into a password field on its own https sites, in everyday sessions
   with `allowed_sites`. Text answers mask it; screenshots cannot.
 - MCP `click`, `hover`, `press_key` and `fill_form` say what the action did: tabs
-  that opened, alerts and dialogs that appeared, addresses that were blocked, or
-  that nothing changed. Like `read_page`, `fill_form` and `hover`, this needs
+  that opened, alerts and dialogs that appeared, `confirm()` boxes and the answer
+  they got, downloads, addresses that were blocked, or that nothing changed. Like `read_page`, `fill_form` and `hover`, this needs
   the matching browser image.
 
 ### Changed
@@ -66,6 +66,10 @@ content instead of adding to it.
   reused. `get_links` or `wait_for` could renumber them, so an older ref clicked
   something else.
 - MCP `type` reports an error when the browser is not attached.
+- MCP tools say when and why a page did not load. `navigate` waited 25 seconds
+  and answered `ok`, and `snapshot` and `read_page` showed an empty page.
+- MCP `snapshot` shows whether a checkbox or radio button is checked, which
+  option or tab is selected, and what is disabled.
 
 ## [1.11.1] - 2026-12-22
 

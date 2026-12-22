@@ -243,6 +243,9 @@ func (c *CDPClient) readPump() {
 				}
 				_ = json.Unmarshal(envelope.Params, &d)
 				log.Printf("input: auto-accepting %s dialog: %.120s", d.Type, d.Message)
+				if d.Type != "beforeunload" {
+					notePageEvent(pageEvent{Kind: d.Type, Text: string([]rune(d.Message)[:min(200, len([]rune(d.Message)))]), Accepted: d.Type == "confirm"})
+				}
 				go func() {
 					_ = c.send("Page.handleJavaScriptDialog", map[string]interface{}{
 						"accept":     true,

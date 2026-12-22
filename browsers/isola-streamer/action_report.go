@@ -27,6 +27,8 @@ type actionReport struct {
 	Opened []tabInfo `json:"opened,omitempty"`
 	// Blocked lists addresses the page tried to open and may not.
 	Blocked []string `json:"blocked,omitempty"`
+	// Events lists script dialogs and downloads.
+	Events []pageEvent `json:"events,omitempty"`
 }
 
 // pageProbe is a cheap fingerprint of what the page shows.
@@ -75,42 +77,56 @@ func currentTabs() []tabInfo {
 	return slices.Clone(runnerTabs)
 }
 
-// noteBlocked records an address the runner refused to open.
-func noteBlocked(url string) {
-	tabMu.Lock()
-	defer tabMu.Unlock()
-	blockedSeq++
-	blockedURLs = append(blockedURLs, blockedURL{blockedSeq, url})
-	if len(blockedURLs) > 20 {
-		blockedURLs = blockedURLs[1:]
-	}
-}
-
-type blockedURL struct {
-	seq int
-	url string
+// pageEvent is something a page did that its picture and text do not show.
+type pageEvent struct {
+	// Kind is alert, confirm, prompt, download or blocked.
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+	// Accepted tells that a confirm was answered yes. The usual answer is no.
+	Accepted bool `json:"accepted,omitempty"`
+	seq      int
 }
 
 var (
-	blockedSeq  int // guarded by tabMu, like the runner's other state
-	blockedURLs []blockedURL
+	pageEventSeq int // guarded by tabMu, like the runner's other state
+	pageEvents   []pageEvent
 )
 
-func blockedSince(seq int) (urls []string, latest int) {
+func notePageEvent(ev pageEvent) {
 	tabMu.Lock()
 	defer tabMu.Unlock()
-	for _, b := range blockedURLs {
-		if b.seq > seq && !slices.Contains(urls, b.url) {
-			urls = append(urls, b.url)
+	pageEventSeq++
+	ev.seq = pageEventSeq
+	pageEvents = append(pageEvents, ev)
+	if len(pageEvents) > 20 {
+		pageEvents = pageEvents[1:]
+	}
+}
+
+// noteBlocked records an address the runner refused to open.
+func noteBlocked(url string) { notePageEvent(pageEvent{Kind: "blocked", Text: url}) }
+
+// pageEventsSince splits what happened after seq into refused addresses, each
+// once, and everything else.
+func pageEventsSince(seq int) (blocked []string, other []pageEvent, latest int) {
+	tabMu.Lock()
+	defer tabMu.Unlock()
+	for _, ev := range pageEvents {
+		switch {
+		case ev.seq <= seq:
+		case ev.Kind != "blocked":
+			other = append(other, ev)
+		case !slices.Contains(blocked, ev.Text):
+			blocked = append(blocked, ev.Text)
 		}
 	}
-	return urls, blockedSeq
+	return blocked, other, pageEventSeq
 }
 
 // reportAction runs act and describes its effect. An error from act means it
 // did not happen, and is returned as is.
 func reportAction(act func() error) (*actionReport, error) {
-	_, seq := blockedSince(0)
+	_, _, seq := pageEventsSince(0)
 	tabs := currentTabs()
 	before, _ := probePage()
 	if err := act(); err != nil {
@@ -120,7 +136,7 @@ func reportAction(act func() error) (*actionReport, error) {
 	for deadline := time.Now().Add(actionWait); ; {
 		time.Sleep(actionPoll)
 		rep.update(before, tabs, seq)
-		if rep.Changed || len(rep.Opened) > 0 || len(rep.Blocked) > 0 {
+		if rep.Changed || len(rep.Opened)+len(rep.Blocked)+len(rep.Events) > 0 {
 			time.Sleep(actionSettle)
 			rep.update(before, tabs, seq)
 			return rep, nil
@@ -132,7 +148,7 @@ func reportAction(act func() error) (*actionReport, error) {
 }
 
 func (rep *actionReport) update(before pageProbe, tabs []tabInfo, seq int) {
-	rep.Blocked, _ = blockedSince(seq)
+	rep.Blocked, rep.Events, _ = pageEventsSince(seq)
 	rep.Opened = newTabs(tabs, currentTabs())
 	if len(rep.Opened) > 0 {
 		return // the probe would read the new tab, not the page acted on

@@ -140,3 +140,21 @@ func TestKeepAXNode(t *testing.T) {
 		t.Error("named link should be kept")
 	}
 }
+
+func TestSnapshotReportsState(t *testing.T) {
+	resetSnapshotRefs(t)
+	nodes, err := compactAXTree(json.RawMessage(`{"nodes":[
+		{"backendDOMNodeId":1,"role":{"value":"radio"},"properties":[{"name":"checked","value":{"value":"true"}}]},
+		{"backendDOMNodeId":2,"role":{"value":"checkbox"},"properties":[{"name":"focusable","value":{"value":true}},{"name":"checked","value":{"value":"false"}},{"name":"disabled","value":{"value":true}}]},
+		{"backendDOMNodeId":3,"role":{"value":"checkbox"},"properties":[{"name":"checked","value":{"value":"mixed"}}]},
+		{"backendDOMNodeId":4,"role":{"value":"option"},"properties":[{"name":"selected","value":{"value":true}}]},
+		{"backendDOMNodeId":5,"role":{"value":"tab"},"properties":[{"name":"selected","value":{"value":false}}]}]}`), "doc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"checked", "not checked, disabled", "partly checked", "selected", ""} {
+		if nodes[i].State != want {
+			t.Errorf("node %d: state %q, want %q", i, nodes[i].State, want)
+		}
+	}
+}

@@ -24,7 +24,8 @@ const {
 const { applyTorProxy, isTorEnabled } = require('./tor');
 const { isAllowedPageNavigation, resolveAddressBar } = require('./navigation_url');
 const { parseSites, siteAllows, enforceSites } = require('./site_limits');
-const { shouldRetryLoad } = require('./load_retry');
+const { ERR_ABORTED, shouldRetryLoad } = require('./load_retry');
+const { armDialogs } = require('./js_dialogs');
 const { themeColours, fillPageCanvas } = require('./theme');
 const { applyUserAgent } = require('./user_agent');
 
@@ -207,16 +208,20 @@ function extrapolateEdges(full, bmpW, bmpH) {
   }
 }
 
+// tellStreamer reports something a page view does not show. The streamer passes
+// it on to an agent, whose click otherwise just seems to do nothing.
+function tellStreamer(event) {
+  const line = JSON.stringify(event) + '\n';
+  for (const c of ctrlClients) {
+    try { c.write(line); } catch { /* ignore */ }
+  }
+}
+
 // Blocked-navigation/address events can fire many times per second (a page
 // hammering redirects); one line per kind per second is enough to see it.
 const blockedLogAt = {};
 function logBlocked(kind, url) {
-  // The streamer passes this on to an agent, whose click otherwise just seems
-  // to do nothing.
-  const event = JSON.stringify({ ev: 'blocked', url: String(url).slice(0, 2000) });
-  for (const c of ctrlClients) {
-    try { c.write(event + '\n'); } catch { /* ignore */ }
-  }
+  tellStreamer({ ev: 'blocked', url: String(url).slice(0, 2000) });
   const now = Date.now();
   if (now - (blockedLogAt[kind] || 0) < 1000) return;
   blockedLogAt[kind] = now;
@@ -736,6 +741,8 @@ function broadcastTabs() {
       url: t.win && !t.win.isDestroyed() ? t.win.webContents.getURL() : t.url,
       title: t.win && !t.win.isDestroyed() ? t.win.webContents.getTitle() : '',
       active: t.id === activeTabId,
+      load_error: t.loadError,
+      load_errors: t.loadErrors,
     })),
   });
   for (const c of ctrlClients) {
@@ -900,11 +907,7 @@ function recreateTabWindow(tab, reason) {
 // three entry points in the page's main world after each load: alert/confirm
 // are no-ops/false, prompt returns null, so a page can never wedge the tab.
 function suppressJsDialogs(win) {
-  if (!win || win.isDestroyed()) return;
-  void win.webContents.executeJavaScript(
-    "try{window.alert=function(){};window.confirm=function(){return false};window.prompt=function(){return null}}catch(e){}",
-    true,
-  ).catch(() => {});
+  armDialogs(win, (dialog) => tellStreamer({ ev: 'dialog', ...dialog }));
 }
 
 function attachTabWindow(tab, url) {
@@ -966,7 +969,8 @@ function attachTabWindow(tab, url) {
   });
   // `painted` separates rendered loads from bare commits, where capturePage returns a blank.
   win.webContents.on('did-navigate-in-page', () => { onNavigated(true); suppressJsDialogs(win); });
-  win.webContents.on('did-navigate', () => onNavigated());
+  // Not emitted for an error page, so the reason stays until a page loads.
+  win.webContents.on('did-navigate', () => { tab.loadError = undefined; onNavigated(); });
   win.webContents.on('page-title-updated', (e, title) => {
     tab.title = title || '';
     broadcastTabs();
@@ -978,8 +982,14 @@ function attachTabWindow(tab, url) {
   let lastLoadRetry = null;
   win.webContents.on('did-fail-load', (event, code, desc, url, isMainFrame) => {
     console.log(`[electron] load fail ${url}: ${code}`);
-    if (!shouldRetryLoad({ code, isMainFrame, url, lastRetry: lastLoadRetry })) return;
-    if (!isAllowedPage(url)) return;
+    if (!shouldRetryLoad({ code, isMainFrame, url, lastRetry: lastLoadRetry }) || !isAllowedPage(url)) {
+      if (isMainFrame && code !== ERR_ABORTED) {
+        tab.loadError = desc || `error ${code}`;
+        tab.loadErrors = (tab.loadErrors || 0) + 1;
+        broadcastTabs();
+      }
+      return;
+    }
     lastLoadRetry = { url, at: Date.now() };
     console.log(`[electron] retrying ${url} once after address unreachable`);
     setTimeout(() => {
@@ -1178,6 +1188,9 @@ app.whenReady().then(async () => {
     }
   }
   enforceSites(session.defaultSession, ALLOWED_SITES, (url) => logBlocked('page', url));
+  session.defaultSession.on('will-download', (event, item) => {
+    tellStreamer({ ev: 'download', text: item.getFilename().slice(0, 200) });
+  });
   udsSocket = await connectToUds(ISOLA_FRAME_SOCK);
   createTab(START_URL, true);
   setupCtrlSocket();

@@ -63,6 +63,11 @@ func (s *Service) toolReadPage(ctx context.Context, _ *mcp.CallToolRequest, p *r
 	if err != nil {
 		return nil, nil, err
 	}
+	if strings.HasPrefix(out, "chrome-error:") {
+		if why, _ := s.loadFailure(ctx, p.SessionID); why != "" {
+			return textResult("the page did not load: " + why)
+		}
+	}
 	return textResult(out)
 }
 
