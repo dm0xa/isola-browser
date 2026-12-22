@@ -144,8 +144,10 @@ type typeParams struct {
 
 type screenshotParams struct {
 	SessionID string `json:"session_id"`
-	Format    string `json:"format,omitempty" jsonschema:"png or jpeg (default png)"`
+	Format    string `json:"format,omitempty" jsonschema:"png or jpeg (default png, or jpeg with full_page)"`
 	Quality   int    `json:"quality,omitempty" jsonschema:"JPEG quality 1-100 (default 85)"`
+	FullPage  bool   `json:"full_page,omitempty" jsonschema:"Capture the whole page instead of the visible part, as up to 5 images from top to bottom"`
+	Offset    int    `json:"offset,omitempty" jsonschema:"With full_page: start at this many pixels from the top of the page, to get the next part of a long page"`
 }
 
 type resourceGraphParams struct {
@@ -472,6 +474,12 @@ func (s *Service) toolScreenshot(ctx context.Context, _ *mcp.CallToolRequest, p 
 	}
 	if err := s.ensureSession(ctx, p.SessionID); err != nil {
 		return nil, nil, err
+	}
+	if p.FullPage {
+		return s.fullPageScreenshot(ctx, p)
+	}
+	if p.Offset != 0 {
+		return nil, nil, fmt.Errorf("offset needs full_page=true")
 	}
 	q := url.Values{}
 	format := strings.ToLower(strings.TrimSpace(p.Format))
@@ -800,7 +808,7 @@ func registerTools(server *mcp.Server, svc *Service) {
 	}, svc.toolSnapshot)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "screenshot",
-		Description: "PNG or JPEG of the active tab. Costly in tokens: prefer snapshot unless the visual layout matters.",
+		Description: "PNG or JPEG of the active tab. Costly in tokens: prefer snapshot unless the visual layout matters. full_page=true captures the page from top to bottom without scrolling it yourself, in up to 5 images; a longer page ends with the offset of the next part.",
 		Annotations: readOnly,
 	}, svc.toolScreenshot)
 	mcp.AddTool(server, &mcp.Tool{

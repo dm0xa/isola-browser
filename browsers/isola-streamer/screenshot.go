@@ -23,29 +23,31 @@ func screenshotHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "format must be png or jpeg", http.StatusBadRequest)
 		return
 	}
+	quality := 85
+	if n, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("quality"))); err == nil && n >= 1 && n <= 100 {
+		quality = n
+	}
+
+	// An unwatched page is drawn once a second, and a picture waits for up to
+	// three of those frames.
+	defer holdProducerCapture()()
+
+	if r.URL.Query().Get("full_page") == "1" {
+		fullPageScreenshot(w, r, format, quality)
+		return
+	}
 	params := map[string]interface{}{
 		"format":                format,
 		"fromSurface":           true,
 		"captureBeyondViewport": false,
 	}
 	if format == "jpeg" {
-		q := 85
-		if qs := strings.TrimSpace(r.URL.Query().Get("quality")); qs != "" {
-			if n, err := strconv.Atoi(qs); err == nil && n >= 1 && n <= 100 {
-				q = n
-			}
-		}
-		params["quality"] = q
+		params["quality"] = quality
 	}
 
 	raw, err := captureScreenshotWithRetry(params, screenshotRetryBudget)
 	if err != nil {
-		log.Printf("screenshot: captureScreenshot: %v", err)
-		if errors.Is(err, errCDPUnavailable) {
-			http.Error(w, "cdp not available", http.StatusServiceUnavailable)
-			return
-		}
-		http.Error(w, "screenshot failed", http.StatusInternalServerError)
+		writeScreenshotError(w, err)
 		return
 	}
 	var parsed struct {
@@ -69,6 +71,15 @@ func screenshotHandler(w http.ResponseWriter, r *http.Request) {
 		"height":      height,
 		"data_base64": parsed.Data,
 	})
+}
+
+func writeScreenshotError(w http.ResponseWriter, err error) {
+	log.Printf("screenshot: %v", err)
+	if errors.Is(err, errCDPUnavailable) {
+		http.Error(w, "cdp not available", http.StatusServiceUnavailable)
+		return
+	}
+	http.Error(w, "screenshot failed", http.StatusInternalServerError)
 }
 
 func currentCaptureSize() (int, int) {

@@ -6,6 +6,15 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+Full-page screenshots need the new sandbox image.
+
+### Added
+
+- **MCP `screenshot` can capture the whole page.** `full_page: true` returns it
+  from top to bottom in up to 5 images of 1400 pixels each, including content
+  that loads on scroll, and puts the page back where it was. A longer page ends
+  with the `offset` of the next part.
+
 ### Changed
 
 - Everyday mode is now called **restricted mode**: use `mode: "restricted"` on
@@ -14,6 +23,8 @@ publishes the section matching the tag.
 - MCP agents are told to leave `mode` out of `create_session`, so ordinary browsing
   uses the default mode. `restricted` is for when you ask for it, or when a
   task needs `request_human`, a named secret or `allowed_sites`.
+- Screenshots of a session nobody is watching no longer wait for its
+  once-a-second drawing: 2 to 5 seconds before, usually well under one now.
 
 ## [1.12.1] - 2026-12-22
 
