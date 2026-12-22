@@ -1,6 +1,17 @@
 package orchestrator
 
-import "testing"
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/dm0xa/isola-browser/backend/pkg/models"
+	"github.com/dm0xa/isola-browser/backend/pkg/store"
+)
 
 // TestParseLabeledContainersKeepsUnlabeledWarmField pins the parsing of
 // `docker ps --format '{{.ID}}\t{{.Label "isola.session_id"}}\t{{.Label "isola.warm"}}'`.
@@ -68,5 +79,53 @@ func TestParseLabeledContainersKeepsUnlabeledWarmField(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A session launched while `docker ps` runs is in its output but was not yet in
+// the store when the sweep began; its container must survive.
+func TestCleanupOrphansKeepsSessionLaunchedDuringSweep(t *testing.T) {
+	dir := t.TempDir()
+	id := uuid.New()
+	stubDocker(t, `case "$1" in
+  ps) touch '`+dir+`/listing'
+      while [ ! -e '`+dir+`/go' ]; do sleep 0.02; done
+      printf 'abc123\t`+id.String()+`\t\n' ;;
+  stop) touch '`+dir+`/stopped' ;;
+esac
+exit 0
+`)
+	ms := store.NewMemStore()
+	defer ms.Close()
+	cache := store.NewMemCache()
+	defer cache.Close()
+	o, err := New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		o.CleanupOrphanContainers(context.Background(), ms, cache)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "listing")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("docker ps never ran")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	ms.RestoreSession(&models.Session{ID: id, Status: models.SessionStatusProvisioning})
+	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+
+	if _, err := os.Stat(filepath.Join(dir, "stopped")); err == nil {
+		t.Error("the sweep stopped a container whose session is active")
 	}
 }

@@ -368,6 +368,8 @@ curl -s -X DELETE http://localhost:8080/api/sessions/$ID/shares/<token> \
 
 A share token is view-only. It can open the video stream but cannot send input or control the session; those requests return `403`.
 
+A share link lasts as long as its session, and extending the session extends its links. `DELETE` returns `404` (`share_invalid`) for a link that belongs to another session.
+
 ## Handover
 
 A handover lends an agent's browser to a person for one step, such as signing in. Only the MCP tool [`request_human`](automation.md#handing-the-browser-to-a-person) starts one. The person opens `/handover/<token>`, does the step and presses **Done** or **Can't do it**, which calls:

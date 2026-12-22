@@ -733,7 +733,7 @@ func (o *Orchestrator) WaitForStream(ctx context.Context, containerID, host stri
 			}
 		}
 
-		ready, err := o.waitForIsolaReady(host, port)
+		ready, err := o.waitForIsolaReady(ctx, host, port)
 		if err == nil && ready {
 			log.Debug().Str("addr", addr).Str("browser_type", browserType).Msg("stream ready")
 			return nil
@@ -746,8 +746,8 @@ func (o *Orchestrator) WaitForStream(ctx context.Context, containerID, host stri
 	}
 }
 
-func (o *Orchestrator) waitForIsolaReady(host string, port int) (bool, error) {
-	req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("http://%s/healthz", net.JoinHostPort(host, fmt.Sprintf("%d", port))), nil)
+func (o *Orchestrator) waitForIsolaReady(ctx context.Context, host string, port int) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://%s/healthz", net.JoinHostPort(host, fmt.Sprintf("%d", port))), nil)
 	if err != nil {
 		return false, err
 	}
@@ -966,6 +966,22 @@ func (o *Orchestrator) containerEndpoints(ctx context.Context, containerID strin
 	return streamPort, cdpPort, strings.TrimSpace(parts[2]), nil
 }
 
+// finalizeAll ends sessions side by side: each teardown waits seconds on
+// `docker stop`, and a batch must not hold its slots until the last one is done.
+func (o *Orchestrator) finalizeAll(ctx context.Context, st *store.MemStore, cache *store.MemCache, sessions []models.Session, reason string) {
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, 4)
+	for _, s := range sessions {
+		limit <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-limit }()
+			log.Info().Str("session_id", s.ID.String()).Msg(reason)
+			o.FinalizeRunningSession(ctx, st, cache, &s)
+		})
+	}
+	wg.Wait()
+}
+
 // StartReaper periodically terminates expired sessions.
 func (o *Orchestrator) StartReaper(ctx context.Context, st *store.MemStore, cache *store.MemCache, interval time.Duration) {
 	ticker := time.NewTicker(interval)
@@ -982,11 +998,7 @@ func (o *Orchestrator) StartReaper(ctx context.Context, st *store.MemStore, cach
 				log.Warn().Err(err).Msg("reaper: list")
 				continue
 			}
-			for _, sess := range sessions {
-				log.Info().Str("session_id", sess.ID.String()).Msg("reaper: expired")
-				s := sess
-				o.FinalizeRunningSession(ctx, st, cache, &s)
-			}
+			o.finalizeAll(ctx, st, cache, sessions, "reaper: expired")
 		}
 	}
 }
@@ -1007,11 +1019,7 @@ func (o *Orchestrator) StartIdleReaper(ctx context.Context, st *store.MemStore, 
 				log.Warn().Err(err).Msg("idle reaper: list")
 				continue
 			}
-			for _, sess := range sessions {
-				log.Info().Str("session_id", sess.ID.String()).Msg("idle reaper: idle")
-				s := sess
-				o.FinalizeRunningSession(ctx, st, cache, &s)
-			}
+			o.finalizeAll(ctx, st, cache, sessions, "idle reaper: idle")
 		}
 	}
 }
@@ -1152,13 +1160,13 @@ func (o *Orchestrator) ReconcileRestoredSessions(ctx context.Context, st *store.
 		return
 	}
 
+	listed := o.runningContainerIDs(ctx)
 	dropped := 0
 	for _, sess := range sessions {
-		if sess.ContainerID != "" {
-			out, inspectErr := o.dockerCmd(ctx, "inspect", "--format", "{{.State.Running}}", sess.ContainerID).CombinedOutput()
-			if inspectErr == nil && strings.TrimSpace(string(out)) == "true" {
-				continue
-			}
+		// Drop only on a positive "stopped" or "absent"; a failed probe proves nothing.
+		if sess.ContainerID != "" &&
+			(containerIDIn(listed, sess.ContainerID) || !o.containerExited(ctx, sess.ContainerID)) {
+			continue
 		}
 		// Not running or never provisioned: nothing can serve. Orphans go to CleanupOrphanContainers.
 		s := sess
@@ -1247,6 +1255,12 @@ func (o *Orchestrator) RemoveContainerByName(ctx context.Context, name string) {
 
 // CleanupOrphanContainers removes session containers that are not tracked as active.
 func (o *Orchestrator) CleanupOrphanContainers(ctx context.Context, st *store.MemStore, cache *store.MemCache) {
+	// Containers before sessions: a session launched in between is then known.
+	containers := o.listLabeledSessionContainers(ctx)
+	if len(containers) == 0 {
+		return
+	}
+
 	active := make(map[string]bool)
 	sessions, err := st.ListActiveSessions(ctx)
 	if err != nil {
@@ -1260,7 +1274,7 @@ func (o *Orchestrator) CleanupOrphanContainers(ctx context.Context, st *store.Me
 		}
 	}
 
-	for _, c := range o.listLabeledSessionContainers(ctx) {
+	for _, c := range containers {
 		if c.SessionID != "" && active[c.SessionID] {
 			continue
 		}

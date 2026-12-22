@@ -6,6 +6,23 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+### Changed
+
+- Sessions that expire or go idle together are ended side by side, up to four at
+  a time, so their slots free up sooner.
+
+### Fixed
+
+- Extending a session extends its share links, which used to stop working at the
+  session's original deadline.
+- Revoking a share link only works for links of the session you own.
+- A backend restart keeps a session when the container runtime gives no clear
+  answer about its container.
+- A session launched during the orphan sweep no longer risks losing its
+  container.
+- `viewer_count` stays correct when a viewer watches for more than an hour, and
+  after a restart.
+
 ## [1.12.0] - 2026-12-22
 
 **Update the backend and the sandbox image together.** Everyday mode, the new

@@ -45,3 +45,30 @@ func TestWriteSnapshotSkipsUnchangedState(t *testing.T) {
 		t.Fatalf("changed state was not written: %v", err)
 	}
 }
+
+// Viewer connections do not survive a restart, so neither may their count.
+func TestLoadSnapshotDropsViewerCounts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	ms := NewMemStore()
+	defer ms.Close()
+	c := NewMemCache()
+	defer c.Close()
+	ctx := context.Background()
+	c.Incr(ctx, "viewer_count:abc")
+	c.Set(ctx, "session:abc", "127.0.0.1:5900", 0)
+	if err := WriteSnapshot(path, ms, c); err != nil {
+		t.Fatal(err)
+	}
+
+	restored := NewMemCache()
+	defer restored.Close()
+	if err := LoadSnapshot(path, ms, restored); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := restored.Get(ctx, "viewer_count:abc"); err == nil {
+		t.Errorf("viewer count %q was restored", v)
+	}
+	if _, err := restored.Get(ctx, "session:abc"); err != nil {
+		t.Errorf("session address was not restored: %v", err)
+	}
+}

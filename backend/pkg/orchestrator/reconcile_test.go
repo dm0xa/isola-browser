@@ -183,3 +183,29 @@ func TestReconcileRestoredSessionsNoopWithoutSessions(t *testing.T) {
 		t.Errorf("expected no active sessions, got %v", ids)
 	}
 }
+
+// An inspect that fails without naming the container absent proves nothing, so
+// the session must be kept.
+func TestReconcileRestoredSessionsKeepsInconclusive(t *testing.T) {
+	stubDocker(t, `case "$1" in
+  version) echo "27.0.0"; exit 0 ;;
+  inspect) echo "error during connect: context deadline exceeded" >&2; exit 1 ;;
+esac
+exit 1
+`)
+	ms := store.NewMemStore()
+	defer ms.Close()
+	cache := store.NewMemCache()
+	defer cache.Close()
+	id := seedRestored(t, ms, models.SessionStatusRunning, "alive123")
+
+	o, err := New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.ReconcileRestoredSessions(context.Background(), ms, cache)
+
+	if !activeIDs(t, ms)[id] {
+		t.Error("session was dropped on an inconclusive probe")
+	}
+}

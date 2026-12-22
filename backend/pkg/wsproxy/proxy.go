@@ -323,7 +323,6 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	if !isHost && !isInput {
 		viewerKey := fmt.Sprintf("viewer_count:%s", sessionID)
 		p.cache.Incr(r.Context(), viewerKey)
-		p.cache.Expire(r.Context(), viewerKey, 1*time.Hour)
 		defer p.cache.Decr(r.Context(), viewerKey)
 	}
 

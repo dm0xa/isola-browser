@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -121,5 +123,30 @@ func TestSandboxExitedErrorNamesTheReason(t *testing.T) {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("Error() = %q, want it to contain %q", msg, want)
 		}
+	}
+}
+
+// Cancelling a launch must end the wait at once, even mid-request to a streamer
+// that accepts connections but never answers.
+func TestWaitForStreamStopsOnCancel(t *testing.T) {
+	hang := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-hang }))
+	defer srv.Close()
+	defer close(hang)
+	addr := srv.Listener.Addr().(*net.TCPAddr)
+
+	o, err := New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err = o.WaitForStream(ctx, "", "127.0.0.1", addr.Port, "isola", "chromium", 10*time.Second)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want deadline exceeded", err)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("wait returned after %v, want it to stop with its context", took)
 	}
 }

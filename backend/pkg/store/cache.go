@@ -104,19 +104,24 @@ func (c *MemCache) Incr(_ context.Context, key string) (int64, error) {
 	return v, nil
 }
 
+// Decr drops the key at zero and never creates one: a late release of a counter
+// that was already cleared must not leave -1 behind.
 func (c *MemCache) Decr(_ context.Context, key string) (int64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.data[key]
 	if !ok || (!e.expire.IsZero() && time.Now().After(e.expire)) {
-		e = &cacheEntry{val: "0"}
-		c.data[key] = e
+		return 0, nil
 	}
 	v, err := strconv.ParseInt(e.val, 10, 64)
 	if err != nil {
 		return 0, fmt.Errorf("memcache: key %q is not an integer: %w", key, err)
 	}
 	v--
+	if v <= 0 {
+		delete(c.data, key)
+		return 0, nil
+	}
 	e.val = strconv.FormatInt(v, 10)
 	return v, nil
 }

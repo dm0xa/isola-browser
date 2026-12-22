@@ -990,7 +990,7 @@ func (p *WarmPool) probeWithRetry(ctx context.Context, info *SessionInfo) error 
 // When the host cannot dial the stream but the container's own loopback answers,
 // the failure is classified as ErrPublishUnreachable so the pool keeps it.
 func (p *WarmPool) probeWarm(ctx context.Context, info *SessionInfo) error {
-	ready, err := p.orch.waitForIsolaReady(info.Host, info.Port)
+	ready, err := p.orch.waitForIsolaReady(ctx, info.Host, info.Port)
 	if err == nil && ready {
 		return nil
 	}

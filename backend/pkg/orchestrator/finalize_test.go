@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/dm0xa/isola-browser/backend/pkg/models"
 	"github.com/dm0xa/isola-browser/backend/pkg/store"
 )
@@ -71,5 +73,39 @@ func TestTerminateSessionRemovesContainer(t *testing.T) {
 	b, _ := os.ReadFile(argsFile)
 	if got := strings.Fields(string(b)); strings.Join(got, ",") != "stop,rm" {
 		t.Fatalf("docker calls = %v, want stop then rm", got)
+	}
+}
+
+// Sessions that expire together must not queue behind each other's teardown.
+func TestReaperFinalizesExpiredSessionsTogether(t *testing.T) {
+	stubDocker(t, "exit 0\n")
+	ms := store.NewMemStore()
+	defer ms.Close()
+	cache := store.NewMemCache()
+	defer cache.Close()
+	past := time.Now().Add(-time.Minute)
+	for i := 0; i < 3; i++ {
+		ms.RestoreSession(&models.Session{ID: uuid.New(), Status: models.SessionStatusRunning, ContainerID: "c", ExpiresAt: &past})
+	}
+
+	o, err := New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inTeardown := make(chan struct{}, 3)
+	release := make(chan struct{})
+	o.SetPreStopHook(func(context.Context, string) { inTeardown <- struct{}{}; <-release })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); o.StartReaper(ctx, ms, cache, 10*time.Millisecond) }()
+	defer func() { close(release); cancel(); <-stopped }()
+
+	for i := 0; i < 3; i++ {
+		select {
+		case <-inTeardown:
+		case <-time.After(3 * time.Second):
+			t.Fatalf("only %d of 3 expired sessions entered teardown", i)
+		}
 	}
 }

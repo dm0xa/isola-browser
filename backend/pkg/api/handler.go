@@ -1037,6 +1037,16 @@ func (h *Handler) ExtendSession(w http.ResponseWriter, r *http.Request) {
 		applySessionTTL(r.Context(), h.cache, fmt.Sprintf("session:%s:transport", session.ID.String()), remaining)
 		applySessionTTL(r.Context(), h.cache, fmt.Sprintf("session:%s:tor_exit", session.ID.String()), remaining)
 		applySessionTTL(r.Context(), h.cache, controlTokenKey(session.ID.String()), remaining)
+
+		// Share links live as long as the session.
+		sharesKey := sessionSharesKey(session.ID.String())
+		tokens, _ := h.cache.SMembers(r.Context(), sharesKey)
+		for _, token := range tokens {
+			applySessionTTL(r.Context(), h.cache, shareTokenKey(token), remaining)
+			h.cache.HSet(r.Context(), shareMetaKey(token), "expires_at", newExpiry.Format(time.RFC3339))
+			applySessionTTL(r.Context(), h.cache, shareMetaKey(token), remaining)
+		}
+		applySessionTTL(r.Context(), h.cache, sharesKey, remaining)
 	}
 
 	remainingMin := int(remaining.Minutes())
@@ -1486,6 +1496,12 @@ func (h *Handler) RevokeShare(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ownerAuthorized {
 		respondError(w, http.StatusForbidden, "session_does_not_belong_to_you")
+		return
+	}
+
+	// A caller may only revoke links of the session it owns.
+	if sid, err := h.cache.Get(r.Context(), shareTokenKey(token)); err == nil && sid != session.ID.String() {
+		respondError(w, http.StatusNotFound, "share_invalid")
 		return
 	}
 

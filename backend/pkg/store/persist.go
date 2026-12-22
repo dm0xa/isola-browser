@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -106,6 +107,10 @@ func LoadSnapshot(path string, ms *MemStore, c *MemCache) error {
 	cacheRestored := 0
 	for k, e := range snap.Cache {
 		if !e.Expire.IsZero() && now.After(e.Expire) {
+			continue
+		}
+		// No viewer is connected to a process that just started.
+		if strings.HasPrefix(k, "viewer_count:") {
 			continue
 		}
 		c.RestoreEntry(k, e.Value, e.Expire)
