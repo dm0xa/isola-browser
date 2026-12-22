@@ -211,6 +211,12 @@ function extrapolateEdges(full, bmpW, bmpH) {
 // hammering redirects); one line per kind per second is enough to see it.
 const blockedLogAt = {};
 function logBlocked(kind, url) {
+  // The streamer passes this on to an agent, whose click otherwise just seems
+  // to do nothing.
+  const event = JSON.stringify({ ev: 'blocked', url: String(url).slice(0, 2000) });
+  for (const c of ctrlClients) {
+    try { c.write(event + '\n'); } catch { /* ignore */ }
+  }
   const now = Date.now();
   if (now - (blockedLogAt[kind] || 0) < 1000) return;
   blockedLogAt[kind] = now;

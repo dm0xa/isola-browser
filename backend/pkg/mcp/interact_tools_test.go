@@ -92,7 +92,7 @@ func TestDescribeField(t *testing.T) {
 		`{"field":null}`:                         "",
 		`ok`:                                     "",
 	} {
-		if got := describeField([]byte(body)); got != want {
+		if got := describeField(typedBody([]byte(body))); got != want {
 			t.Errorf("%s: got %q, want %q", body, got, want)
 		}
 	}

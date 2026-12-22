@@ -40,16 +40,22 @@ func mcpKeyHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown key: "+key, http.StatusBadRequest)
 		return
 	}
-	if ref := strings.TrimSpace(body.Ref); ref != "" {
-		x, y, err := aimAtRef(ref)
-		if err != nil {
-			writeAimError(w, err)
-			return
+	rep, err := reportAction(func() error {
+		if ref := strings.TrimSpace(body.Ref); ref != "" {
+			x, y, err := aimAtRef(ref)
+			if err != nil {
+				return err
+			}
+			clickAt(x, y)
 		}
-		clickAt(x, y)
+		handleInputEvent(mustJSON(inputEvent{Type: "chord", Combo: key}))
+		return nil
+	})
+	if err != nil {
+		writeAimError(w, err)
+		return
 	}
-	handleInputEvent(mustJSON(inputEvent{Type: "chord", Combo: key}))
-	w.Write([]byte("ok"))
+	writeReport(w, rep)
 }
 
 // viewportCenter is where a scroll without a target lands: the top-left corner

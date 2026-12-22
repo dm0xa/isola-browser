@@ -124,6 +124,23 @@ func newFakeStreamer() (*httptest.Server, *streamerHits) {
 			{"id": 2, "url": "https://example.com/other", "title": "Other"},
 		}})
 	})
+	mux.HandleFunc("/text", func(w http.ResponseWriter, r *http.Request) {
+		record("/text", w, map[string]any{"url": "https://example.com/page", "title": "Example Page", "text": "# Hello", "total": 7})
+	})
+	mux.HandleFunc("/fill", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Fields []struct{ Ref, Value string } `json:"fields"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		results := []map[string]any{}
+		for _, f := range body.Fields {
+			results = append(results, map[string]any{"ref": f.Ref, "field": map[string]any{"value": f.Value, "length": len(f.Value)}})
+		}
+		record("/fill", w, map[string]any{"results": results, "report": map[string]any{"changed": true}})
+	})
+	mux.HandleFunc("/hover", func(w http.ResponseWriter, r *http.Request) {
+		record("/hover", w, map[string]any{"changed": false})
+	})
 	mux.HandleFunc("/type", func(w http.ResponseWriter, r *http.Request) {
 		record("/type", w, nil)
 	})
@@ -305,6 +322,7 @@ func TestMCPAllToolsAgainstFakeStreamer(t *testing.T) {
 		"get_network", "get_headers", "get_posture", "get_redirects", "get_trackers", "host_intel", "probe_host",
 		"resource_graph", "get_links", "close_session",
 		"press_key", "scroll", "wait_for", "history", "tabs", "attach_session",
+		"hover", "fill_form", "read_page", "session_time",
 	}
 	if len(tools.Tools) != len(wantTools) {
 		t.Fatalf("tools = %d, want %d", len(tools.Tools), len(wantTools))
@@ -316,7 +334,7 @@ func TestMCPAllToolsAgainstFakeStreamer(t *testing.T) {
 			t.Fatalf("tool %q has no annotations", tool.Name)
 		}
 		switch tool.Name {
-		case "snapshot", "get_network", "wait_for", "get_links":
+		case "snapshot", "read_page", "get_network", "wait_for", "get_links":
 			if !tool.Annotations.ReadOnlyHint {
 				t.Fatalf("%q must be marked read-only", tool.Name)
 			}
@@ -417,6 +435,20 @@ func TestMCPAllToolsAgainstFakeStreamer(t *testing.T) {
 	callToolText(t, mcpSess, "type", map[string]any{"session_id": sessionID, "text": "hello", "ref": "e1"})
 	if hits.count("/type") != 1 {
 		t.Fatalf("type hits = %d", hits.count("/type"))
+	}
+
+	if out := callToolText(t, mcpSess, "read_page", map[string]any{"session_id": sessionID}); !strings.Contains(out, "# Hello") {
+		t.Fatalf("read_page = %q", out)
+	}
+	fields := []map[string]any{{"ref": "e1", "value": "Ada"}}
+	if out := callToolText(t, mcpSess, "fill_form", map[string]any{"session_id": sessionID, "fields": fields}); !strings.Contains(out, `holds "Ada"`) {
+		t.Fatalf("fill_form = %q", out)
+	}
+	if out := callToolText(t, mcpSess, "hover", map[string]any{"session_id": sessionID, "x": 5, "y": 6}); !strings.Contains(out, "hovering 5,6; nothing on the page changed") {
+		t.Fatalf("hover = %q", out)
+	}
+	if out := callToolText(t, mcpSess, "session_time", map[string]any{"session_id": sessionID}); !strings.Contains(out, `"unlimited":true`) {
+		t.Fatalf("session_time = %q", out)
 	}
 
 	netBody := callToolText(t, mcpSess, "get_network", map[string]any{"session_id": sessionID})

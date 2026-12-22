@@ -50,6 +50,8 @@ var interactiveRoles = map[string]bool{
 	"menuitem": true, "menuitemcheckbox": true, "menuitemradio": true,
 	"option": true, "tab": true, "switch": true, "slider": true,
 	"spinbutton": true, "treeitem": true,
+	// Chromium's own names for the date, time and colour inputs.
+	"Date": true, "DateTime": true, "InputTime": true, "ColorWell": true,
 }
 
 func axValue(v *struct {
@@ -311,31 +313,31 @@ const aimScript = `function(){
 	return JSON.stringify({err: 'covered', by: by.tagName.toLowerCase() + (by.id ? '#' + by.id : ''), text: text.replace(/\s+/g, ' ').trim().slice(0, 80)});
 }`
 
-// aimAtRef brings the ref's element into view and returns a viewport point that
-// input will reach it at.
-func aimAtRef(ref string) (int, int, error) {
+// callOnRef runs a function on the ref's element and returns its string result.
+// A ref from another document, or whose element left the page, is unknown.
+func callOnRef(ref, function string, args ...any) (string, error) {
 	snapshotMu.Lock()
 	backendID, doc := snapshotRefs[ref], snapshotDoc
 	snapshotMu.Unlock()
 	if backendID == 0 {
-		return 0, 0, errUnknownRef
+		return "", errUnknownRef
 	}
 	if cdpClient == nil || !cdpClient.Available() {
-		return 0, 0, errCDPUnavailable
+		return "", errCDPUnavailable
 	}
 	now, err := documentKey()
 	if err != nil {
-		return 0, 0, err
+		return "", err
 	}
 	if now != doc {
-		return 0, 0, errUnknownRef
+		return "", errUnknownRef
 	}
 	raw, err := cdpClient.callWithResult("DOM.resolveNode", map[string]interface{}{"backendNodeId": backendID}, 3*time.Second)
 	if err != nil {
 		if strings.Contains(err.Error(), "cdp error") {
-			return 0, 0, errUnknownRef // the element left the page
+			return "", errUnknownRef // the element left the page
 		}
-		return 0, 0, err
+		return "", err
 	}
 	var node struct {
 		Object struct {
@@ -343,20 +345,31 @@ func aimAtRef(ref string) (int, int, error) {
 		} `json:"object"`
 	}
 	if json.Unmarshal(raw, &node) != nil || node.Object.ObjectID == "" {
-		return 0, 0, errUnknownRef
+		return "", errUnknownRef
 	}
 	defer func() {
 		_ = cdpClient.send("Runtime.releaseObject", map[string]interface{}{"objectId": node.Object.ObjectID})
 	}()
+	callArgs := make([]map[string]any, len(args))
+	for i, a := range args {
+		callArgs[i] = map[string]any{"value": a}
+	}
 	raw, err = cdpClient.callWithResult("Runtime.callFunctionOn", map[string]interface{}{
 		"objectId":            node.Object.ObjectID,
-		"functionDeclaration": aimScript,
+		"functionDeclaration": function,
+		"arguments":           callArgs,
 		"returnByValue":       true,
 	}, 3*time.Second)
 	if err != nil {
-		return 0, 0, err
+		return "", err
 	}
-	out, err := parseEvaluateString(raw)
+	return parseEvaluateString(raw)
+}
+
+// aimAtRef brings the ref's element into view and returns a viewport point that
+// input will reach it at.
+func aimAtRef(ref string) (int, int, error) {
+	out, err := callOnRef(ref, aimScript)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -400,26 +413,75 @@ func clickAt(x, y int) {
 	handleInputEvent(mustJSON(ev))
 }
 
-func mcpClickHandler(w http.ResponseWriter, r *http.Request) {
+// viewportScript reports the size of the page area, for checking a point.
+const viewportScript = `JSON.stringify({w: innerWidth, h: innerHeight})`
+
+// aimAtPoint checks a point an agent read off a screenshot.
+func aimAtPoint(x, y int) error {
+	if cdpClient == nil || !cdpClient.Available() {
+		return errCDPUnavailable
+	}
+	raw, err := cdpClient.evaluateStringTimeout(viewportScript, 2*time.Second)
+	if err != nil {
+		return err
+	}
+	var view struct{ W, H int }
+	if json.Unmarshal([]byte(raw), &view) != nil {
+		return errBadResultShape
+	}
+	if x < 0 || y < 0 || x >= view.W || y >= view.H {
+		return fmt.Errorf("point %d,%d is outside the page area (%dx%d)", x, y, view.W, view.H)
+	}
+	cdpClient.frames.forgetHit()
+	return nil
+}
+
+// mcpClickHandler clicks a ref, or a point of the page area.
+func mcpClickHandler(w http.ResponseWriter, r *http.Request) { mcpPointerHandler(w, r, clickAt) }
+
+// mcpHoverHandler moves the pointer there without pressing, for menus and
+// tooltips that open on hover.
+func mcpHoverHandler(w http.ResponseWriter, r *http.Request) {
+	mcpPointerHandler(w, r, func(x, y int) {
+		handleInputEvent(mustJSON(inputEvent{Type: "mousemove", X: x, Y: y}))
+	})
+}
+
+func mcpPointerHandler(w http.ResponseWriter, r *http.Request, act func(x, y int)) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	var body struct {
 		Ref string `json:"ref"`
+		X   *int   `json:"x"`
+		Y   *int   `json:"y"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Ref) == "" {
-		http.Error(w, "ref required", http.StatusBadRequest)
+	err := json.NewDecoder(r.Body).Decode(&body)
+	ref := strings.TrimSpace(body.Ref)
+	if err != nil || (ref == "" && (body.X == nil || body.Y == nil)) {
+		http.Error(w, "ref, or x and y, required", http.StatusBadRequest)
 		return
 	}
-	x, y, err := aimAtRef(strings.TrimSpace(body.Ref))
+	rep, err := reportAction(func() error {
+		if ref == "" {
+			if err := aimAtPoint(*body.X, *body.Y); err != nil {
+				return err
+			}
+			act(*body.X, *body.Y)
+			return nil
+		}
+		x, y, err := aimAtRef(ref)
+		if err == nil {
+			act(x, y)
+		}
+		return err
+	})
 	if err != nil {
 		writeAimError(w, err)
 		return
 	}
-	clickAt(x, y)
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte("ok"))
+	writeReport(w, rep)
 }
 
 // fieldScript reads the focused field, following shadow roots. A password is
@@ -474,23 +536,45 @@ func mcpTypeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ref := strings.TrimSpace(body.Ref); ref != "" {
-		x, y, err := aimAtRef(ref)
+		field, err := typeIntoRef(ref, body.Text, body.Append)
 		if err != nil {
 			writeAimError(w, err)
 			return
 		}
-		clickAt(x, y)
-		// The click leaves the caret where it landed, so place it explicitly.
-		combo := "ctrl+a"
-		if body.Append {
-			combo = "ctrl+End"
-		}
-		handleInputEvent(mustJSON(inputEvent{Type: "chord", Combo: combo}))
-	} else if cdpClient == nil || !cdpClient.Available() {
+		writeTyped(w, field)
+		return
+	}
+	if cdpClient == nil || !cdpClient.Available() {
 		writeAimError(w, errCDPUnavailable)
 		return
 	}
 	handleInputEvent(mustJSON(inputEvent{Type: "type", Text: body.Text}))
+	writeTyped(w, readTypedField())
+}
+
+func writeTyped(w http.ResponseWriter, field *typedField) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"field": readTypedField()})
+	_ = json.NewEncoder(w).Encode(map[string]any{"field": field})
+}
+
+// typeIntoRef clicks the field and types, replacing its content unless add is
+// set. Empty text clears it.
+func typeIntoRef(ref, text string, add bool) (*typedField, error) {
+	x, y, err := aimAtRef(ref)
+	if err != nil {
+		return nil, err
+	}
+	clickAt(x, y)
+	// The click leaves the caret where it landed, so place it explicitly.
+	combo := "ctrl+a"
+	if add {
+		combo = "ctrl+End"
+	}
+	handleInputEvent(mustJSON(inputEvent{Type: "chord", Combo: combo}))
+	if text == "" {
+		handleInputEvent(mustJSON(inputEvent{Type: "chord", Combo: "Backspace"}))
+	} else {
+		handleInputEvent(mustJSON(inputEvent{Type: "type", Text: text}))
+	}
+	return readTypedField(), nil
 }

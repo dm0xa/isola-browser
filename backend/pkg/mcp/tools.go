@@ -130,7 +130,9 @@ type getLinksParams struct {
 
 type clickParams struct {
 	SessionID string `json:"session_id"`
-	Ref       string `json:"ref" jsonschema:"Element ref from a snapshot"`
+	Ref       string `json:"ref,omitempty" jsonschema:"Element ref from a snapshot"`
+	X         *int   `json:"x,omitempty" jsonschema:"With y and no ref: a point in the page area, in pixels as on a screenshot. For maps and canvases, which have no refs"`
+	Y         *int   `json:"y,omitempty"`
 }
 
 type typeParams struct {
@@ -227,6 +229,9 @@ func (s *Service) toolCreateSession(ctx context.Context, _ *mcp.CallToolRequest,
 		"automation_ready": automationReady,
 		"document_seen":    documentSeen,
 	}
+	if left, err := s.sessionTime(ctx, resp.ID); err == nil {
+		result["time"] = left
+	}
 	if p.Mode == config.ModeEveryday {
 		result["mode"] = p.Mode
 		result["allowed_sites"] = p.AllowedSites
@@ -287,16 +292,29 @@ func (s *Service) toolNavigate(ctx context.Context, _ *mcp.CallToolRequest, p *n
 }
 
 func (s *Service) toolClick(ctx context.Context, _ *mcp.CallToolRequest, p *clickParams) (*mcp.CallToolResult, any, error) {
-	if p == nil || p.SessionID == "" || p.Ref == "" {
-		return nil, nil, fmt.Errorf("session_id and ref are required")
+	return s.pointerAction(ctx, p, "/click", "clicked ")
+}
+
+func (s *Service) toolHover(ctx context.Context, _ *mcp.CallToolRequest, p *clickParams) (*mcp.CallToolResult, any, error) {
+	return s.pointerAction(ctx, p, "/hover", "hovering ")
+}
+
+func (s *Service) pointerAction(ctx context.Context, p *clickParams, path, done string) (*mcp.CallToolResult, any, error) {
+	if p == nil || p.SessionID == "" || (p.Ref == "" && (p.X == nil || p.Y == nil)) {
+		return nil, nil, fmt.Errorf("session_id and ref (or x and y) are required")
 	}
 	if err := s.ensureSession(ctx, p.SessionID); err != nil {
 		return nil, nil, err
 	}
-	if _, _, err := s.streamerPOST(ctx, p.SessionID, "/click", map[string]string{"ref": p.Ref}); err != nil {
+	payload, target := map[string]any{"ref": p.Ref}, p.Ref
+	if p.Ref == "" {
+		payload, target = map[string]any{"x": *p.X, "y": *p.Y}, fmt.Sprintf("%d,%d", *p.X, *p.Y)
+	}
+	body, _, err := s.streamerPOST(ctx, p.SessionID, path, payload)
+	if err != nil {
 		return nil, nil, refError(err, p.Ref)
 	}
-	return s.actionResult(ctx, p.SessionID, "clicked "+p.Ref)
+	return s.actionResult(ctx, p.SessionID, done+target+parseEffect(body).String())
 }
 
 func (s *Service) toolType(ctx context.Context, _ *mcp.CallToolRequest, p *typeParams) (*mcp.CallToolResult, any, error) {
@@ -315,27 +333,34 @@ func (s *Service) toolType(ctx context.Context, _ *mcp.CallToolRequest, p *typeP
 	if err != nil {
 		return nil, nil, refError(err, p.Ref)
 	}
-	return textResult("typed" + describeField(body) + "; use press_key Enter to submit")
+	return textResult("typed" + describeField(typedBody(body)) + "; use press_key Enter to submit")
+}
+
+type typedField struct {
+	Value  string `json:"value"`
+	Hidden bool   `json:"hidden"`
+	Length int    `json:"length"`
+}
+
+func typedBody(body []byte) *typedField {
+	var res struct {
+		Field *typedField `json:"field"`
+	}
+	_ = json.Unmarshal(body, &res)
+	return res.Field
 }
 
 // describeField says what the field holds after typing, so a rejected or
 // reformatted value is visible without another snapshot. Empty when the
 // streamer could not read the field.
-func describeField(body []byte) string {
-	var res struct {
-		Field *struct {
-			Value  string `json:"value"`
-			Hidden bool   `json:"hidden"`
-			Length int    `json:"length"`
-		} `json:"field"`
-	}
-	if json.Unmarshal(body, &res) != nil || res.Field == nil {
+func describeField(f *typedField) string {
+	if f == nil {
 		return ""
 	}
-	if res.Field.Hidden {
-		return fmt.Sprintf("; the password field now holds %d characters", res.Field.Length)
+	if f.Hidden {
+		return fmt.Sprintf("; the password field now holds %d characters", f.Length)
 	}
-	return fmt.Sprintf("; the field now holds %q (%d characters)", res.Field.Value, res.Field.Length)
+	return fmt.Sprintf("; the field now holds %q (%d characters)", f.Value, f.Length)
 }
 
 func (s *Service) toolInspectSession(ctx context.Context, _ *mcp.CallToolRequest, p *sessionIDParams) (*mcp.CallToolResult, any, error) {
@@ -752,9 +777,29 @@ func registerTools(server *mcp.Server, svc *Service) {
 	}, svc.toolScreenshot)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "click",
-		Description: "Scroll an element into view and click it, by ref from a snapshot. Fails, without clicking, when something covers it. Answers with the page url and title after the click.",
+		Description: "Scroll an element into view and click it, by ref from a snapshot, or click a point (x, y) on a map or canvas. Fails, without clicking, when something covers the element. Answers with the page url and title and what changed: new tabs, alerts, blocked addresses, or nothing.",
 		Annotations: action,
 	}, svc.toolClick)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "hover",
+		Description: "Move the pointer over an element (ref) or point (x, y) without clicking, for menus and tooltips that open on hover. Answers like click.",
+		Annotations: action,
+	}, svc.toolHover)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "fill_form",
+		Description: "Set several form fields in one call: text, selects (option label), checkboxes and radio buttons (true/false), dates (YYYY-MM-DD). Answers with what each field holds, or why it could not be set. Does not submit.",
+		Annotations: action,
+	}, svc.toolFillForm)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "read_page",
+		Description: "The page's visible text with headings, lists and tables, main content only unless whole_page=true. Best way to read an article. find='phrase' returns the passages around it. Long pages end with the offset of the next part.",
+		Annotations: readOnly,
+	}, svc.toolReadPage)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "session_time",
+		Description: "Minutes left before the session closes by itself. extend=true adds time, up to the server's maximum.",
+		Annotations: action,
+	}, svc.toolSessionTime)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "type",
 		Description: "Type text into ref, replacing what the field holds (append=true adds to it), or at the cursor when ref is omitted. Answers with the field's new value. Does not submit: follow with press_key Enter.",

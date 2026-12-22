@@ -14,6 +14,17 @@ publishes the section matching the tag.
   links, redirects and popups. The default, `hostile`, is unchanged. Needs the
   matching browser image; with an older one the session is refused with
   `mode_unsupported`.
+- MCP `read_page` returns the page's visible text with headings, lists and
+  tables, in parts, or only the passages around a phrase.
+- MCP `fill_form` sets several fields in one call: text, selects, checkboxes,
+  radio buttons and dates. `hover` opens menus, and `click` accepts a point
+  (`x`, `y`) for maps and canvases.
+- MCP `session_time` reports how long a session has left and can extend it;
+  `create_session` reports it too.
+- MCP `click`, `hover`, `press_key` and `fill_form` say what the action did: tabs
+  that opened, alerts and dialogs that appeared, addresses that were blocked, or
+  that nothing changed. Like `read_page`, `fill_form` and `hover`, this needs
+  the matching browser image.
 
 ### Changed
 
