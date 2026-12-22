@@ -323,6 +323,7 @@ func TestMCPAllToolsAgainstFakeStreamer(t *testing.T) {
 		"resource_graph", "get_links", "close_session",
 		"press_key", "scroll", "wait_for", "history", "tabs", "attach_session",
 		"hover", "fill_form", "read_page", "session_time",
+		"request_human", "wait_for_human",
 	}
 	if len(tools.Tools) != len(wantTools) {
 		t.Fatalf("tools = %d, want %d", len(tools.Tools), len(wantTools))

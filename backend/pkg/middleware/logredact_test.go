@@ -77,7 +77,7 @@ func TestRedactingLoggerDropsTokenFromLog(t *testing.T) {
 // the access log in plaintext, and the handler must still see the real path.
 func TestRedactingLoggerRedactsSharePathToken(t *testing.T) {
 	token := "97d13dde0451d58e9b5b4a899afe845c"
-	for _, path := range []string{"/api/share/" + token, "/share/" + token} {
+	for _, path := range []string{"/api/share/" + token, "/share/" + token, "/api/handover/" + token, "/handover/" + token} {
 		var buf bytes.Buffer
 		formatter := redactLogEntryFormatter{
 			inner: &chimw.DefaultLogFormatter{Logger: log.New(&buf, "", 0), NoColor: true},

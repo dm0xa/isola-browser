@@ -57,6 +57,8 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 | `probe_host`      | Active recon from the sandbox, one limited request per check: `robots`, `securitytxt`, `sitemap`, `wellknown`, `favicon` (mmh3 and SHA-1). Runs the first three by default. Every check requests the host itself; no outside service is contacted. `host` is optional (defaults to the current page's host), and `checks` takes a comma list or `all`. Requires `intel.enabled` (`ISOLA_INTEL_ENABLED`). |
 | `resource_graph`  | Draw the requests as a PNG graph (hosts → resource types → files). Options: `theme`, `direction`, `expand`, `types`, `failed_only`, `scale` (1–4). Returns the image and a text block with details. Limited to 45 seconds and 8 MiB. |
 | `get_links`       | Links on the current page (`href` and text, plus the page URL and title). Optional `limit` and `host_contains`. A link includes a snapshot `ref` when it can be matched, so you can either `click` it or `navigate` to it. |
+| `request_human`   | Ask a person to do one step in the browser, such as signing in. Returns a link for them. See [Handing the browser to a person](#handing-the-browser-to-a-person). |
+| `wait_for_human`  | Wait until that person presses Done or Can't do it. |
 | `session_time`    | Minutes left before the session closes. `extend` adds time, up to the server's maximum. |
 | `attach_session`  | Take over a session a person started, given its `session_id` and `session_token`. An MCP token reaches only sessions it created or attached. |
 | `close_session`   | End the session and delete the container.                                                                                              |
@@ -75,6 +77,8 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 | `screenshot`     | `format`: `png` or `jpeg`. `quality`: 1–100 for JPEG (default 85). Returns the image plus a text block with `format`, `mime`, `width`, `height` and `bytes`. The image data is not repeated in the text. |
 | `read_page`      | `find`, `whole_page` (default false), `offset`, `limit` (characters, default 8000, max 40000). Text hidden with CSS and frames from other sites are left out. |
 | `fill_form`      | `fields`: a list of `{ref, value}`, at most 50, set in order. `value` is the text, an option's label for a select, `true` or `false` for a checkbox, switch or radio button, `YYYY-MM-DD` for a date, `HH:MM` for a time. An empty value clears a text field. A field that fails does not stop the others. |
+| `request_human`  | `instruction`: what the person should do, at most 500 characters. |
+| `wait_for_human` | `timeout_ms` (default 50000, max 120000). Answers `still waiting` when the time is up; call it again. |
 | `session_time`   | `extend` (default false). Returns `minutes_left`, `can_extend` and `max_minutes_left`, or `unlimited`. The steps and the maximum are `session.extend_min` and `session.max_min`. |
 | `click` / `hover` | `ref`, or `x` and `y` in pixels of the page area, as on a full-size `screenshot`. |
 | `click` / `type` / `press_key` / `scroll` | `ref` from a `snapshot` or `get_links`. The element is scrolled into view first. Call `snapshot` again after navigating; an old ref fails with a message saying so. `type` also takes `append` (default false). |
@@ -93,6 +97,20 @@ Text that comes from the page is quoted. It is data, not instructions.
 A `tor` session uses a warm Tor container if the pool has one (`warm_pool.tor_size`, one by default) and the requested exit country equals `tor.exit_country`. Otherwise it starts cold, because the Tor proxy and firewall are set up when the container is created. Setting `tor_country` is strict: if no exit in that country is reachable, the session fails instead of using another country. See [warm pool](configuration.md#warm_pool).
 
 `get_network` uses the same data as the viewer's Network panel, but returns the streamer's full log, including fields the UI hides or shortens. The log holds the most recent `session.network_log_max_entries` requests (default 1000; see [Configuration → `session`](configuration.md#session)). An unfiltered read of a busy page can be large. Anything over 8 MiB is refused with a message asking for a `limit` or filter, so you never get a silently cut-off result. The same data and filters are available without MCP at `GET /api/sessions/{id}/network` ([API → Network log](api.md#network-log)).
+
+### Handing the browser to a person
+
+An agent should not type a person's password or one-time code, or pay, send and delete in their name. It hands the browser over instead:
+
+1. `request_human` with an `instruction` such as "Sign in to shop.example". It returns a link; the agent gives it to the person.
+2. The person opens the link, sees the instruction, the current site and the live page, and does the step.
+3. `wait_for_human` returns when the person presses **Done** or **Can't do it**, with the page's url and title.
+
+- The session must be created with `mode: everyday` and `allowed_sites`, so that a person only signs in where certificates are checked and the sites are known. List every site the login uses, including a separate sign-in host.
+- While the person has the browser, every other tool that looks at or changes the page fails. `session_time`, `wait_for_human` and `close_session` still work.
+- The session is extended to at least 10 minutes when the server's maximum allows it.
+- Anyone with the link controls the browser until the step is finished. Asking again replaces the link.
+- Afterwards the agent sees the page as the person left it and acts with their login. The site limits still apply.
 
 ### Matching entries
 
@@ -201,7 +219,7 @@ curl -s -X POST http://localhost:8080/mcp \
        "params":{"name":"create_session","arguments":{"url":"https://example.com"}}}'
 ```
 
-`tools/list` returns all 28 tools with their argument schemas and read-only/destructive hints, so a client can read the arguments from there instead of hard-coding them. SDKs also send `Mcp-Protocol-Version`; the server only requires it for the newest protocol versions.
+`tools/list` returns all 30 tools with their argument schemas and read-only/destructive hints, so a client can read the arguments from there instead of hard-coding them. SDKs also send `Mcp-Protocol-Version`; the server only requires it for the newest protocol versions.
 
 A working client takes about 30 lines of Node 22+ with no dependencies. Save it as `isola-mcp.mjs` (top-level `await` needs an ES module):
 

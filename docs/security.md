@@ -105,6 +105,7 @@ An agent that browses hostile pages can be manipulated by what it reads, so MCP 
 - Tor (`tor_enabled`) changes where traffic goes, not how strongly the sandbox is isolated. Pinning an exit country (`tor.exit_country`, or a session's `tor_country`) uses `StrictNodes`: if no exit in that country is reachable, the session fails instead of using another country. Pinning also shrinks the set of exits, which makes Tor less anonymous. Treat it as a routing setting, not a privacy feature.
 - The 2 GB / 3 CPU / 512 PID limits protect the host from denial of service. They are not performance settings, and a page that needs more will be limited.
 - By default the sandbox browser ignores certificate errors so pages with broken certificates still load. Sessions created with [`mode: everyday`](api.md#everyday-mode) check certificates instead. The traffic log reports CDP's `tls.security_state` instead, and header grades are capped when the connection is not trusted (see [Traffic analysis](analysis.md#tls-verdicts)).
+- A handover link also works like a password: whoever has it controls the browser until the step is finished. It cannot reach the rest of the session API. The agent is locked out meanwhile, but afterwards it acts with whatever login the person left behind, and a hostile page on an allowed site can still try to mislead it.
 - A share link works like a password. It is view-only, but anyone who has it can watch the session. Revoke it when you are done.
 - The community binary has no user accounts. API, session and share tokens are the only access control.
 

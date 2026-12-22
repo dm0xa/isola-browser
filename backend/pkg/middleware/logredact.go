@@ -15,12 +15,12 @@ import (
 
 // sensitiveQueryKeys name URL query parameters that carry session
 // capabilities. They must never be written to access logs.
-var sensitiveQueryKeys = []string{"session_token", "share_token", "admin_token", "token"}
+var sensitiveQueryKeys = []string{"session_token", "share_token", "handover_token", "admin_token", "token"}
 
-// sharePathRe matches the share-capability paths: /api/share/{token} and the
-// SPA route /share/{token}. Share tokens are 32 hex chars; the anchor keeps
+// sharePathRe matches the paths that carry a capability: /api/share/{token},
+// /api/handover/{token} and the SPA routes of the same names. Their tokens are 32 hex chars; the anchor keeps
 // session UUIDs (dashed) and unrelated paths untouched.
-var sharePathRe = regexp.MustCompile(`^(/api)?/share/([0-9a-fA-F]{32})/?$`)
+var sharePathRe = regexp.MustCompile(`^(/api)?/(share|handover)/[0-9a-fA-F]{32}/?$`)
 
 // redactingLogFormatter matches chi's default access-log formatter (same
 // stdout logger and colour handling) so switching to RedactingLogger changes
@@ -86,7 +86,7 @@ func (f redactLogEntryFormatter) newLogEntry(r *http.Request) chimw.LogEntry {
 		u.RawQuery = redacted
 	}
 	if pathChanged {
-		u.Path = sharePathRe.ReplaceAllString(u.Path, `$1/share/REDACTED`)
+		u.Path = sharePathRe.ReplaceAllString(u.Path, `$1/$2/REDACTED`)
 	}
 	clone.URL = &u
 	clone.RequestURI = u.RequestURI()

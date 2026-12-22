@@ -230,7 +230,7 @@ func (s *Service) toolSessionTime(ctx context.Context, _ *mcp.CallToolRequest, p
 	if p == nil || p.SessionID == "" {
 		return nil, nil, fmt.Errorf("session_id is required")
 	}
-	sess, err := s.runningSession(ctx, p.SessionID)
+	sess, err := s.ownedRunningSession(ctx, p.SessionID)
 	if err != nil {
 		return nil, nil, err
 	}

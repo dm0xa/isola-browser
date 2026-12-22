@@ -10,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rs/zerolog/log"
 
+	"github.com/dm0xa/isola-browser/backend/pkg/api"
 	"github.com/dm0xa/isola-browser/backend/pkg/config"
 	isomw "github.com/dm0xa/isola-browser/backend/pkg/middleware"
 	"github.com/dm0xa/isola-browser/backend/pkg/version"
@@ -21,6 +22,10 @@ import (
 // RemoteAddr, and httptest's placeholder would put every MCP client in one
 // bucket.
 type clientAddrKey struct{}
+
+// publicURLKey carries a func(path string) string that turns a UI path into the
+// address a person can open.
+type publicURLKey struct{}
 
 func clientAddrFromContext(ctx context.Context) string {
 	addr, _ := ctx.Value(clientAddrKey{}).(string)
@@ -62,6 +67,9 @@ func Mount(r chi.Router, cfg *config.Config, deps Deps) {
 		// instead of the tool result or its error.
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(mcpMaxCallDuration))
 		ctx := context.WithValue(req.Context(), clientAddrKey{}, req.RemoteAddr)
+		ctx = context.WithValue(ctx, publicURLKey{}, func(path string) string {
+			return api.PublicURL(req, cfg.CORSOrigin, path)
+		})
 		token := strings.TrimSpace(strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "))
 		ctx = context.WithValue(ctx, callerKey{}, tokenFingerprint(token))
 		mcpHandler.ServeHTTP(w, req.WithContext(ctx))

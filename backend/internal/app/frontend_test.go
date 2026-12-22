@@ -134,7 +134,7 @@ func TestNotFoundSeparatesAPIFromClientRoutes(t *testing.T) {
 		}
 	}
 
-	for _, path := range []string{"/session/abc", "/share/tok", "/run"} {
+	for _, path := range []string{"/session/abc", "/share/tok", "/handover/tok", "/run"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		h.ServeHTTP(rec, req)

@@ -21,6 +21,7 @@ A ref (e12) names one element for as long as it stays on the page. After navigat
 Long pages come in parts: follow the offset in the last line of a snapshot, or narrow it.
 To read an article or other long text use read_page; it is shorter than a snapshot and can find a phrase. Set several form fields at once with fill_form.
 Action tools answer with the page url and title and what changed: new tabs, alerts, dialogs, addresses that were blocked. A separate check is rarely needed.
+Never type a person's password, card number or one-time code, and do not pay, send or delete for them on your own: use request_human, give the person the link, then wait_for_human.
 A session has a time limit: session_time shows what is left and can extend it.
 Prefer snapshot(interactive_only=true, contains=...) on large pages; use screenshot only when the visual layout matters.
 Always close_session when done.

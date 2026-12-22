@@ -720,6 +720,61 @@ var openAPISpec = []byte(`{
         }
       }
     },
+    "/api/handover/{token}": {
+      "parameters": [
+        { "name": "token", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Handover token (32 hex characters)" }
+      ],
+      "get": {
+        "tags": ["Shares"],
+        "summary": "Read a handover",
+        "description": "What an agent asked a person to do, and in which session. The token comes from the MCP tool request_human and also authorizes the session WebSocket (handover_token) while the handover is open.",
+        "operationId": "getHandover",
+        "responses": {
+          "200": {
+            "description": "Handover is open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "format": "uuid" },
+                    "instruction": { "type": "string" },
+                    "allowed_sites": { "type": "array", "items": { "type": "string" } },
+                    "expires_at": { "type": "string", "format": "date-time", "nullable": true }
+                  }
+                }
+              }
+            }
+          },
+          "404": { "description": "Handover finished or link invalid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "410": { "description": "Session no longer active", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      },
+      "post": {
+        "tags": ["Shares"],
+        "summary": "Finish a handover",
+        "description": "Records the person's answer, closes the link and gives the browser back to the agent.",
+        "operationId": "finishHandover",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["status"],
+                "properties": { "status": { "type": "string", "enum": ["done", "failed"] } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Handover finished", "content": { "application/json": { "schema": { "type": "object", "properties": { "status": { "type": "string", "enum": ["done", "failed"] } } } } } },
+          "400": { "description": "Status is not done or failed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Handover finished or link invalid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "410": { "description": "Session no longer active", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
     "/api/sessions/{id}/capture/start": {
       "post": {
         "tags": ["Capture"],

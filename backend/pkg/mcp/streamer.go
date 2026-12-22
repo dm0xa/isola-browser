@@ -32,6 +32,10 @@ func sessionAddrKey(sessionID string) string {
 }
 
 func (s *Service) containerAddr(ctx context.Context, sessionID string) (string, error) {
+	// Checked here too: a tool that polls may have started before the handover.
+	if err := s.checkNotHandedOver(ctx, sessionID); err != nil {
+		return "", err
+	}
 	addr, err := s.deps.Cache.Get(ctx, sessionAddrKey(sessionID))
 	if store.IsKeyNotFound(err) {
 		return "", fmt.Errorf("session %s has no container address (not running yet?)", sessionID)

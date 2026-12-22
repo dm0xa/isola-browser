@@ -67,6 +67,9 @@ type HandlerExt struct {
 
 // Handler holds dependencies for HTTP handlers.
 type Handler struct {
+	// handoverMu keeps a person's answer from landing on a handover the agent is replacing.
+	handoverMu sync.Mutex
+
 	store *store.MemStore
 	cache *store.MemCache
 	orch  *orchestrator.Orchestrator
@@ -144,6 +147,10 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 
 	// Share resolver (public — maps token to view-only session)
 	r.Get("/api/share/{token}", h.GetShare)
+
+	// Handover link (public — the token lends a session to a person)
+	r.Get("/api/handover/{token}", h.GetHandover)
+	r.Post("/api/handover/{token}", h.FinishHandover)
 
 	// OpenAPI specification (public)
 	r.Get("/api/openapi.json", h.GetOpenAPISpec)
@@ -2027,6 +2034,10 @@ func errorMessageForCode(code string) string {
 		return "Session does not belong to you"
 	case "failed_to_generate_share_token":
 		return "Failed to generate share token"
+	case "handover_closed":
+		return "This handover is finished or the link is invalid"
+	case "invalid_handover_status":
+		return "Status must be done or failed"
 	case "missing_share_token":
 		return "Missing share token parameter"
 	case "url_is_required":
