@@ -442,19 +442,34 @@ var (
 	// captureOn is the gate last pushed to the runner. It starts true to match
 	// the runner's own default, so the first "nobody is watching" is sent.
 	captureOn = true
+	// captureHolds counts requests that need the page drawn at full rate
+	// although nobody is watching.
+	captureHolds atomic.Int32
 )
+
+// holdProducerCapture keeps the page drawing until the returned func is called.
+func holdProducerCapture() func() {
+	captureHolds.Add(1)
+	syncProducerCapture(false)
+	return func() {
+		captureHolds.Add(-1)
+		syncProducerCapture(false)
+	}
+}
 
 // syncProducerCapture pauses capture when nobody watches: ~0.4 cores unwatched vs ~0.05 paused.
 // force re-sends the state for a freshly connected ctrl socket.
 func syncProducerCapture(force bool) {
+	// Held through the write: two callers sending their states in the opposite
+	// order would leave a watched page paused.
+	captureMu.Lock()
+	defer captureMu.Unlock()
 	_, viewers := activeHubStats()
 	// An active recording is a capture consumer in its own right: the
 	// session keeps encoding even with zero viewers attached.
-	on := viewers > 0 || recordingActive.Load()
-	captureMu.Lock()
+	on := viewers > 0 || recordingActive.Load() || captureHolds.Load() > 0
 	changed := on != captureOn
 	captureOn = on
-	captureMu.Unlock()
 	if !force && !changed {
 		return
 	}

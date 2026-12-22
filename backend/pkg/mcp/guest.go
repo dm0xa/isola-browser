@@ -39,7 +39,8 @@ const (
 )
 
 // guestTools says what each tool needs in a session the agent was invited to.
-// tabs and session_time also change things; they check for that themselves.
+// tabs, session_time and a full-page screenshot also change things; they check
+// for that themselves.
 var guestTools = map[string]access{
 	"inspect_session": accessLook, "snapshot": accessLook, "screenshot": accessLook, "read_page": accessLook,
 	"get_links": accessLook, "wait_for": accessLook, "get_network": accessLook, "get_headers": accessLook,

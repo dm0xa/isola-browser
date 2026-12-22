@@ -195,6 +195,22 @@ func TestLookOnlyGuest(t *testing.T) {
 	}
 }
 
+// A full-page screenshot scrolls the page the person is looking at.
+func TestLookOnlyGuestCannotScrollForAScreenshot(t *testing.T) {
+	f := newGuestFixture(t, true)
+	c := f.join(t, false)
+	*f.paths = nil
+	if msg := callToolError(t, c, "screenshot", f.args("full_page", true)); !strings.Contains(msg, "request_control") {
+		t.Errorf("full page: %q", msg)
+	}
+	if len(*f.paths) != 0 {
+		t.Errorf("the sandbox was asked for %v", *f.paths)
+	}
+	if msg := callToolError(t, c, "screenshot", f.args()); strings.Contains(msg, "request_control") {
+		t.Errorf("plain screenshot refused: %q", msg)
+	}
+}
+
 func TestGuestAsksForControl(t *testing.T) {
 	f := newGuestFixture(t, true)
 	c := f.join(t, false)

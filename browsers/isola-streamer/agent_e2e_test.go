@@ -46,6 +46,7 @@ func TestSandboxAgentLoop(t *testing.T) {
 	eval := func(expr string) string { return mustEval(t, page, expr) }
 	agentLoop(t, "http://127.0.0.1:"+streamPort, eval)
 	agentForms(t, "http://127.0.0.1:"+streamPort, eval)
+	agentScreenshots(t, "http://127.0.0.1:"+streamPort, eval)
 }
 
 type agentClient struct {

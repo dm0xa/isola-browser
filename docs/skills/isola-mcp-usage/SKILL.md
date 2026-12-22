@@ -91,6 +91,8 @@ Keeping calls few and answers small:
 - Fill a form with one `fill_form` call instead of a `type` per field.
 - `get_links` is cheaper than a snapshot when you only need to move around.
 - `screenshot` costs the most; use it when the layout itself matters.
+  `full_page: true` can return 5 images, so use it to look over a whole page, not
+  to read one.
 
 Each session has a UUID, and tools only need `session_id`. A token reaches
 only the sessions it created with `create_session`, or that a person invited
@@ -156,11 +158,14 @@ When the page may be malicious, which is the point of using isola:
 | `snapshot` | `session_id`; `interactive_only` (false), `contains` (text in name or value, case-insensitive), `limit` (150, max 1000), `offset` (0), `format` `text` (default) or `json` | one line per element: `e12 link "Docs"`, `e3 searchbox "Search" value="shoes"`, `e4 checkbox "Terms" (not checked)`. `format: "json"` returns `{nodes:[{ref, role, name, value, state, x, y, w, h}], total}` |
 | `read_page` | `session_id`; `find`, `whole_page` (false), `offset`, `limit` (8000 characters, max 40000) | the visible text with `#` headings, `-` lists and table rows, main content only unless `whole_page` |
 | `get_links` | `session_id`; `limit` (200, max 1000), `host_contains` (matches the link URL) | `{url, title, count, links:[{href, text, ref}]}`. `href` is absolute; `ref` is included when the link can be matched to a snapshot node |
-| `screenshot` | `session_id`; `format` `png` (default) or `jpeg`, `quality` 1–100 (85) | image block + `{format, mime, width, height, bytes}` |
+| `screenshot` | `session_id`; `format` `png` (default) or `jpeg`, `quality` 1–100 (85); `full_page` (false), `offset` (0, pixels, needs `full_page`) | image block + `{format, mime, width, height, bytes}`. With `full_page`: up to 5 image blocks, top to bottom, JPEG by default, + `{format, mime, width, page_height, parts:[{y, height, bytes}]}` and the `offset` that continues |
 
 - `snapshot` is for automation; `screenshot` is what a person would see. Use
   `screenshot` for CAPTCHAs, layout and pages drawn on a canvas. Use `snapshot`
   to pick what to click.
+- To see more than the visible part, use one `screenshot {full_page: true}`
+  instead of scrolling and taking several. Do not click points read off it: they
+  are positions on the page, not in the window.
 - A `ref` names one element for as long as it stays on the page, and is never
   reused. After `navigate`, or a click that loads a new page, call `snapshot`
   again before the next `click` or `type`; an old ref fails with a message saying

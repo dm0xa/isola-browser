@@ -7,7 +7,8 @@ publishes the section matching the tag.
 ## [Unreleased]
 
 **Update the backend and the sandbox image together.** With an older image,
-captcha requests get no input, and an invited agent cannot read the network log.
+captcha requests get no input, an invited agent cannot read the network log, and
+full-page screenshots are refused.
 
 ### Added
 
@@ -24,6 +25,10 @@ captcha requests get no input, and an invited agent cannot read the network log.
   sentence that wakes it up.
 - `wait_for_human` tells the agent whether you have opened the link, are working
   on it, or left.
+- **MCP `screenshot` can capture the whole page.** `full_page: true` returns it
+  from top to bottom in up to 5 images of 1400 pixels each, including content
+  that loads on scroll, and puts the page back where it was. A longer page ends
+  with the `offset` of the next part.
 
 ### Changed
 
@@ -37,6 +42,8 @@ captcha requests get no input, and an invited agent cannot read the network log.
 - MCP agents are told to leave `mode` out of `create_session`, so ordinary browsing
   uses the default mode. `restricted` is for when you ask for it, or when a
   task needs a person to sign in or pay, a named secret or `allowed_sites`.
+- Screenshots of a session nobody is watching no longer wait for its
+  once-a-second drawing: 2 to 5 seconds before, usually well under one now.
 
 ## [1.12.1] - 2026-12-22
 
