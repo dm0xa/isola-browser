@@ -22,7 +22,9 @@ func limitsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"strict_certs":  os.Getenv("ISOLA_STRICT_CERTS") == "1",
+		"strict_certs":  strictCerts(),
 		"allowed_sites": sites,
 	})
 }
+
+func strictCerts() bool { return os.Getenv("ISOLA_STRICT_CERTS") == "1" }

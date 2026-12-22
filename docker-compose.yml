@@ -66,6 +66,7 @@ services:
       - ISOLA_API_TOKEN=${ISOLA_API_TOKEN:-}
       - ISOLA_MCP_ENABLED=${ISOLA_MCP_ENABLED:-false}
       - ISOLA_MCP_TOKEN=${ISOLA_MCP_TOKEN:-}
+      - ISOLA_MCP_SECRETS=${ISOLA_MCP_SECRETS:-}
       # Require an enforcing MAC policy (AppArmor/SELinux) to confine session
       # containers; set to 0 only on a host that deliberately runs without one.
       - ISOLA_REQUIRE_MAC=${ISOLA_REQUIRE_MAC:-1}

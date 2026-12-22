@@ -336,6 +336,8 @@ type Config struct {
 	// MCPTokens are accepted Bearer secrets for POST /mcp. Empty means MCP
 	// cannot be enabled.
 	MCPTokens []string `yaml:"-"`
+	// Secrets are passwords MCP agents may use by name.
+	Secrets []NamedSecret `yaml:"-"`
 	// APITokens optionally gate POST /api/sessions (container spawn). Empty =
 	// anonymous creation allowed (default).
 	APITokens []string `yaml:"-"`
@@ -474,8 +476,9 @@ type configFile struct {
 		RateLimiting bool `yaml:"rate_limiting"`
 	} `yaml:"modules"`
 	MCP struct {
-		Enabled bool      `yaml:"enabled"`
-		Token   TokenList `yaml:"token"`
+		Enabled bool          `yaml:"enabled"`
+		Token   TokenList     `yaml:"token"`
+		Secrets []NamedSecret `yaml:"secrets"`
 	} `yaml:"mcp"`
 	Intel struct {
 		// Enabled gates the on-demand recon endpoint. Defaults to true; probes
@@ -730,6 +733,12 @@ func LoadFrom(path string) (*Config, error) {
 	if cfg2.AuthEnabled && len(cfg2.JWTSecret) < 32 {
 		return nil, fmt.Errorf("config: AUTH_ENABLED=true requires JWT_SECRET of at least 32 characters (generate with: openssl rand -hex 32)")
 	}
+
+	secrets, err := loadNamedSecrets(cfg.MCP.Secrets)
+	if err != nil {
+		return nil, err
+	}
+	cfg2.Secrets = secrets
 
 	if cfg2.MCPEnabled {
 		if err := validateSecrets("MCP_TOKEN", cfg2.MCPTokens, true); err != nil {

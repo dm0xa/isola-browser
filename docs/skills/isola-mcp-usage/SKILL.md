@@ -316,6 +316,16 @@ wait_for_human {}      # again while it says "still waiting"
 snapshot {interactive_only: true}
 ```
 
+**A password the server knows by name**
+
+If `create_session` answers with `secrets`, send the name, never ask for the
+value. It must be the whole value and the ref must be a password field:
+
+```
+fill_form {fields: [{ref: "e4", value: "ada"}, {ref: "e5", value: "{{shop_password}}"}]}
+press_key {key: "Enter"}
+```
+
 **Evidence for a report**
 
 `resource_graph {theme: "light", expand: "origin"}` for the request graph,
