@@ -26,6 +26,9 @@ export function agentLabel(s: AgentStatus): string {
   return `Agent ${DID[s.last_tool] ?? 'is looking'}`;
 }
 
+/** Long enough to read the notice after the invite was copied. */
+const NOTICE_MS = 6000;
+
 function clock(ms: number): string {
   const sec = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
@@ -43,6 +46,8 @@ export function AgentControl({ agent, inviting, onCloseInvite }: {
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [held, setHeld] = useState(false);
 
   useEffect(() => {
     if (status.state !== 'invited') return;
@@ -62,6 +67,19 @@ export function AgentControl({ agent, inviting, onCloseInvite }: {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onCloseInvite]);
+
+  useEffect(() => {
+    setCodeOpen(!!invite);
+    setHeld(false);
+  }, [invite]);
+
+  // Without a copy the person still needs the sentence, so the notice stays.
+  const showCode = status.state === 'invited' && !!invite && codeOpen;
+  useEffect(() => {
+    if (!showCode || !copied || held) return;
+    const t = setTimeout(() => setCodeOpen(false), NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [showCode, copied, held]);
 
   const copy = async (sentence: string) => setCopied(!!sentence && await copyToClipboard(sentence));
 
@@ -102,22 +120,42 @@ export function AgentControl({ agent, inviting, onCloseInvite }: {
     const left = status.invite_expires_at ? new Date(status.invite_expires_at).getTime() - now : 0;
     return (
       <div className="relative flex items-center gap-1.5 mr-1">
-        <span className="whitespace-nowrap text-xs text-zinc-800 dark:text-gray-200">
+        <button
+          type="button"
+          disabled={!invite}
+          aria-expanded={showCode}
+          title={invite ? 'Show the invite' : undefined}
+          onClick={() => { setHeld(false); setCodeOpen((v) => !v); }}
+          className="whitespace-nowrap rounded px-1 py-1 text-xs text-zinc-800 enabled:hover:bg-zinc-300 dark:text-gray-200 dark:enabled:hover:bg-gray-800"
+        >
           Waiting for the agent, <span className="tabular-nums">{clock(left)}</span> left
-        </span>
+        </button>
         <button type="button" className={PLAIN} onClick={() => void agent.remove()}>Cancel</button>
-        {invite && (
-          <div className={`${PANEL} right-0`}>
-            <p className="flex items-start gap-2 font-medium">
-              {copied && <Check size={16} aria-hidden className="mt-0.5 shrink-0 text-green-700 dark:text-green-400" />}
-              {copied ? "Copied. Paste it into your agent's chat." : "Paste this into your agent's chat:"}
-            </p>
-            {!copied && <p className="mt-2 select-all rounded bg-zinc-100 dark:bg-gray-800 px-2 py-1.5">{invite}</p>}
-            <div className="mt-3 flex items-center justify-between gap-3">
-              {copied && <span className="text-xl font-semibold tracking-wide">{invite.match(/\w{4}-\w{4}/)?.[0]}</span>}
-              <button type="button" className={PLAIN} onClick={() => void copy(invite)}>{copied ? 'Copy again' : 'Copy'}</button>
-            </div>
-            <p className="mt-2 text-[13px] text-zinc-600 dark:text-gray-400">The code works once.</p>
+        {(showCode || agent.error) && (
+          <div
+            role="status"
+            onMouseEnter={() => setHeld(true)}
+            onMouseLeave={() => setHeld(false)}
+            className="fixed bottom-4 right-4 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-zinc-300 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 text-sm text-zinc-900 dark:text-white shadow-2xl"
+          >
+            {showCode && (
+              <>
+                <div className="flex items-start gap-2">
+                  {copied && <Check size={16} aria-hidden className="mt-0.5 shrink-0 text-green-700 dark:text-green-400" />}
+                  <p className="flex-1 font-medium">{copied ? 'Invite copied' : "Paste this into your agent's chat:"}</p>
+                  <button type="button" aria-label="Close" onClick={() => setCodeOpen(false)} className="-m-1 rounded p-1 text-zinc-500 hover:text-zinc-900 dark:text-gray-400 dark:hover:text-white">
+                    <X size={14} aria-hidden />
+                  </button>
+                </div>
+                {copied
+                  ? <p className="ml-6 text-[13px] text-zinc-600 dark:text-gray-400">Paste it into your agent's chat.</p>
+                  : <p className="mt-2 select-all break-words rounded bg-zinc-100 dark:bg-gray-800 px-2 py-1.5">{invite}</p>}
+                <div className={`mt-2 flex items-center justify-between gap-3 ${copied ? 'ml-6' : ''}`}>
+                  <span className="font-semibold tracking-wide">{copied && invite.match(/\w{4}-\w{4}/)?.[0]}</span>
+                  <button type="button" className={PLAIN} onClick={() => void copy(invite)}>{copied ? 'Copy again' : 'Copy'}</button>
+                </div>
+              </>
+            )}
             {error}
           </div>
         )}
