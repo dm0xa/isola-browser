@@ -113,6 +113,7 @@ func setupMux(port string, wsHandler http.HandlerFunc) (net.Listener, error) {
 	mux.HandleFunc("/hover", mcpHoverHandler)
 	mux.HandleFunc("/type", mcpTypeHandler)
 	mux.HandleFunc("/fill", mcpFillHandler)
+	mux.HandleFunc("/secret", mcpSecretHandler)
 	mux.HandleFunc("/text", pageTextHandler)
 	mux.HandleFunc("/key", mcpKeyHandler)
 	mux.HandleFunc("/scroll", mcpScrollHandler)

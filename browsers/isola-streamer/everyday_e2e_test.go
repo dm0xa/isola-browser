@@ -72,7 +72,12 @@ func TestSandboxEverydayMode(t *testing.T) {
 		if got := s.get(t, "/limits"); got != `{"allowed_sites":["example.com","allowed.test"],"strict_certs":true}` {
 			t.Errorf("limits = %s", got)
 		}
+
+		// The start page is a real https site with a certificate that checks out.
+		eval := func(expr string) string { return mustEval(t, s.page, expr) }
+		agentSecret(t, agentClient{t: t, base: s.base, eval: eval}, "example.com")
 		s.open(t, "http://sub.allowed.test:8080/sub")
+		agentSecretRefused(t, agentClient{t: t, base: s.base, eval: eval}, "allowed.test", "without https")
 
 		// An agent's click is answered with what was blocked, not with silence.
 		// Before the steps below, which leave an empty tab in front.

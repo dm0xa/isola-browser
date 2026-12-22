@@ -235,6 +235,9 @@ func (s *Service) toolCreateSession(ctx context.Context, _ *mcp.CallToolRequest,
 	if p.Mode == config.ModeEveryday {
 		result["mode"] = p.Mode
 		result["allowed_sites"] = p.AllowedSites
+		if secrets := s.usableSecrets(p.Mode, p.AllowedSites); secrets != nil {
+			result["secrets"] = secrets
+		}
 	}
 	if p.Tor {
 		// Report the effective pin (server default applied) rather than only what
@@ -321,8 +324,17 @@ func (s *Service) toolType(ctx context.Context, _ *mcp.CallToolRequest, p *typeP
 	if p == nil || p.SessionID == "" || p.Text == "" {
 		return nil, nil, fmt.Errorf("session_id and text are required")
 	}
-	if err := s.ensureSession(ctx, p.SessionID); err != nil {
+	sess, err := s.runningSession(ctx, p.SessionID)
+	if err != nil {
 		return nil, nil, err
+	}
+	if sec, err := s.secretFor(p.Text); err != nil {
+		return nil, nil, err
+	} else if sec != nil {
+		if err := s.fillSecret(ctx, sess, p.Ref, sec); err != nil {
+			return nil, nil, refError(err, p.Ref)
+		}
+		return textResult("filled {{" + sec.Name + "}}; use press_key Enter to submit")
 	}
 	payload := map[string]any{"text": p.Text}
 	if p.Ref != "" {

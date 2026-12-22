@@ -137,6 +137,7 @@ When any token is set, `GET /api/config` includes `create_auth_required: true`, 
 | :--- | :--- | :--- | :--- |
 | `mcp.enabled` | `false` | `MCP_ENABLED`, `ISOLA_MCP_ENABLED` | Serve the MCP endpoint at `POST /mcp`. |
 | `mcp.token` | none | `MCP_TOKEN`, `ISOLA_MCP_TOKEN` | One or more bearer tokens, required on every MCP request. Same formats as `api.token`. Each must be at least 32 characters when MCP is on. |
+| `mcp.secrets` | none | `MCP_SECRETS`, `ISOLA_MCP_SECRETS` | Passwords MCP agents may use by name. A list of `name` (letters, digits, `-`, `_`), `value` (at least 8 characters) and `sites` (host names; subdomains are included). The variable holds the same list as a JSON array and replaces the one in the file. isola does not start if an entry is invalid. See [Named secrets](automation.md#named-secrets). |
 
 If `mcp.enabled` is true and no token is set, or a token is shorter than 32 characters, isola fails to start. Generate tokens with `openssl rand -hex 32`. See [Automation → MCP](automation.md#mcp-model-context-protocol).
 

@@ -49,7 +49,7 @@ func Mount(r chi.Router, cfg *config.Config, deps Deps) {
 		Version: version.String(),
 	}, &mcp.ServerOptions{Instructions: serverInstructions})
 	registerTools(server, svc)
-	server.AddReceivingMiddleware(auditMiddleware)
+	addMiddleware(server, cfg)
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return server
@@ -75,6 +75,15 @@ func Mount(r chi.Router, cfg *config.Config, deps Deps) {
 		mcpHandler.ServeHTTP(w, req.WithContext(ctx))
 	}))
 	log.Info().Msg("mcp: mounted")
+}
+
+func addMiddleware(server *mcp.Server, cfg *config.Config) {
+	// The last one added runs outermost. Masking goes inside the audit, which
+	// logs a failed call's message.
+	if len(cfg.Secrets) > 0 {
+		server.AddReceivingMiddleware(maskMiddleware(cfg.Secrets))
+	}
+	server.AddReceivingMiddleware(auditMiddleware)
 }
 
 // mcpMaxCallDuration bounds one MCP HTTP response. It covers the slowest tool

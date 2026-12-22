@@ -316,6 +316,12 @@ const aimScript = `function(){
 // callOnRef runs a function on the ref's element and returns its string result.
 // A ref from another document, or whose element left the page, is unknown.
 func callOnRef(ref, function string, args ...any) (string, error) {
+	return callOnRefIn(0, ref, function, args...)
+}
+
+// callOnRefIn is callOnRef in the given execution context, or in the page's own
+// when world is 0. An element of another frame is unknown to a given context.
+func callOnRefIn(world int, ref, function string, args ...any) (string, error) {
 	snapshotMu.Lock()
 	backendID, doc := snapshotRefs[ref], snapshotDoc
 	snapshotMu.Unlock()
@@ -332,7 +338,11 @@ func callOnRef(ref, function string, args ...any) (string, error) {
 	if now != doc {
 		return "", errUnknownRef
 	}
-	raw, err := cdpClient.callWithResult("DOM.resolveNode", map[string]interface{}{"backendNodeId": backendID}, 3*time.Second)
+	resolve := map[string]interface{}{"backendNodeId": backendID}
+	if world != 0 {
+		resolve["executionContextId"] = world
+	}
+	raw, err := cdpClient.callWithResult("DOM.resolveNode", resolve, 3*time.Second)
 	if err != nil {
 		if strings.Contains(err.Error(), "cdp error") {
 			return "", errUnknownRef // the element left the page

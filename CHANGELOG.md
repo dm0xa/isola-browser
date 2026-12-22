@@ -25,6 +25,10 @@ publishes the section matching the tag.
   step, such as signing in. The person gets a link with the instruction and the
   live page; the agent is locked out until they press Done. Needs everyday mode
   with `allowed_sites`.
+- **Named secrets** — passwords set in `mcp.secrets` (`ISOLA_MCP_SECRETS`) can be used by
+  MCP agents as `{{name}}` without seeing the value. The sandbox fills one only
+  into a password field on its own https sites, in everyday sessions with
+  `allowed_sites`, and tool answers mask it.
 - MCP `click`, `hover`, `press_key` and `fill_form` say what the action did: tabs
   that opened, alerts and dialogs that appeared, addresses that were blocked, or
   that nothing changed. Like `read_page`, `fill_form` and `hover`, this needs

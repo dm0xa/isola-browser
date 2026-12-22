@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/dm0xa/isola-browser/backend/pkg/config"
 	"github.com/dm0xa/isola-browser/backend/pkg/models"
 )
 
@@ -124,7 +125,7 @@ func formatPageText(body []byte, p readPageParams) (string, error) {
 
 type fillField struct {
 	Ref   string `json:"ref" jsonschema:"Element ref from a snapshot"`
-	Value string `json:"value" jsonschema:"Text; an option's label for a select; true or false for a checkbox, switch or radio button; YYYY-MM-DD for a date. Empty clears a text field"`
+	Value string `json:"value" jsonschema:"Text; an option's label for a select; true or false for a checkbox, switch or radio button; YYYY-MM-DD for a date. Empty clears a text field. {{name}} fills a named secret into a password field"`
 }
 
 type fillFormParams struct {
@@ -136,16 +137,45 @@ func (s *Service) toolFillForm(ctx context.Context, _ *mcp.CallToolRequest, p *f
 	if p == nil || p.SessionID == "" || len(p.Fields) == 0 || len(p.Fields) > 50 {
 		return nil, nil, fmt.Errorf("session_id and 1 to 50 fields are required")
 	}
-	if err := s.ensureSession(ctx, p.SessionID); err != nil {
-		return nil, nil, err
-	}
-	body, status, err := s.streamerPOSTLimited(ctx, p.SessionID, "/fill", map[string]any{"fields": p.Fields}, time.Minute)
-	if err != nil {
-		return nil, nil, needsNewerImage(err, status, "fill_form")
-	}
-	out, failed, err := formatFill(body)
+	sess, err := s.runningSession(ctx, p.SessionID)
 	if err != nil {
 		return nil, nil, err
+	}
+	// Secrets go last and one by one, each with its own check of the site.
+	var plain []fillField
+	type secretField struct {
+		ref string
+		sec *config.NamedSecret
+	}
+	var secrets []secretField
+	for _, f := range p.Fields {
+		sec, err := s.secretFor(f.Value)
+		if err != nil {
+			return nil, nil, err
+		}
+		if sec == nil {
+			plain = append(plain, f)
+		} else {
+			secrets = append(secrets, secretField{f.Ref, sec})
+		}
+	}
+	out, failed := "", 0
+	if len(plain) > 0 {
+		body, status, err := s.streamerPOSTLimited(ctx, p.SessionID, "/fill", map[string]any{"fields": plain}, time.Minute)
+		if err != nil {
+			return nil, nil, needsNewerImage(err, status, "fill_form")
+		}
+		if out, failed, err = formatFill(body); err != nil {
+			return nil, nil, err
+		}
+	}
+	for _, f := range secrets {
+		line := fmt.Sprintf("%s filled with {{%s}}", f.ref, f.sec.Name)
+		if err := s.fillSecret(ctx, sess, f.ref, f.sec); err != nil {
+			failed++
+			line = fmt.Sprintf("%s FAILED: %v", f.ref, refError(err, f.ref))
+		}
+		out = strings.TrimPrefix(out+"\n"+line, "\n")
 	}
 	if failed == len(p.Fields) {
 		return nil, nil, fmt.Errorf("no field was set\n%s", out)

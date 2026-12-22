@@ -112,6 +112,23 @@ An agent should not type a person's password or one-time code, or pay, send and 
 - Anyone with the link controls the browser until the step is finished. Asking again replaces the link.
 - Afterwards the agent sees the page as the person left it and acts with their login. The site limits still apply.
 
+### Named secrets
+
+An agent can use a password without seeing it. Define the password in the server's [`mcp.secrets` setting](configuration.md#mcp) with the sites it belongs to. The agent then sends `{{shop_password}}` as the whole `text` of `type` or the `value` of a `fill_form` field, and isola fills in the real value.
+
+`create_session` lists the names a session could use under `secrets`. A secret is filled only when all of this holds; otherwise the tool fails and nothing is filled:
+
+- The session has `mode: everyday` and `allowed_sites`.
+- The page itself, not a frame in it, is on one of the secret's sites over https. The sandbox checks this in the same step that fills the field.
+- The field is a password field.
+
+The value is never part of an answer. If a page shows it as text, tool answers contain `{{shop_password}}` in its place. Two limits remain:
+
+- A screenshot is a picture and cannot be masked. If the agent makes the page reveal the password and takes one, it can read it.
+- The site receives the password, and the agent acts with the login that follows. Give agents accounts with only the rights they need.
+
+Every configured MCP token can use every secret. Each use writes an `event_type=mcp.secret_used` log line with the name, never the value.
+
 ### Matching entries
 
 `host_contains` matches the hostname of a request. To match a path, query or scheme, use `url_contains`. They are kept separate because phishing pages often put a look-alike name in the path to hide the real host, and a filter that also matched paths would give misleading results. `get_links` is the exception: its `host_contains` matches anywhere in the link URL, so passing a hostname works there too.
