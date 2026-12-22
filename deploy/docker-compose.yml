@@ -3,7 +3,10 @@ services:
   nginx:
     build: ../nginx
     ports:
-      - "80:80"
+      # Loopback only. nginx forwards / to the Vite dev server, so publishing
+      # this on 0.0.0.0 exposes the dev server to the network even though its
+      # own port below is loopback-bound.
+      - "127.0.0.1:80:80"
     depends_on:
       - backend
       - frontend
