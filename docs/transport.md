@@ -47,7 +47,7 @@ The captured pixels never leave the container. Electron writes changed rectangle
 
 ### Capture (`ISOL`)
 
-The browser does not send the whole screen on every tick. Each frame is a 32-byte header (the `ISOL` magic, surface size and stride, the number of changed rectangles, and a `ts_ns` timestamp) followed by the changed rectangles and their pixels. A blinking cursor costs a few kilobytes; a full 1440p frame would be about 15 MB. One rectangle that covers the whole surface is a full refresh.
+The browser does not send the whole screen on every tick. Each frame is a 32-byte header (the `ISOL` magic, surface size and stride, the number of changed rectangles, and a `ts_ns` timestamp) followed by the changed rectangles and their pixels. A blinking cursor costs a few kilobytes; a full 1440p frame would be about 15 MB. One rectangle that covers the whole surface is a full refresh. The runner sends a full refresh first after a navigation, tab switch or resize. After that it compares each paint with what the streamer already has and sends only the band of rows that differ, so an unchanged repaint sends nothing. Because each frame depends on the ones before it, the streamer never drops one: if it falls behind, the producer waits.
 
 `ts_ns` is the wall-clock time in UTC nanoseconds (`CLOCK_REALTIME`), so a reader can subtract its own clock to measure delay. The streamer reads it, but nothing after it uses it: ffmpeg is fed `-f rawvideo`, which has no timestamps, so ffmpeg produces a constant frame rate from the capture rate.
 
@@ -65,6 +65,10 @@ Only the active tab of a connected viewer is drawn at the full capture rate. Oth
 When a page loads, isola also schedules full-screen `capturePage()` reads after the load, because offscreen painting misses images on GPU layers (large header and background images). Once a page has sent a full frame, only the later read runs (`ISOLA_LOAD_CAPTURE_DELAYS_MS`, default `1200,5000`).
 
 ### Encode
+
+A change goes to ffmpeg as soon as the frame rate allows, instead of waiting for the next tick. The pace is kept on average (`feedPacer` in `stream_hub.go`), so a frame that arrives a few milliseconds early or late is not lost.
+
+For WebCodecs viewers ffmpeg writes AVI to its output pipe. The container is used only because it states the length of each picture; the streamer takes the unchanged Annex-B bytes out (`avi_reader.go`) and sends each picture the moment it is complete. Raw H.264 has no lengths, so the end of a picture would show only when the next one starts, one frame later.
 
 ffmpeg reads the combined BGRA image, converts it, and produces H.264 High profile (`avc1.6400LL`). The level depends on the capture size, from 3.0 at 720p up to 5.1 at 4K. High profile is about 15% more efficient than Constrained Baseline at the same bitrate, which matters most for pages with a lot of text.
 
@@ -269,7 +273,7 @@ Offscreen Chromium has no system cursor and no window to click on. isola control
 A remote browser can fail in ways a webcam cannot: the renderer freezes, painting returns empty images, or a heavy page stops changing while the encoder still works. isola handles these cases:
 
 - **Empty captures** are tracked over a rolling time window. Once painting works again, the window is cleared even if no new empty captures arrive, so the viewer's warning does not stay on.
-- **Blank frames during navigation.** When you navigate, the browser first paints a blank page. This can be an empty image, a surface of one colour, or a blank area painted over part of the previous page, which would show a half-white frame no real browser displays. All three are held back for up to `BLANK_HOLD_MS` after a navigation, so the viewer keeps showing the last real picture. The hold has a time limit, so a page that really is one colour still appears.
+- **Blank frames during navigation.** When you navigate, the browser first paints a blank page. This can be an empty image, a surface of one colour, or a blank area painted over part of the previous page, which would show a half-white frame no real browser displays. All three are held back until the new page has drawn its first content (Chromium's first contentful paint, see `first_paint.js`), so the viewer keeps showing the last real picture. After that a nearly empty frame is what the page looks like and is shown at once. A page that never draws anything appears when it has loaded and `BLANK_HOLD_MS` has passed.
 - **Frozen renderer.** Detected early from CDP probe timeouts, and confirmed by the runner's capture check. The runner can replace the renderer and reload, and the UI can say why the picture froze instead of only showing a low frame rate.
 - **`metrics`** exposes all of these signals so your own client can do the same.
 

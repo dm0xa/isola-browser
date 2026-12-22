@@ -9,7 +9,7 @@ process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
 const { app, BrowserWindow, nativeTheme, session } = require('electron');
 const net = require('net');
 const fs = require('fs');
-const { encodeFrame, extractRect, clampRect, isBlankBitmap, shouldHoldBlank, surfaceBlankAfterFrame, frameTimestampNs, frameOutcome, FRAME_SENT, FRAME_DEDUP, FRAME_EMPTY, FRAME_IDLE } = require('./isol_protocol');
+const { encodeFrameHeader, changedRows, extractRect, clampRect, isBlankBitmap, shouldHoldBlank, surfaceBlankAfterFrame, frameTimestampNs, frameOutcome, FRAME_SENT, FRAME_DEDUP, FRAME_EMPTY, FRAME_IDLE } = require('./isol_protocol');
 const { hardenCtrlSocket } = require('./ctrl_socket');
 const { applyChromeFlags } = require('./chrome_flags');
 const { isEmptyCaptureExpected, shouldStopCaptureFallback, pruneEmptyCaptureTimes } = require('./capture_fallback');
@@ -26,6 +26,7 @@ const { isAllowedPageNavigation, resolveAddressBar } = require('./navigation_url
 const { parseSites, siteAllows, enforceSites } = require('./site_limits');
 const { ERR_ABORTED, shouldRetryLoad } = require('./load_retry');
 const { armDialogs } = require('./js_dialogs');
+const { trackFirstPaint } = require('./first_paint');
 const { themeColours, fillPageCanvas } = require('./theme');
 const { applyUserAgent } = require('./user_agent');
 
@@ -58,7 +59,10 @@ let frameSeq = 0;
 let [w, h] = RESOLUTION.split('x').map(Number);
 let frameRate = Math.max(1, Math.min(FPS, 60));
 let frameBuffer = null;
-// Last transmitted damage: rect plus pixels — only the same rect can dedup.
+// What the streamer's surface holds, once it has been given a full frame. Never
+// written to after it is set: the socket may still be sending from it.
+let sentSurface = null;
+// Partial damage sent before that first full frame: only the same rect can dedup.
 let lastSentPayload = null;
 let lastSentRect = null;
 // The streamer seeds its surface from full frames only; one is enough.
@@ -291,13 +295,14 @@ function normaliseEmptyDocument(payload) {
   }
 }
 
-function writeFrame(dirtyRects, nativeImage) {
+// fromPaint: the image came from the compositor's paint event. capturePage() can
+// return a blank for a page that has already painted, so its blanks stay held.
+function writeFrame(dirtyRects, nativeImage, { fromPaint = false } = {}) {
   if (!captureActive) return FRAME_IDLE;
   if (!udsSocket || udsSocket.destroyed) return FRAME_IDLE;
 
   const bitmap = nativeImage.toBitmap();
   const dirty = dirtyRects[0] || { x: 0, y: 0, w, h };
-  const full = ensureFrameBuffer();
   const fullBytes = w * h * 4;
   const size = nativeImage.getSize();
   const bmpW = size.width;
@@ -307,9 +312,12 @@ function writeFrame(dirtyRects, nativeImage) {
   let composited = false;
   // A full (or extrapolated near-full) bitmap updates the whole surface.
   let rect = null;
+  // toBitmap() hands over a fresh buffer, so a full one becomes the surface as
+  // it is. Anything smaller is drawn onto a copy: the previous surface may
+  // still be on its way to the streamer.
+  const full = bitmap.length === fullBytes ? bitmap : Buffer.from(ensureFrameBuffer());
 
   if (bitmap.length === fullBytes) {
-    bitmap.copy(full, 0);
     composited = true;
     rect = { x: 0, y: 0, w, h };
   } else if (bitmap.length === bmpBytes) {
@@ -351,6 +359,15 @@ function writeFrame(dirtyRects, nativeImage) {
     return FRAME_EMPTY;
   }
   lastComposedAt = Date.now();
+  frameBuffer = full;
+
+  // Identical to what the streamer already shows: a no-op repaint, not a stall.
+  // This is the steady state of a quiet page, so it goes before the blank scan.
+  let band = sentSurface ? changedRows(sentSurface, full, w * 4) : null;
+  if (sentSurface && !band) {
+    dedupTotal++;
+    return FRAME_DEDUP;
+  }
 
   const isFull = rect.x === 0 && rect.y === 0 && rect.w === w && rect.h === h;
   const payload = isFull ? full : extractRect(full, rect, w);
@@ -375,6 +392,7 @@ function writeFrame(dirtyRects, nativeImage) {
     blank: blank || blankPatch,
     streamerSeeded,
     surfaceEstablished: established,
+    contentPainted: fromPaint && !!(activeWin && activeWin.contentPainted),
     loading,
     withinHoldWindow: Date.now() < blankHoldUntil,
   })) {
@@ -388,31 +406,44 @@ function writeFrame(dirtyRects, nativeImage) {
   }
   // An empty document's blank must be one stable colour, or the new tab flickers
   // between the theme background and about:blank's white.
-  if (isFull && blank && isEmptyDocument(activeWin)) normaliseEmptyDocument(payload);
-
-  // Dedup only against the same rect; a dedup is a no-op repaint, not a stall.
-  const outcome = frameOutcome({
-    composited,
-    rect,
-    payload,
-    lastPayload: lastSentPayload,
-    lastRect: lastSentRect,
-  });
-  if (outcome === FRAME_DEDUP) {
-    dedupTotal++;
-    return outcome;
+  if (isFull && blank && isEmptyDocument(activeWin)) {
+    normaliseEmptyDocument(payload);
+    if (sentSurface) band = changedRows(sentSurface, full, w * 4);
   }
 
-  const tsNs = frameTimestampNs();
-  const buf = encodeFrame(w, h, w * 4, [rect], payload, tsNs);
-  udsSocket.write(buf);
+  let sendRect = rect;
+  let pixels = payload;
+  if (sentSurface) {
+    if (!band) {
+      dedupTotal++;
+      return FRAME_DEDUP;
+    }
+    // Only the rows that changed.
+    sendRect = { x: 0, y: band.y, w, h: band.h };
+    pixels = full.subarray(band.y * w * 4, (band.y + band.h) * w * 4);
+  } else if (!isFull) {
+    const outcome = frameOutcome({
+      composited,
+      rect,
+      payload,
+      lastPayload: lastSentPayload,
+      lastRect: lastSentRect,
+    });
+    if (outcome === FRAME_DEDUP) {
+      dedupTotal++;
+      return outcome;
+    }
+    lastSentPayload = payload;
+    lastSentRect = rect;
+  }
+
+  udsSocket.cork();
+  udsSocket.write(encodeFrameHeader(w, h, w * 4, [sendRect], frameTimestampNs()));
+  udsSocket.write(pixels);
+  udsSocket.uncork();
   sentTotal++;
   lastSentAt = Date.now();
-  if (!lastSentPayload || lastSentPayload.length !== payload.length) {
-    lastSentPayload = Buffer.alloc(payload.length);
-  }
-  payload.copy(lastSentPayload);
-  lastSentRect = rect;
+  if (isFull || sentSurface) sentSurface = full;
   if (isFull) {
     hasSentFullFrame = true;
     streamerSeeded = true;
@@ -692,6 +723,7 @@ function scheduleLoadCaptures() {
 
 function resetFrameState() {
   frameBuffer = null;
+  sentSurface = null;
   lastSentPayload = null;
   lastSentRect = null;
   // The streamer still holds the previous surface (old tab, old size), so a
@@ -868,6 +900,8 @@ function createTab(url, activate = true) {
     surfaceBlank: true,
     // Whether the surface holds something from THIS tab — decides if a blank would replace a picture.
     surfaceEstablished: false,
+    // Whether the current document has drawn anything yet; see first_paint.js.
+    contentPainted: false,
   };
   tabs.push(tab);
   attachTabWindow(tab, url);
@@ -939,7 +973,7 @@ function attachTabWindow(tab, url) {
     const rects = dirty ? [{
       x: dirty.x, y: dirty.y, w: dirty.width, h: dirty.height,
     }] : [{ x: 0, y: 0, w, h }];
-    const outcome = writeFrame(rects, image);
+    const outcome = writeFrame(rects, image, { fromPaint: true });
     // A dedup is a good paint; only FRAME_EMPTY is a capture stall.
     if (outcome === FRAME_SENT || outcome === FRAME_DEDUP) lastGoodPaintAt = Date.now();
     else if (outcome === FRAME_EMPTY && captureActive) noteEmptyCapture();
@@ -952,6 +986,11 @@ function attachTabWindow(tab, url) {
         void captureAndSend('partial-paint');
       }, 150);
     }
+  });
+
+  trackFirstPaint(tab, win.webContents, () => {
+    // A frame held as blank was not sent; ask for it again now.
+    if (tab.id === activeTabId && !win.isDestroyed()) win.webContents.invalidate();
   });
 
   const onNavigated = (painted = false) => {

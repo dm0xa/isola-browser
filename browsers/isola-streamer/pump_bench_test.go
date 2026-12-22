@@ -34,6 +34,8 @@ package main
 //	deliver/1viewer                   38.7 ns                    35.3 ns
 //	deliver/4viewers                  48.4 ns                    47.7 ns
 //
+// The annexb row predates aviReader, which replaced the start-code splitter.
+//
 // What the split means:
 //
 //   - The feed side is the kernel pipe copy: 95% of one fed frame at 720p is
@@ -159,7 +161,7 @@ func benchFMP4Stream(frames, fragBytes, keyBytes, keyEvery int) []byte {
 	return out
 }
 
-// benchAnnexBStream builds an Annex-B H.264 stream of access units, each one
+// benchAnnexBStream builds ffmpeg's AVI-framed Annex-B output, each access unit
 // SPS+PPS+SEI followed by two slice NALs of the same picture (zerolatency
 // slices a frame across threads). Every keyEvery-th picture is an IDR.
 func benchAnnexBStream(aus, auBytes, keyBytes, keyEvery int) []byte {
@@ -182,8 +184,9 @@ func benchAnnexBStream(aus, auBytes, keyBytes, keyEvery int) []byte {
 		}
 		return buf
 	}
-	var out []byte
+	stream := aviHead()
 	for i := range aus {
+		var out []byte
 		nalType := byte(0x41) // non-IDR slice
 		payload := auBytes
 		if keyEvery > 0 && i%keyEvery == 0 {
@@ -207,8 +210,9 @@ func benchAnnexBStream(aus, auBytes, keyBytes, keyEvery int) []byte {
 		for j := 0; j < payload/2; j++ {
 			out = append(out, byte(j))
 		}
+		stream = append(stream, aviChunk("00dc", out)...)
 	}
-	return out
+	return stream
 }
 
 // chunkReader hands data to the reader in fixed-size pieces and then reports
@@ -282,8 +286,7 @@ func BenchmarkAUPhys(b *testing.B) {
 		b.ReportMetric(float64(segs)/float64(b.N), "segments/op")
 	})
 
-	b.Run("annexb/read+split+pack", func(b *testing.B) {
-		s := &auSplitter{}
+	b.Run("annexb/read+unframe+pack", func(b *testing.B) {
 		src := &chunkReader{data: annexb, chunk: 64 * 1024}
 		var seq uint32
 		aus := 0
@@ -291,8 +294,9 @@ func BenchmarkAUPhys(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
+			r := &aviReader{}
 			for {
-				batch, err := s.readFrom(src)
+				batch, err := r.readFrom(src)
 				for _, au := range batch {
 					pkt := packAccessUnit(au.data, seq, au.keyframe)
 					seq++

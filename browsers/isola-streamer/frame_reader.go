@@ -211,7 +211,7 @@ func readPayloadInto(conn net.Conn, rb *frameReadBuffer, n int) ([]byte, error) 
 }
 
 // listenFrames creates a Unix domain socket listener and returns a channel
-// of decoded frames. Dropping oldest on backpressure (2-frame buffer).
+// of decoded frames. Backpressure reaches the producer; no frame is dropped.
 func listenFrames(socketPath string) (<-chan *Frame, error) {
 	ln, err := net.Listen("unix", socketPath)
 	if err != nil {
@@ -242,12 +242,10 @@ func listenFrames(socketPath string) (<-chan *Frame, error) {
 					if err != nil {
 						return
 					}
-					select {
-					case ch <- f:
-					default:
-						<-ch // drop oldest
-						ch <- f
-					}
+					// Never drop: a frame carries only the rows that changed, so
+					// a lost one would leave them stale. The broadcaster never
+					// waits on a viewer, so this wait is one compose at most.
+					ch <- f
 				}
 			}()
 		}

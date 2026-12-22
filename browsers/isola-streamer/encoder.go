@@ -254,7 +254,7 @@ var libx264Quality = libx264Tuning{
 	params: "bframes=0:ref=2:rc-lookahead=0:scenecut=0:keyint=%d:min-keyint=%d:aq-mode=2:subme=1:me=dia:force-cfr=1",
 }
 
-// startEncoder: raw BGRA on stdin → fMP4 (or raw Annex-B when rawH264) on stdout.
+// startEncoder: raw BGRA on stdin → fMP4 (or Annex-B framed as AVI when rawH264) on stdout.
 // Hardware encoder when available, else libx264. scale < 1 resizes in the filter chain.
 func startEncoder(width, height, fps, bitrateKbps int, scale float64, rawH264 bool) (*exec.Cmd, io.WriteCloser, io.Reader, string, int, int, int, error) {
 	encodeFps := effectiveEncodeFps(width, height, fps, fpsCapFor(rawH264))
@@ -347,10 +347,10 @@ func startEncoder(width, height, fps, bitrateKbps int, scale float64, rawH264 bo
 	}
 
 	if rawH264 {
-		// Annex-B access units for WebCodecs: no container, no global
-		// header — SPS/PPS stay in-band before each IDR. zerolatency
-		// already repeats headers per IDR on this path.
-		args = append(args, "-f", "h264", "pipe:1")
+		// Annex-B access units for WebCodecs. AVI only frames them on this pipe
+		// (see aviReader). It asks for no global header, so SPS/PPS stay in-band
+		// before each IDR, exactly as with -f h264.
+		args = append(args, "-f", "avi", "pipe:1")
 	} else {
 		// frag_duration counts stream time: on a quiet page a 100ms fragment took
 		// 4-6s wall time to close. 20ms is under one frame interval, so every feed
@@ -365,6 +365,7 @@ func startEncoder(width, height, fps, bitrateKbps int, scale float64, rawH264 bo
 	if err != nil {
 		return nil, nil, nil, "", 0, 0, 0, fmt.Errorf("ffmpeg stdin pipe: %w", err)
 	}
+	growPipe(stdin)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, nil, nil, "", 0, 0, 0, fmt.Errorf("ffmpeg stdout pipe: %w", err)

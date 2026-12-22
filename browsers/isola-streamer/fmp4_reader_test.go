@@ -309,20 +309,6 @@ func TestReadSegmentsZeroLengthReads(t *testing.T) {
 	t.Fatalf("readSegments returned no error for 1000 zero-byte reads (spins the pump)")
 }
 
-func TestAUSplitterZeroLengthReads(t *testing.T) {
-	s := &auSplitter{}
-	src := &stallReader{}
-	for range 1000 {
-		if _, err := s.readFrom(src); err != nil {
-			if err != io.ErrNoProgress {
-				t.Fatalf("readFrom: %v, want io.ErrNoProgress", err)
-			}
-			return
-		}
-	}
-	t.Fatalf("readFrom returned no error for 1000 zero-byte reads (spins the pump)")
-}
-
 // checkFMP4Segment asserts that an emitted segment is exactly one complete init
 // pair or one complete moof+mdat fragment: no truncated box may reach a viewer.
 func checkFMP4Segment(t *testing.T, seg []byte, wantInit bool) {

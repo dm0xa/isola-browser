@@ -724,6 +724,35 @@ func frameMatchesRun(stride, height uint32, key runKey) bool {
 	return int(stride) == key.width*4 && int(height) == key.height
 }
 
+// feedPacer keeps the encoder's input at the encode rate on average. It follows a
+// schedule rather than the gap since the last frame, so a frame that is late by a
+// few milliseconds does not push back every frame after it.
+type feedPacer struct {
+	interval time.Duration
+	due      time.Time // when the next frame is owed; zero before the first
+}
+
+// wait reports how long until a frame may be fed. A tenth of the interval is
+// slack for a producer that runs at the encode rate but jitters.
+func (p *feedPacer) wait(now time.Time) time.Duration {
+	if p.due.IsZero() {
+		return 0
+	}
+	return max(0, p.due.Add(-p.interval/10).Sub(now))
+}
+
+func (p *feedPacer) ready(now time.Time) bool { return p.wait(now) == 0 }
+
+// fed moves the schedule on. At most half an interval of lateness carries over:
+// after a pause the encoder must not receive a burst.
+func (p *feedPacer) fed(now time.Time) {
+	from := p.due
+	if floor := now.Add(-p.interval / 2); from.Before(floor) {
+		from = floor
+	}
+	p.due = from.Add(p.interval)
+}
+
 // pumpFrames copies the composed surface to ffmpeg at the encode rate; snapshot buffers are recycled, so steady state allocates nothing.
 func (r *streamRun) pumpFrames(wg *sync.WaitGroup) {
 	defer wg.Done()
@@ -738,6 +767,9 @@ func (r *streamRun) pumpFrames(wg *sync.WaitGroup) {
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	// retry feeds a change that arrived ahead of the encode rate.
+	retry := time.NewTimer(time.Hour)
+	defer retry.Stop()
 
 	toWrite := make(chan []byte, 1)
 	// Two buffers are enough: one is being written to ffmpeg while the other
@@ -771,27 +803,12 @@ func (r *streamRun) pumpFrames(wg *sync.WaitGroup) {
 	// display latency for MSE viewers). A short follow-up window feeds one
 	// duplicate frame right after a change, pushing the fragment out.
 	lastFedChange := false
+	pace := feedPacer{interval: interval}
 	enqueue := func() {
-		// CFR ceiling: never feed two frames closer together than the encode
-		// interval, whichever path called us. The ticker keeps the cadence on
-		// its own, but the damage path can feed a few milliseconds before a
-		// tick and the tick then feeds again, so the wall-clock rate follows
-		// the producer instead of the encode rate (a 51 fps producer measured
-		// 48 packets/s against a 25 fps ceiling). The mux-flush follow-up is
-		// the one allowed to run closer, because the fMP4 muxer only closes a
-		// fragment when the next frame arrives.
-		if fedOnce {
-			// A tenth of the interval of slack: a producer paced at exactly the
-			// encode rate jitters below it, and a strict comparison threw those
-			// frames away (1080p dropped from 25 to 17 fps against a realtime
-			// feeder). The slack still forbids the double feed this guards.
-			minGap := interval - interval/10
-			if lastFedChange && muxFlushFollowUpMs*time.Millisecond < minGap {
-				minGap = muxFlushFollowUpMs * time.Millisecond
-			}
-			if time.Since(lastFeedAt) < minGap {
-				return
-			}
+		// CFR ceiling, whichever path called us: the damage path, the paced
+		// retry and the ticker all share one schedule.
+		if !pace.ready(time.Now()) {
+			return
 		}
 		// Change-driven suppression: skip this tick entirely while the surface
 		// has not changed since the last feed and the keepalive window has not
@@ -878,6 +895,7 @@ func (r *streamRun) pumpFrames(wg *sync.WaitGroup) {
 			lastFedChange = seqNow != lastChangeSeq
 			lastChangeSeq = seqNow
 			lastFeedAt = time.Now()
+			pace.fed(lastFeedAt)
 			fedOnce = true
 		case <-r.stop:
 		}
@@ -893,15 +911,17 @@ func (r *streamRun) pumpFrames(wg *sync.WaitGroup) {
 				// ffmpeg; the session is being torn down with it.
 				return
 			}
-			// Edge-triggered feed: fresh damage goes to the encoder NOW when
-			// the encode rate allows, instead of waiting for the next tick —
-			// the first change after a quiet period otherwise waits up to a
-			// full tick (40ms at 25fps) before it is even fed. The suppression
-			// logic inside enqueue() still applies, so static pages stay
-			// cheap, and the interval guard keeps the CFR rate honest.
-			if !fedOnce || time.Since(lastFeedAt) >= interval {
+			// Edge-triggered feed: fresh damage goes to the encoder now, or at
+			// the first moment the encode rate allows. Waiting for the next tick
+			// instead cost up to 40ms and lost frames: a producer at exactly the
+			// encode rate is early about as often as it is late.
+			if wait := pace.wait(time.Now()); wait > 0 {
+				retry.Reset(wait)
+			} else {
 				enqueue()
 			}
+		case <-retry.C:
+			enqueue()
 		case <-ticker.C:
 			enqueue()
 		}
@@ -919,7 +939,7 @@ func (r *streamRun) pumpOutput(wg *sync.WaitGroup) {
 	// instead of once on the read and again on the way out. The segments they
 	// return alias those buffers and are packed here before the next read.
 	reader := newFMP4Reader()
-	splitter := &auSplitter{}
+	aviAUs := &aviReader{}
 	first := true
 	for {
 		select {
@@ -929,7 +949,7 @@ func (r *streamRun) pumpOutput(wg *sync.WaitGroup) {
 		}
 		if r.key.rawH264 {
 			recordRawRun() // no-op when not recording
-			aus, rerr := splitter.readFrom(r.stdout)
+			aus, rerr := aviAUs.readFrom(r.stdout)
 			for _, au := range aus {
 				if au.keyframe {
 					r.recordKeyframe(time.Now())

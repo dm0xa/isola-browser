@@ -20,18 +20,13 @@ function frameTimestampNs() {
   return BigInt(WALL_REF_MS) * 1_000_000n + (process.hrtime.bigint() - MONO_REF_NS);
 }
 
-function encodeFrame(width, height, stride, dirtyRects, pixels, timestampNs) {
+// encodeFrameHeader is everything before the pixels. The caller writes it and the
+// pixels as two buffers, so a full 1080p surface is not copied once more.
+function encodeFrameHeader(width, height, stride, dirtyRects, timestampNs) {
   const numDirty = dirtyRects.length;
-  const headerSize = 32;
-  const dirtySize = numDirty * 16;
-  // `pixels` is the concatenation of the dirty rects' BGRA rows (NOT a full
-  // frame) — the receiver derives its length from the rects it was sent.
-  const pixelSize = pixels.length;
-
-  const buf = Buffer.alloc(headerSize + dirtySize + pixelSize);
+  const buf = Buffer.alloc(32 + numDirty * 16);
   let off = 0;
 
-  // Header
   buf.writeUInt32LE(FRAME_MAGIC, off);         off += 4;  // magic
   buf.writeUInt32LE(width, off);               off += 4;  // width
   buf.writeUInt32LE(height, off);              off += 4;  // height
@@ -40,18 +35,33 @@ function encodeFrame(width, height, stride, dirtyRects, pixels, timestampNs) {
   buf.writeUInt32LE(numDirty, off);            off += 4;  // num_dirty_rects
   buf.writeBigUInt64LE(BigInt(timestampNs), off); off += 8;  // timestamp ns
 
-  // Dirty rects
   for (const r of dirtyRects) {
     buf.writeUInt32LE(r.x, off); off += 4;
     buf.writeUInt32LE(r.y, off); off += 4;
     buf.writeUInt32LE(r.w, off); off += 4;
     buf.writeUInt32LE(r.h, off); off += 4;
   }
-
-  // Pixel payload
-  pixels.copy(buf, off);
-
   return buf;
+}
+
+// `pixels` is the concatenation of the dirty rects' BGRA rows, not a full frame:
+// the receiver derives its length from the rects it was sent.
+function encodeFrame(width, height, stride, dirtyRects, pixels, timestampNs) {
+  return Buffer.concat([encodeFrameHeader(width, height, stride, dirtyRects, timestampNs), pixels]);
+}
+
+// changedRows returns the band of rows that differ between two surfaces of the
+// same size as {y, h}, or null when they are identical. It compares pixels, so
+// it does not depend on the damage rect being right: the compositor keepalive
+// reports the whole surface as damaged ten times a second.
+function changedRows(prev, next, stride) {
+  if (prev.equals(next)) return null;
+  const same = (row) => prev.compare(next, row * stride, (row + 1) * stride, row * stride, (row + 1) * stride) === 0;
+  let top = 0;
+  while (same(top)) top++;
+  let bottom = next.length / stride - 1;
+  while (same(bottom)) bottom--;
+  return { y: top, h: bottom - top + 1 };
 }
 
 // Copies a sub-rectangle out of a full BGRA surface into a tightly packed
@@ -129,8 +139,10 @@ function isBlankBitmap(bitmap, maxDifferingRatio = 0.05) {
 // Gate on surfaceEstablished (the CURRENT tab owns the surface; a tab's first
 // frame always goes out), not on "has painted real content" — partial damage
 // also establishes a picture. The seed frame is exempt.
-function shouldHoldBlank({ blank, streamerSeeded, surfaceEstablished, loading, withinHoldWindow }) {
-  return Boolean(blank && streamerSeeded && surfaceEstablished && (loading || withinHoldWindow));
+// contentPainted ends the hold early: the document has drawn something, so a
+// nearly empty frame is its real picture (see first_paint.js).
+function shouldHoldBlank({ blank, streamerSeeded, surfaceEstablished, contentPainted, loading, withinHoldWindow }) {
+  return Boolean(blank && streamerSeeded && surfaceEstablished && !contentPainted && (loading || withinHoldWindow));
 }
 
 // surfaceBlankAfterFrame: only a blank FULL frame blanks the surface — a patch
@@ -165,6 +177,8 @@ function frameOutcome({ composited, rect, payload, lastPayload, lastRect }) {
 
 module.exports = {
   encodeFrame,
+  encodeFrameHeader,
+  changedRows,
   extractRect,
   clampRect,
   sameRect,
