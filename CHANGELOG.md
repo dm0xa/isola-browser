@@ -6,6 +6,13 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+### Security
+
+- Release binaries and both Docker images are built with Go 1.26.12 (was
+  1.26.10), which includes the Go 1.26.11 and 1.26.12 security fixes to
+  `net/http`, `mime` and `mime/multipart`. CI and both Go modules pin the same
+  version.
+
 ## [1.11.0] - 2026-12-02
 
 ### Added
