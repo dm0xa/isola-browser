@@ -49,6 +49,13 @@ screenshots from the viewer and full-page screenshots fail.
 - Screenshots of a session nobody is watching no longer wait for its
   once-a-second drawing: 2 to 5 seconds before, usually well under one now.
 
+### Fixed
+
+- **Your clicks reach captchas.** A click on an embedded frame went to the wrong
+  frame when the page had several with the same address, as hCaptcha does with its
+  checkbox and hidden challenge, and to no frame inside a closed shadow root.
+  Needs the new sandbox image.
+
 ## [1.12.1] - 2026-12-22
 
 These changes need the new sandbox image.

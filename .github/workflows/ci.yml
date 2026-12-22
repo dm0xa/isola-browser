@@ -241,7 +241,7 @@ jobs:
         env:
           ISOLA_INPUT_E2E: '1'
           ISOLA_INPUT_E2E_RESOLUTION: 960x540
-        run: go test -run "TestSandbox(RestrictedMode|PasswordGuard)" -v -count=1 -timeout 10m .
+        run: go test -run "TestSandbox(RestrictedMode|PasswordGuard|FrameClick)" -v -count=1 -timeout 10m .
 
       - name: Container inventory
         if: failure()
