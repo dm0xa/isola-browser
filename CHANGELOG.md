@@ -6,6 +6,13 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-22
+
+**Update the backend and the sandbox image together.** Everyday mode, the new
+page tools and most of the MCP fixes below need the new image. **If your agent
+uses MCP `type` with a `ref`, check it:** the call now replaces the field's
+content instead of adding to it.
+
 ### Added
 
 - **Everyday mode** — `mode: "everyday"` on session create (REST and MCP) is for
@@ -25,10 +32,10 @@ publishes the section matching the tag.
   step, such as signing in. The person gets a link with the instruction and the
   live page; the agent is locked out until they press Done. Needs everyday mode
   with `allowed_sites`.
-- **Named secrets** — passwords set in `mcp.secrets` (`ISOLA_MCP_SECRETS`) can be used by
-  MCP agents as `{{name}}` without seeing the value. The sandbox fills one only
-  into a password field on its own https sites, in everyday sessions with
-  `allowed_sites`, and tool answers mask it.
+- **Named secrets** — passwords set in `mcp.secrets` (`ISOLA_MCP_SECRETS`) can be
+  used by MCP agents as `{{name}}` without seeing the value. The sandbox fills
+  one only into a password field on its own https sites, in everyday sessions
+  with `allowed_sites`. Text answers mask it; screenshots cannot.
 - MCP `click`, `hover`, `press_key` and `fill_form` say what the action did: tabs
   that opened, alerts and dialogs that appeared, addresses that were blocked, or
   that nothing changed. Like `read_page`, `fill_form` and `hover`, this needs
@@ -41,6 +48,10 @@ publishes the section matching the tag.
   value (only the length for a password).
 - MCP `click` and other tools that take a `ref` fail, without clicking, when
   another element covers the target, and name what covers it.
+- MCP tool calls that take longer than 30 seconds send a keep-alive comment on
+  the response stream every 30 seconds, so a proxy with an idle timeout is less
+  likely to drop a slow `create_session`. This comes with the MCP Go SDK update
+  to 1.9.0.
 
 ### Fixed
 
@@ -55,15 +66,6 @@ publishes the section matching the tag.
   reused. `get_links` or `wait_for` could renumber them, so an older ref clicked
   something else.
 - MCP `type` reports an error when the browser is not attached.
-
-The snapshot, click, ref and typing changes need the matching sandbox image.
-
-### Changed
-
-- MCP tool calls that take longer than 30 seconds send a keep-alive comment on
-  the response stream every 30 seconds, so a proxy with an idle timeout is less
-  likely to drop a slow `create_session`. This comes with the MCP Go SDK update
-  to 1.9.0.
 
 ## [1.11.1] - 2026-12-22
 
@@ -890,7 +892,8 @@ The snapshot, click, ref and typing changes need the matching sandbox image.
 Initial release: a Go control plane that boots a disposable Docker sandbox
 running offscreen Chromium.
 
-[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.11.1...HEAD
+[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/dm0xa/isola-browser/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/dm0xa/isola-browser/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/dm0xa/isola-browser/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/dm0xa/isola-browser/compare/v1.10.0...v1.10.1
