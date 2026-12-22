@@ -60,10 +60,10 @@ func (s *Service) fillSecret(ctx context.Context, sess *models.Session, ref stri
 	return needsNewerImage(err, status, "a secret")
 }
 
-// usableSecrets lists the secrets an everyday session limited to sites could
+// usableSecrets lists the secrets a restricted session limited to sites could
 // use, by name.
 func (s *Service) usableSecrets(mode string, sites []string) []map[string]any {
-	if s.deps.Cfg == nil || mode != config.ModeEveryday || len(sites) == 0 {
+	if s.deps.Cfg == nil || mode != config.ModeRestricted || len(sites) == 0 {
 		return nil
 	}
 	var out []map[string]any

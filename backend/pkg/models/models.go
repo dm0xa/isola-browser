@@ -35,7 +35,7 @@ type Session struct {
 	TorCountry    string    `json:"tor_country,omitempty"` // pinned Tor exit country/countries, when tor_enabled
 	Timezone      string    `json:"timezone,omitempty"`    // page-visible IANA zone the session launched with
 	Locale        string    `json:"locale,omitempty"`      // page-visible BCP-47 tag the session launched with
-	// Mode is "everyday" for a session that checks certificates and may be
+	// Mode is "restricted" for a session that checks certificates and may be
 	// limited to AllowedSites. Absent on hostile sessions, the default.
 	Mode           string     `json:"mode,omitempty"`
 	AllowedSites   []string   `json:"allowed_sites,omitempty"`
@@ -71,7 +71,7 @@ type CreateSessionRequest struct {
 	TorCountry    string `json:"tor_country,omitempty"` // pinned Tor exit country/countries (ISO 3166-1 alpha-2); requires tor_enabled
 	Timezone      string `json:"timezone,omitempty"`    // page-visible IANA zone (e.g. Europe/Stockholm); empty = deployment default or UTC
 	Locale        string `json:"locale,omitempty"`      // page-visible BCP-47 tag (e.g. sv-SE); empty = deployment default or en-US
-	// Mode is "hostile" (default) or "everyday". AllowedSites limits an everyday
+	// Mode is "hostile" (default) or "restricted". AllowedSites limits a restricted
 	// session to these sites and their subdomains; empty means no limit.
 	Mode           string   `json:"mode,omitempty"`
 	AllowedSites   []string `json:"allowed_sites,omitempty"`

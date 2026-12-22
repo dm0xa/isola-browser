@@ -9,11 +9,11 @@ import (
 )
 
 // Session modes. Hostile is the default: pages are assumed malicious and are
-// shown even when their certificate is broken. Everyday checks certificates and
+// shown even when their certificate is broken. Restricted checks certificates and
 // can limit which sites the session opens.
 const (
-	ModeHostile  = "hostile"
-	ModeEveryday = "everyday"
+	ModeHostile    = "hostile"
+	ModeRestricted = "restricted"
 )
 
 // maxAllowedSites bounds the list, which travels in the container environment.
@@ -21,7 +21,7 @@ const maxAllowedSites = 50
 
 var siteLabelPattern = regexp.MustCompile(`^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$`)
 
-// NormalizeSites validates the sites an everyday session may open: plain host
+// NormalizeSites validates the sites a restricted session may open: plain host
 // names, lowercase and de-duplicated. A URL, port, wildcard or IP address is an
 // error, so that a list never means something other than what it says.
 func NormalizeSites(raw []string) ([]string, error) {

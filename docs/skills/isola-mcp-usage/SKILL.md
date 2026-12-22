@@ -120,9 +120,9 @@ When the page may be malicious, which is the point of using isola:
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `create_session` | `url`; `tor` (false), `tor_country` ("se" or "se,no", requires `tor`), `mode` (`hostile`, or `everyday`), `allowed_sites` (requires `everyday`), `wait_ready` (true), `wait_document` (true) | `session_id`, `url`, `tor_enabled`, `tor_country`, `automation_ready`, `document_seen`, `time`, `inspect` |
+| `create_session` | `url`; `tor` (false), `tor_country` ("se" or "se,no", requires `tor`), `mode` (`hostile`, or `restricted`), `allowed_sites` (requires `restricted`), `wait_ready` (true), `wait_document` (true) | `session_id`, `url`, `tor_enabled`, `tor_country`, `automation_ready`, `document_seen`, `time`, `inspect` |
 | `navigate` | `session_id`, `url`; `wait_document` (true) | `inspect` + `document_seen`; retries while the control socket is still connecting (503) |
-| `request_human` | `session_id`, `instruction` | a link for the person; needs `mode: everyday` and `allowed_sites` |
+| `request_human` | `session_id`, `instruction` | a link for the person; needs `mode: restricted` and `allowed_sites` |
 | `wait_for_human` | `session_id`; `timeout_ms` (50000, max 120000) | `the person is done`, `the person could not do it`, or `still waiting` (call again) |
 | `session_time` | `session_id`; `extend` (false) | `{minutes_left, can_extend, max_minutes_left}`; extend before a long task runs out |
 | `attach_session` | `session_id`, `session_token` | takes over a session a person started; afterwards only this MCP token reaches it |
@@ -137,7 +137,7 @@ When the page may be malicious, which is the point of using isola:
   `tor_country` is strict: if no exit in that country is reachable, the launch
   fails instead of using another country.
 - Leave `mode` out: the default (`hostile`) opens any site. Set
-  `mode: everyday` only when the person asks for it, or when the task needs
+  `mode: restricted` only when the person asks for it, or when the task needs
   `request_human`, a named secret or `allowed_sites`. In that mode a page with
   an untrusted certificate does not load. Add
   `allowed_sites: ["example.com"]` to keep the session on those sites and their
@@ -197,7 +197,7 @@ When the page may be malicious, which is the point of using isola:
   answer it got (a confirm gets no), a file the page offered (it cannot be
   handed over), or `nothing on the page changed within a second`.
 - `which did not load: ERR_...` or a `load_error` means the page failed, not that
-  it is empty. `ERR_CERT_...` in an everyday session is a certificate that is
+  it is empty. `ERR_CERT_...` in a restricted session is a certificate that is
   not trusted: report it, do not retry in a hostile session.
 - `scroll` without `ref` scrolls at the middle of the page, so a fixed header
   does not swallow it. Content that loads as you scroll needs a `wait_for`
@@ -312,7 +312,7 @@ probe_host {checks: "robots,securitytxt,sitemap"}
 **A step only a person should do**
 
 Never type a person's password or one-time code, and do not pay, send or delete
-for them. Create the session with `mode: "everyday"` and every site the login
+for them. Create the session with `mode: "restricted"` and every site the login
 uses in `allowed_sites`, then:
 
 ```

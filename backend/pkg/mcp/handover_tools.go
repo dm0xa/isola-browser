@@ -39,8 +39,8 @@ type waitForHumanParams struct {
 // checks certificates and is held to a list of sites. A hostile session loads
 // pages with forged certificates on purpose.
 func requireLimits(sess *models.Session, what string) error {
-	if sess.Mode != config.ModeEveryday || len(sess.AllowedSites) == 0 {
-		return fmt.Errorf("%s needs a session created with mode=everyday and allowed_sites; create a new session with both", what)
+	if sess.Mode != config.ModeRestricted || len(sess.AllowedSites) == 0 {
+		return fmt.Errorf("%s needs a session created with mode=restricted and allowed_sites; create a new session with both", what)
 	}
 	return nil
 }

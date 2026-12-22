@@ -87,7 +87,7 @@ func (f handoverFixture) answer(t *testing.T, token, body string) int {
 }
 
 func TestHandoverRoundTrip(t *testing.T) {
-	f := newHandoverFixture(t, config.ModeEveryday, []string{"shop.test"})
+	f := newHandoverFixture(t, config.ModeRestricted, []string{"shop.test"})
 	snapshot := func() (*mcp.CallToolResult, error) {
 		res, _, err := f.svc.toolSnapshot(f.ctx, nil, &snapshotParams{SessionID: f.id})
 		return res, err
@@ -128,7 +128,7 @@ func TestHandoverRoundTrip(t *testing.T) {
 }
 
 func TestHandoverReplacedAndFailed(t *testing.T) {
-	f := newHandoverFixture(t, config.ModeEveryday, []string{"shop.test"})
+	f := newHandoverFixture(t, config.ModeRestricted, []string{"shop.test"})
 	first, second := f.request(t), f.request(t)
 	if code := f.answer(t, first, `{"status":"done"}`); code != http.StatusNotFound {
 		t.Errorf("a replaced link still answers: %d", code)
@@ -147,7 +147,7 @@ func TestHandoverReplacedAndFailed(t *testing.T) {
 func TestHandoverNeedsLimits(t *testing.T) {
 	for name, f := range map[string]handoverFixture{
 		"hostile":  newHandoverFixture(t, "", nil),
-		"no sites": newHandoverFixture(t, config.ModeEveryday, nil),
+		"no sites": newHandoverFixture(t, config.ModeRestricted, nil),
 	} {
 		_, _, err := f.svc.toolRequestHuman(f.ctx, nil, &requestHumanParams{SessionID: f.id, Instruction: "Sign in"})
 		if err == nil || !strings.Contains(err.Error(), "allowed_sites") {
@@ -157,7 +157,7 @@ func TestHandoverNeedsLimits(t *testing.T) {
 }
 
 func TestGetHandover(t *testing.T) {
-	f := newHandoverFixture(t, config.ModeEveryday, []string{"shop.test"})
+	f := newHandoverFixture(t, config.ModeRestricted, []string{"shop.test"})
 	token := f.request(t)
 	resp, err := http.Get(f.http.URL + "/api/handover/" + token)
 	if err != nil {

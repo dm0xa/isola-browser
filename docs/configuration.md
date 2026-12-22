@@ -94,7 +94,7 @@ A warm container is only used when the request matches how it was started:
 
 Idle windows are never resized, because Chromium applies a resize slowly and the first frame would take longer than a cold start. The web UI launches at the resolution chosen in the launcher, so the preset that equals `session.resolution` (both default to `1920x1080`) gets a warm container. The viewer then adjusts the capture to the window's shape with `POST /api/sessions/{id}/resize`, the same call used when you resize the window.
 
-Sessions in [everyday mode](api.md#everyday-mode) never use a warm container. Theme, timezone and locale do not need to match. They are applied over CDP after the container is taken (through the streamer's `/identity`, before the first page load), so a light-theme request can use a container started in dark mode.
+Sessions in [restricted mode](api.md#restricted-mode) never use a warm container. Theme, timezone and locale do not need to match. They are applied over CDP after the container is taken (through the streamer's `/identity`, before the first page load), so a light-theme request can use a container started in dark mode.
 
 These requests start cold: another resolution ("My screen", or a size set by an API caller), another frame rate, a Tor exit country different from `tor.exit_country`, or a bandwidth limit. The session timer starts when the session opens either way.
 

@@ -198,7 +198,7 @@ These are on the streamer's local port and are called by the backend. Like `/nav
 
 **`POST /fill`** sets form fields for the MCP tool `fill_form`: `{"fields":[{"ref","value"}]}`. Text, checkboxes and radio buttons go through real input; selects and date-like fields are set by script. **`POST /hover`** and **`POST /click`** take `{"ref"}` or `{"x","y"}`. All three, and `POST /key`, answer with `{"changed","appeared","opened","blocked","events"}`, where `events` lists script dialogs and downloads. **`POST /secret`** (`{"ref","value","sites"}`) fills a named secret into a password field, only when the page is on one of the sites over https and the sandbox checks certificates; it answers `ok` and never the value. **`GET /text`** returns the page's readable text (`whole`, `find`, `offset`, `limit`).
 
-**`GET /limits`** changes nothing: it returns `{"strict_certs","allowed_sites"}`, the everyday-mode limits the container was started with. The backend reads it before it reports an everyday session as running and refuses the session when they differ from the request, which is how an image too old to enforce them is caught.
+**`GET /limits`** changes nothing: it returns `{"strict_certs","allowed_sites"}`, the restricted-mode limits the container was started with. The backend reads it before it reports a restricted session as running and refuses the session when they differ from the request, which is how an image too old to enforce them is caught.
 
 **`POST /seed`** is called for `POST /api/sessions/{id}/seed`. It takes a JSON body with `cookies`, `headers`, `storage` and `reload` and applies it to the running page over CDP.
 

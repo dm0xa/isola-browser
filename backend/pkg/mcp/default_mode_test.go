@@ -18,7 +18,7 @@ func TestAgentsAreToldToKeepTheDefaultMode(t *testing.T) {
 		t.Errorf("mode description does not lead with the default: %q", mode)
 	}
 	if strings.Contains(mode, "ordinary browsing") {
-		t.Errorf("mode description steers ordinary browsing to everyday: %q", mode)
+		t.Errorf("mode description steers ordinary browsing to restricted: %q", mode)
 	}
 	if !strings.Contains(serverInstructions, "Leave mode out of create_session") {
 		t.Error("server instructions do not say to leave mode out")

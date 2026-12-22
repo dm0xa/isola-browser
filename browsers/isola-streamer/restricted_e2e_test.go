@@ -1,4 +1,4 @@
-// Real-browser test of everyday mode: certificate checks and site limits. Both
+// Real-browser test of restricted mode: certificate checks and site limits. Both
 // live in the image (entrypoint flag, Electron navigation hooks), so only a
 // running sandbox can show that they hold, and that a hostile session is
 // unaffected.
@@ -6,7 +6,7 @@
 // The sites are served inside the container under made-up names, so the test
 // needs no particular website. Opt-in like the typing test:
 //
-//	ISOLA_INPUT_E2E=1 go test -run TestSandboxEverydayMode -v .
+//	ISOLA_INPUT_E2E=1 go test -run TestSandboxRestrictedMode -v .
 package main
 
 import (
@@ -31,9 +31,9 @@ import (
 	"time"
 )
 
-// everydayServer answers for every made-up host on 8080 (http) and 8443 (https,
+// restrictedServer answers for every made-up host on 8080 (http) and 8443 (https,
 // self-signed) and lists the requests it saw at /hits.
-const everydayServer = `
+const restrictedServer = `
 const hits = [];
 const serve = (req, res) => {
 	if (req.url === '/hits') return res.end(JSON.stringify(hits.splice(0)));
@@ -46,9 +46,9 @@ const serve = (req, res) => {
 require('http').createServer(serve).listen(8080, '127.0.0.1');
 require('https').createServer({ key: process.env.KEY, cert: process.env.CERT }, serve).listen(8443, '127.0.0.1');`
 
-func TestSandboxEverydayMode(t *testing.T) {
+func TestSandboxRestrictedMode(t *testing.T) {
 	if os.Getenv(inputE2EEnv) != "1" {
-		t.Skipf("set %s=1 to run the everyday mode test (needs Docker)", inputE2EEnv)
+		t.Skipf("set %s=1 to run the restricted mode test (needs Docker)", inputE2EEnv)
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Fatalf("docker not on PATH: %v", err)
@@ -57,7 +57,7 @@ func TestSandboxEverydayMode(t *testing.T) {
 	const badCert = "https://allowed.test:8443/cert"
 
 	t.Run("hostile", func(t *testing.T) {
-		s := startEverydaySandbox(t)
+		s := startRestrictedSandbox(t)
 		if got := s.get(t, "/limits"); got != `{"allowed_sites":null,"strict_certs":false}` {
 			t.Errorf("limits = %s", got)
 		}
@@ -90,8 +90,8 @@ func TestSandboxEverydayMode(t *testing.T) {
 		}
 	})
 
-	t.Run("everyday", func(t *testing.T) {
-		s := startEverydaySandbox(t, "ISOLA_STRICT_CERTS=1", "ISOLA_ALLOWED_SITES=example.com,allowed.test")
+	t.Run("restricted", func(t *testing.T) {
+		s := startRestrictedSandbox(t, "ISOLA_STRICT_CERTS=1", "ISOLA_ALLOWED_SITES=example.com,allowed.test")
 		if got := s.get(t, "/limits"); got != `{"allowed_sites":["example.com","allowed.test"],"strict_certs":true}` {
 			t.Errorf("limits = %s", got)
 		}
@@ -171,16 +171,16 @@ func TestSandboxEverydayMode(t *testing.T) {
 	})
 }
 
-type everydaySandbox struct {
+type restrictedSandbox struct {
 	base string
 	page *e2ePage
 }
 
-func startEverydaySandbox(t *testing.T, env ...string) *everydaySandbox {
+func startRestrictedSandbox(t *testing.T, env ...string) *restrictedSandbox {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	t.Cleanup(cancel)
-	name := fmt.Sprintf("isola-everyday-e2e-%d", time.Now().UnixNano())
+	name := fmt.Sprintf("isola-restricted-e2e-%d", time.Now().UnixNano())
 	image := envOrE2E(inputE2EImage, "isola-browser:electron")
 	args := fpsE2EDockerRunArgs(image, name, inputE2ESite, envOrE2E(inputE2ERes, "1280x720"))
 	args = args[:len(args)-1] // options go before the image
@@ -202,11 +202,11 @@ func startEverydaySandbox(t *testing.T, env ...string) *everydaySandbox {
 	key, cert := selfSigned(t, "allowed.test")
 	runE2E(ctx, t, "docker", "exec", "-d", "-u", "isolauser",
 		"-e", "ELECTRON_RUN_AS_NODE=1", "-e", "KEY="+key, "-e", "CERT="+cert, name,
-		"/opt/electron-runner/node_modules/electron/dist/electron", "-e", everydayServer)
-	return &everydaySandbox{base: "http://127.0.0.1:" + streamPort, page: page}
+		"/opt/electron-runner/node_modules/electron/dist/electron", "-e", restrictedServer)
+	return &restrictedSandbox{base: "http://127.0.0.1:" + streamPort, page: page}
 }
 
-func (s *everydaySandbox) get(t *testing.T, path string) string {
+func (s *restrictedSandbox) get(t *testing.T, path string) string {
 	t.Helper()
 	resp, err := http.Get(s.base + path)
 	if err != nil {
@@ -219,7 +219,7 @@ func (s *everydaySandbox) get(t *testing.T, path string) string {
 
 // navigate loads target the way a CDP client does, which fires none of the
 // in-page navigation events.
-func (s *everydaySandbox) navigate(t *testing.T, target string) {
+func (s *restrictedSandbox) navigate(t *testing.T, target string) {
 	t.Helper()
 	s.page.mu.Lock()
 	s.page.next++
@@ -231,7 +231,7 @@ func (s *everydaySandbox) navigate(t *testing.T, target string) {
 }
 
 // open loads an allowed page and waits for it, retrying while the server starts.
-func (s *everydaySandbox) open(t *testing.T, target string) {
+func (s *restrictedSandbox) open(t *testing.T, target string) {
 	t.Helper()
 	for attempt := 0; attempt < 10; attempt++ {
 		s.navigate(t, target)
@@ -242,14 +242,14 @@ func (s *everydaySandbox) open(t *testing.T, target string) {
 	t.Fatalf("could not open %s", target)
 }
 
-func (s *everydaySandbox) waitURL(t *testing.T, want string) {
+func (s *restrictedSandbox) waitURL(t *testing.T, want string) {
 	t.Helper()
 	if !s.atURL(t, want, 5*time.Second) {
 		t.Fatalf("the tab never reached %s", want)
 	}
 }
 
-func (s *everydaySandbox) atURL(t *testing.T, want string, within time.Duration) bool {
+func (s *restrictedSandbox) atURL(t *testing.T, want string, within time.Duration) bool {
 	t.Helper()
 	for deadline := time.Now().Add(within); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		// An error here is a document being replaced; ask again.
@@ -263,7 +263,7 @@ func (s *everydaySandbox) atURL(t *testing.T, want string, within time.Duration)
 
 // hits returns what the server saw since the last call. The tab must be on one
 // of its pages.
-func (s *everydaySandbox) hits(t *testing.T) []string {
+func (s *restrictedSandbox) hits(t *testing.T) []string {
 	t.Helper()
 	var hits []string
 	raw := mustEval(t, s.page, `fetch('/hits').then((r) => r.text())`)

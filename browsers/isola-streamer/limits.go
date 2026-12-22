@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// limitsHandler reports the everyday-mode limits this sandbox enforces. The
+// limitsHandler reports the restricted-mode limits this sandbox enforces. The
 // entrypoint applies the certificate check and electron-runner the site list,
-// from the same environment. The backend reads this before it calls an everyday
+// from the same environment. The backend reads this before it calls a restricted
 // session ready: an image without the route does not enforce them.
 func limitsHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {

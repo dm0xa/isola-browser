@@ -38,7 +38,7 @@ function launchFailureDetail(errorCode?: string): string {
     case 'sandbox_exited':
       return 'The sandbox shut itself down before its video stream started. A Tor session does that when it cannot build a circuit in time, so retry, or turn Tor off to skip the circuit wait.';
     case 'mode_unsupported':
-      return 'The browser image is older than isola and cannot enforce everyday mode, so the session was not started. Update the browser image and try again.';
+      return 'The browser image is older than isola and cannot enforce restricted mode, so the session was not started. Update the browser image and try again.';
     case 'create_failed':
       return 'Docker could not create the sandbox container. Run scripts/doctor.sh to check that the container runtime is reachable.';
     default:
