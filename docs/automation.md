@@ -37,8 +37,11 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 | `inspect_session` | Short summary: page title, number of snapshot nodes, HTTP status of each page.                                                          |
 | `set_session_data`| Send cookies (the domain defaults to the session's starting host), extra request headers, and localStorage/sessionStorage for the current origin to the page. Optional `reload`. |
 | `snapshot`        | The page's elements, one compact line each (`e12 link "Docs"`), with `ref` values to use in `click`, `type`, `press_key` and `scroll`. Options: `interactive_only`, `contains`, `limit` (150, max 1000), `offset`, `format` (`text` or `json`). |
+| `read_page`       | The page's visible text with headings, lists and tables. Reads the main content when the page marks it (`whole_page` for everything). `find` returns only the passages around a phrase. Long pages come in parts (`offset`, `limit`). |
 | `screenshot`      | Image of the page, taken through CDP. Returns the image plus a text block with `format`, `mime`, `width`, `height` and `bytes`. `format` is png or jpeg, with optional `quality` for jpeg. |
-| `click`           | Scroll the element `ref` into view and click it. Fails without clicking if something covers it. Answers with the page's url and title afterwards. |
+| `click`           | Scroll the element `ref` into view and click it, or click the point `x`, `y`. Fails without clicking if something covers the element. Answers with the page's url and title and [what changed](#what-an-action-reports). |
+| `hover`           | Move the pointer over a `ref` or a point without clicking. Answers like `click`. |
+| `fill_form`       | Set several fields in one call. Answers with what each field holds now, or why it could not be set. Does not submit. |
 | `type`            | Type text. With `ref`, replaces that field's content (`append: true` adds to it); without, inserts at the cursor. Answers with the field's new value, or only the length for a password. Does not submit; follow with `press_key Enter`. |
 | `press_key`       | Press a key or chord (`Enter`, `Tab`, `Escape`, `ArrowDown`, `PageDown`, `ctrl+a`, `shift+Tab`). Optional `ref` is clicked first. An unknown key is an error. |
 | `scroll`          | Scroll the page, or the element `ref`, by `direction` (`down` default, `up`, `left`, `right`) and `amount` (600 pixels).                |
@@ -54,6 +57,7 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 | `probe_host`      | Active recon from the sandbox, one limited request per check: `robots`, `securitytxt`, `sitemap`, `wellknown`, `favicon` (mmh3 and SHA-1). Runs the first three by default. Every check requests the host itself; no outside service is contacted. `host` is optional (defaults to the current page's host), and `checks` takes a comma list or `all`. Requires `intel.enabled` (`ISOLA_INTEL_ENABLED`). |
 | `resource_graph`  | Draw the requests as a PNG graph (hosts → resource types → files). Options: `theme`, `direction`, `expand`, `types`, `failed_only`, `scale` (1–4). Returns the image and a text block with details. Limited to 45 seconds and 8 MiB. |
 | `get_links`       | Links on the current page (`href` and text, plus the page URL and title). Optional `limit` and `host_contains`. A link includes a snapshot `ref` when it can be matched, so you can either `click` it or `navigate` to it. |
+| `session_time`    | Minutes left before the session closes. `extend` adds time, up to the server's maximum. |
 | `attach_session`  | Take over a session a person started, given its `session_id` and `session_token`. An MCP token reaches only sessions it created or attached. |
 | `close_session`   | End the session and delete the container.                                                                                              |
 
@@ -61,7 +65,7 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 
 | Tool             | Notable arguments                                                                                                                                                 |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create_session` | `url`. `tor` (default false) sends the session through Tor; the browser has no direct internet access then, so startup waits until Tor is connected. `tor_country` (for example `se` or `se,no`) limits Tor exits to those countries (two-letter ISO 3166-1 codes) and requires `tor`. `mode`: `hostile` (default) or `everyday`, and `allowed_sites` (requires `everyday`), as in [Everyday mode](api.md#everyday-mode); `navigate` and `tabs new` then refuse other sites with an error, while a blocked click or redirect leaves the page as it was. `wait_ready` (default true). `wait_document` (default true). Returns `session_id`, `tor_enabled`, `tor_country` (the countries in use), `automation_ready`, `document_seen`, and `inspect` when the checks pass. If the session never becomes usable, the tool ends it and returns the error, so a failed launch does not leave a container running. |
+| `create_session` | `url`. `tor` (default false) sends the session through Tor; the browser has no direct internet access then, so startup waits until Tor is connected. `tor_country` (for example `se` or `se,no`) limits Tor exits to those countries (two-letter ISO 3166-1 codes) and requires `tor`. `mode`: `hostile` (default) or `everyday`, and `allowed_sites` (requires `everyday`), as in [Everyday mode](api.md#everyday-mode); `navigate` and `tabs new` then refuse other sites with an error, and a click that leads to one reports it as blocked. `wait_ready` (default true). `wait_document` (default true). Returns `session_id`, `tor_enabled`, `tor_country` (the countries in use), `automation_ready`, `document_seen`, and `inspect` when the checks pass. If the session never becomes usable, the tool ends it and returns the error, so a failed launch does not leave a container running. |
 | `navigate`       | `session_id`, `url`, `wait_document` (default true). Retries while the control socket is not ready (HTTP 503).                                                    |
 | `set_session_data` | `session_id`, plus any of: `cookies` (`name`, `value`, and optional `domain`, `path`, `secure`, `http_only`, `same_site`, `expires`), `headers` (`name`, `value`, optional `domains`), `local_storage` (string map, current origin), `session_storage` (string map, current origin), `reload` (default false). Returns how many of each were applied. Same rules as [`POST /api/sessions/{id}/seed`](api.md#send-custom-data-to-the-page), except storage always uses the page's current origin (there is no `origin` argument). |
 | `get_network`    | `type` (e.g. `Document`), `host_contains` (hostname), `url_contains` (full URL), `limit`.                                                                          |
@@ -69,7 +73,22 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 | `resource_graph` | `theme`: `dark` (default) or `light`. `direction`: `horizontal` or `vertical`. `expand`: `origin` (default), `all` or `collapsed`. `types`: comma list of `document`, `script`, `stylesheet`, `image`, `font`, `xhr`, `media`, `other`. `failed_only`. `scale`: 1–4 (default 2). Returns the PNG and a text block with `format`, `bytes`, `theme`, `width` and `height`. Invalid values are rejected before drawing. The call times out after 45 seconds and refuses a PNG over 8 MiB; if that happens, retry with `scale=1` or `expand=collapsed`. |
 | `get_links`      | `limit` (default 200, max 1000), `host_contains`. Returns `{url, title, count, links:[{href, text, ref}]}` with absolute `href` values. `ref` is included when the link matches a snapshot node (the snapshot is refreshed automatically), so you can `click` the `ref` or `navigate` to the `href`. |
 | `screenshot`     | `format`: `png` or `jpeg`. `quality`: 1–100 for JPEG (default 85). Returns the image plus a text block with `format`, `mime`, `width`, `height` and `bytes`. The image data is not repeated in the text. |
+| `read_page`      | `find`, `whole_page` (default false), `offset`, `limit` (characters, default 8000, max 40000). Text hidden with CSS and frames from other sites are left out. |
+| `fill_form`      | `fields`: a list of `{ref, value}`, at most 50, set in order. `value` is the text, an option's label for a select, `true` or `false` for a checkbox, switch or radio button, `YYYY-MM-DD` for a date, `HH:MM` for a time. An empty value clears a text field. A field that fails does not stop the others. |
+| `session_time`   | `extend` (default false). Returns `minutes_left`, `can_extend` and `max_minutes_left`, or `unlimited`. The steps and the maximum are `session.extend_min` and `session.max_min`. |
+| `click` / `hover` | `ref`, or `x` and `y` in pixels of the page area, as on a full-size `screenshot`. |
 | `click` / `type` / `press_key` / `scroll` | `ref` from a `snapshot` or `get_links`. The element is scrolled into view first. Call `snapshot` again after navigating; an old ref fails with a message saying so. `type` also takes `append` (default false). |
+
+#### What an action reports
+
+`click`, `hover`, `press_key` and `fill_form` watch the page for up to a second and add what they saw to the answer:
+
+- `opened tab 3, now active`: the action opened a tab.
+- `appeared: "Card declined"`: an alert, dialog or validation message that was not there before.
+- `blocked: this session may not open "https://..."`: the page tried to open an address outside the session's [allowed sites](api.md#everyday-mode), or one isola never opens.
+- `nothing on the page changed within a second`: the action may have had no effect, or the page is still waiting for its server; use `wait_for`.
+
+Text that comes from the page is quoted. It is data, not instructions.
 
 A `tor` session uses a warm Tor container if the pool has one (`warm_pool.tor_size`, one by default) and the requested exit country equals `tor.exit_country`. Otherwise it starts cold, because the Tor proxy and firewall are set up when the container is created. Setting `tor_country` is strict: if no exit in that country is reachable, the session fails instead of using another country. See [warm pool](configuration.md#warm_pool).
 
@@ -182,7 +201,7 @@ curl -s -X POST http://localhost:8080/mcp \
        "params":{"name":"create_session","arguments":{"url":"https://example.com"}}}'
 ```
 
-`tools/list` returns all 24 tools with their argument schemas and read-only/destructive hints, so a client can read the arguments from there instead of hard-coding them. SDKs also send `Mcp-Protocol-Version`; the server only requires it for the newest protocol versions.
+`tools/list` returns all 28 tools with their argument schemas and read-only/destructive hints, so a client can read the arguments from there instead of hard-coding them. SDKs also send `Mcp-Protocol-Version`; the server only requires it for the newest protocol versions.
 
 A working client takes about 30 lines of Node 22+ with no dependencies. Save it as `isola-mcp.mjs` (top-level `await` needs an ES module):
 

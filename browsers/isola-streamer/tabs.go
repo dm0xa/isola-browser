@@ -346,6 +346,7 @@ func startTabCtrl() {
 					Stalled    bool   `json:"stalled"`
 					Ms         int64  `json:"ms"`
 					Recoveries int    `json:"recoveries"`
+					URL        string `json:"url"` // blocked
 					// capture_stats
 					EmptyTotal  int64 `json:"empty_total"`
 					EmptyWindow int64 `json:"empty_window"`
@@ -383,6 +384,10 @@ func startTabCtrl() {
 						SentTotal:      ev.SentTotal,
 						DedupTotal:     ev.DedupTotal,
 					})
+					continue
+				}
+				if ev.Ev == "blocked" {
+					noteBlocked(ev.URL)
 					continue
 				}
 				if ev.Ev != "tabs" {

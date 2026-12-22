@@ -73,7 +73,7 @@ ref: take a new snapshot; for a too-large result: which filter to add).
 
 ## 2. The loop that always works
 
-`create_session` → `snapshot` → act (`click` / `type` + `press_key Enter` /
+`create_session` → `snapshot` → act (`click` / `fill_form` / `type` + `press_key Enter` /
 `scroll` / `navigate`) → `wait_for` if the page loads something → `snapshot`
 again → `get_network`/`get_headers`/… → `close_session`.
 
@@ -86,6 +86,9 @@ Keeping calls few and answers small:
   cap is 150 elements; the last line says how many were left out.
 - After an action that loads content, use `wait_for {text}` or
   `wait_for {network_idle_ms: 800}` instead of calling `snapshot` repeatedly.
+- To read an article, use `read_page`, not `snapshot`; `read_page {find: "refund"}`
+  returns only the passages around a phrase.
+- Fill a form with one `fill_form` call instead of a `type` per field.
 - `get_links` is cheaper than a snapshot when you only need to move around.
 - `screenshot` costs the most; use it when the layout itself matters.
 
@@ -117,8 +120,9 @@ When the page may be malicious, which is the point of using isola:
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `create_session` | `url`; `tor` (false), `tor_country` ("se" or "se,no", requires `tor`), `mode` (`hostile`, or `everyday`), `allowed_sites` (requires `everyday`), `wait_ready` (true), `wait_document` (true) | `session_id`, `url`, `tor_enabled`, `tor_country`, `automation_ready`, `document_seen`, `inspect` |
+| `create_session` | `url`; `tor` (false), `tor_country` ("se" or "se,no", requires `tor`), `mode` (`hostile`, or `everyday`), `allowed_sites` (requires `everyday`), `wait_ready` (true), `wait_document` (true) | `session_id`, `url`, `tor_enabled`, `tor_country`, `automation_ready`, `document_seen`, `time`, `inspect` |
 | `navigate` | `session_id`, `url`; `wait_document` (true) | `inspect` + `document_seen`; retries while the control socket is still connecting (503) |
+| `session_time` | `session_id`; `extend` (false) | `{minutes_left, can_extend, max_minutes_left}`; extend before a long task runs out |
 | `attach_session` | `session_id`, `session_token` | takes over a session a person started; afterwards only this MCP token reaches it |
 | `close_session` | `session_id` | `terminated`; deletes the container |
 
@@ -133,7 +137,7 @@ When the page may be malicious, which is the point of using isola:
 - `mode: everyday` is for ordinary browsing: a page with a broken certificate
   does not load. Add `allowed_sites: ["example.com"]` to keep the session on
   those sites and their subdomains. `navigate` to another site returns an
-  error; a click or redirect to one leaves the page as it was. Keep the default
+  error, and a click that leads to one reports it as blocked. Keep the default
   for pages you do not trust and want to examine.
 - Always call `close_session`. If your client crashes, the session still expires
   when its time runs out, but the container uses resources until then.
@@ -144,6 +148,7 @@ When the page may be malicious, which is the point of using isola:
 |---|---|---|
 | `inspect_session` | `session_id` | short `{page_title, nodes, network:{entry_count, documents:[{url,status,method}]}}`, plus `posture:{score,total,grade}` (newest page) and `trackers:{third_party_hosts,beacons,trackers}` when the streamer supports them |
 | `snapshot` | `session_id`; `interactive_only` (false), `contains` (text in name or value, case-insensitive), `limit` (150, max 1000), `offset` (0), `format` `text` (default) or `json` | one line per element: `e12 link "Docs"`, `e3 searchbox "Search" value="shoes"`. `format: "json"` returns `{nodes:[{ref, role, name, value, x, y, w, h}], total}` |
+| `read_page` | `session_id`; `find`, `whole_page` (false), `offset`, `limit` (8000 characters, max 40000) | the visible text with `#` headings, `-` lists and table rows, main content only unless `whole_page` |
 | `get_links` | `session_id`; `limit` (200, max 1000), `host_contains` (matches the link URL) | `{url, title, count, links:[{href, text, ref}]}`. `href` is absolute; `ref` is included when the link can be matched to a snapshot node |
 | `screenshot` | `session_id`; `format` `png` (default) or `jpeg`, `quality` 1–100 (85) | image block + `{format, mime, width, height, bytes}` |
 
@@ -163,7 +168,9 @@ When the page may be malicious, which is the point of using isola:
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `click` | `session_id`, `ref` (from a snapshot) | `clicked e5; now at <url> (<title>)` |
+| `click` | `session_id`, `ref` (from a snapshot), or `x` and `y` for a map or canvas | `clicked e5; now at <url> (<title>)`, plus what changed |
+| `hover` | like `click` | opens menus and tooltips without clicking |
+| `fill_form` | `session_id`, `fields`: `[{ref, value}]`; an option's label for a select, `true`/`false` for boxes, `YYYY-MM-DD` for dates | one line per field with what it holds now or why it failed; it does not submit |
 | `type` | `session_id`, `text`; optional `ref` of the field, `append` (false) | `typed; the field now holds "..."` — it does not submit |
 | `press_key` | `session_id`, `key`; optional `ref` to click first | `pressed Enter; now at <url> (<title>)` |
 | `scroll` | `session_id`; `direction` `down` (default) / `up` / `left` / `right`, `amount` in pixels (600, about one screen), `ref` to scroll inside a list or panel | `scrolled` |
@@ -180,6 +187,10 @@ When the page may be malicious, which is the point of using isola:
   `Backspace`, `Delete`, arrows (`ArrowDown`), `PageDown`, `Home`, `End`, single
   characters, and chords such as `ctrl+a` or `shift+Tab`. An unknown key name is
   an error, never a silent no-op.
+- `click`, `hover`, `press_key` and `fill_form` say what they caused: `opened
+  tab 3`, `appeared: "Card declined"` (an alert, dialog or validation message),
+  `blocked: ...` (an address this session may not open), or `nothing on the page
+  changed within a second`.
 - `scroll` without `ref` scrolls at the middle of the page, so a fixed header
   does not swallow it. Content that loads as you scroll needs a `wait_for`
   before the next `snapshot`.

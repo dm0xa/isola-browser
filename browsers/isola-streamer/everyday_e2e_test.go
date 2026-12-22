@@ -41,7 +41,7 @@ const serve = (req, res) => {
 	hits.push(req.headers.host + req.url);
 	if (req.url === '/away') { res.writeHead(302, { location: 'http://other.test:8080/landed' }); return res.end(); }
 	res.setHeader('content-type', 'text/html');
-	res.end('<a href="http://other.test:8080/link">x</a><form method=post action="http://other.test:8080/form"></form>');
+	res.end('<a href="http://other.test:8080/link">elsewhere</a><form method=post action="http://other.test:8080/form"></form>');
 };
 require('http').createServer(serve).listen(8080, '127.0.0.1');
 require('https').createServer({ key: process.env.KEY, cert: process.env.CERT }, serve).listen(8443, '127.0.0.1');`
@@ -112,6 +112,15 @@ func TestSandboxEverydayMode(t *testing.T) {
 			if !slices.Equal(got, step.saw) {
 				t.Errorf("%s: the server saw %v, want %v", step.name, got, step.saw)
 			}
+		}
+
+		// An agent's click is answered with what was blocked, not with silence.
+		s.open(t, start)
+		agent := agentClient{t: t, base: s.base}
+		var rep actionReport
+		code, out := agent.call(http.MethodPost, "/click", fmt.Sprintf(`{"ref":%q}`, agent.mustFind("elsewhere")))
+		if json.Unmarshal([]byte(out), &rep) != nil || !slices.Equal(rep.Blocked, []string{"http://other.test:8080/link"}) {
+			t.Errorf("click on a blocked link: %d %s", code, out)
 		}
 
 		s.navigate(t, badCert)
