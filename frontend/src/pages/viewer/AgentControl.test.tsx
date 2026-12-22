@@ -55,7 +55,7 @@ describe('AgentControl', () => {
     await click(/^Copy invite to look(?! and act)/);
     expect(sent()[0]).toMatchObject({ method: 'post', url: '/api/sessions/sid/agent/invite', data: { act: false }, headers: { 'X-Session-Token': 'owner' } });
     expect(copy).toHaveBeenCalledWith(expect.stringMatching(/isola MCP server: call attach_session with invite code K7QM-42XD\./));
-    expect(screen.getByText(/Copied\. Paste it/)).toBeTruthy();
+    expect(screen.getByText('Invite copied')).toBeTruthy();
     expect(screen.getByText('K7QM-42XD')).toBeTruthy();
     expect(screen.getByText('5:00')).toBeTruthy();
     status = { state: 'none', act: false, paused: false };
@@ -63,6 +63,29 @@ describe('AgentControl', () => {
     expect(sent().at(-1)).toMatchObject({ method: 'delete', url: '/api/sessions/sid/agent' });
     expect(screen.queryByText(/Waiting for the agent/)).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closes the notice by itself or on request, and shows it again', async () => {
+    status = { state: 'invited', act: false, paused: false };
+    const code = () => screen.queryByText('K7QM-42XD');
+    render(<Viewer />);
+    await act(async () => {});
+    status = { state: 'none', act: false, paused: false };
+    await click('Cancel');
+    await click('open the dialog');
+    await click(/^Copy invite to look(?! and act)/);
+    status = { state: 'invited', act: false, paused: false };
+    expect(code()).toBeTruthy();
+    await click('Close');
+    expect(code()).toBeNull();
+    await click(/Waiting for the agent/);
+    fireEvent.mouseEnter(screen.getByRole('status'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(6100); });
+    expect(code()).toBeTruthy();
+    fireEvent.mouseLeave(screen.getByRole('status'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(6100); });
+    expect(code()).toBeNull();
+    expect(screen.getByText(/Waiting for the agent/)).toBeTruthy();
   });
 
   it('shows the sentence when the clipboard refuses', async () => {
@@ -73,6 +96,9 @@ describe('AgentControl', () => {
     await click(/^Copy invite to look and act/);
     expect(sent()[0].data).toEqual({ act: true });
     expect(screen.getByText("Paste this into your agent's chat:")).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    status = { state: 'invited', act: true, paused: false };
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
     expect(screen.getByText(/K7QM-42XD/)).toBeTruthy();
   });
 
