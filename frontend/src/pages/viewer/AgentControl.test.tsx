@@ -55,8 +55,7 @@ describe('AgentControl', () => {
     await click(/^Copy invite to look(?! and act)/);
     expect(sent()[0]).toMatchObject({ method: 'post', url: '/api/sessions/sid/agent/invite', data: { act: false }, headers: { 'X-Session-Token': 'owner' } });
     expect(copy).toHaveBeenCalledWith(expect.stringMatching(/isola MCP server: call attach_session with invite code K7QM-42XD\./));
-    expect(screen.getByText('Invite copied')).toBeTruthy();
-    expect(screen.getByText('K7QM-42XD')).toBeTruthy();
+    expect(screen.getByText(/Invite copied\. Paste it/)).toBeTruthy();
     expect(screen.getByText('5:00')).toBeTruthy();
     status = { state: 'none', act: false, paused: false };
     await click('Cancel');
@@ -65,9 +64,9 @@ describe('AgentControl', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('closes the notice by itself or on request, and shows it again', async () => {
+  it('closes the notice by itself, and shows it again', async () => {
     status = { state: 'invited', act: false, paused: false };
-    const code = () => screen.queryByText('K7QM-42XD');
+    const notice = () => screen.queryByText(/Invite copied/);
     render(<Viewer />);
     await act(async () => {});
     status = { state: 'none', act: false, paused: false };
@@ -75,17 +74,33 @@ describe('AgentControl', () => {
     await click('open the dialog');
     await click(/^Copy invite to look(?! and act)/);
     status = { state: 'invited', act: false, paused: false };
-    expect(code()).toBeTruthy();
-    await click('Close');
-    expect(code()).toBeNull();
+    expect(notice()).toBeTruthy();
     await click(/Waiting for the agent/);
+    expect(notice()).toBeNull();
+    await click(/Waiting for the agent/);
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    await click('Copy again');
+    expect(copy).toHaveBeenCalledTimes(2);
     fireEvent.mouseEnter(screen.getByRole('status'));
-    await act(async () => { await vi.advanceTimersByTimeAsync(6100); });
-    expect(code()).toBeTruthy();
-    fireEvent.mouseLeave(screen.getByRole('status'));
-    await act(async () => { await vi.advanceTimersByTimeAsync(6100); });
-    expect(code()).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(notice()).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    expect(notice()).toBeNull();
     expect(screen.getByText(/Waiting for the agent/)).toBeTruthy();
+  });
+
+  it('clears a failed cancel by itself', async () => {
+    status = { state: 'invited', act: false, paused: false };
+    render(<Viewer />);
+    await act(async () => {});
+    request.mockImplementation(async (c: { method: string }) => {
+      if (c.method === 'delete') throw new Error('offline');
+      return { data: status };
+    });
+    await click('Cancel');
+    expect(screen.getByRole('alert')).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(6100); });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('shows the sentence when the clipboard refuses', async () => {
@@ -100,6 +115,8 @@ describe('AgentControl', () => {
     status = { state: 'invited', act: true, paused: false };
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
     expect(screen.getByText(/K7QM-42XD/)).toBeTruthy();
+    await click('Close');
+    expect(screen.queryByText(/K7QM-42XD/)).toBeNull();
   });
 
   it('follows the agent, and pauses and removes it', async () => {

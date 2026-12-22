@@ -32,6 +32,7 @@ export function useInvitedAgent(sessionId: string | undefined, enabled: boolean)
   const [status, setStatus] = useState<AgentStatus>(NONE);
   const [invite, setInvite] = useState('');
   const [error, setError] = useState('');
+  const clearError = useCallback(() => setError(''), []);
   // An answer to an older request must not undo what the person just did.
   const latest = useRef(0);
 
@@ -94,7 +95,7 @@ export function useInvitedAgent(sessionId: string | undefined, enabled: boolean)
     /** The sentence for the agent's chat, while the code from this page is unused. */
     invite,
     error,
-    clearError: () => setError(''),
+    clearError,
     createInvite: async (act: boolean) => {
       let sentence = '';
       await run(async () => {
