@@ -342,8 +342,17 @@ export function ensureWcCanvas(
   const existing = refs.canvasRef.current;
   if (existing) {
     if (existing.width !== w || existing.height !== h) {
+      // Setting the size clears the canvas; carry the last picture over until the next frame.
+      const last = document.createElement('canvas');
+      last.width = existing.width;
+      last.height = existing.height;
+      last.getContext('2d')?.drawImage(existing, 0, 0);
+      const scale = Math.min(w / last.width, h / last.height);
+      const dw = Math.round(last.width * scale);
+      const dh = Math.round(last.height * scale);
       existing.width = w;
       existing.height = h;
+      existing.getContext('2d')?.drawImage(last, Math.round((w - dw) / 2), Math.round((h - dh) / 2), dw, dh);
       callbacks.applyInsets(existing);
     }
     // Already showing a picture (or about to): never re-hide it on a step.

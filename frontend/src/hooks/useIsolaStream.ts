@@ -504,6 +504,9 @@ export function useIsolaStream(defaultTargetUrl?: string) {
   const audioNextRef = useRef(0);
   const audioTsUsRef = useRef(0);
   const audioOnRef = useRef(false);
+  // The user's choice; audioOnRef drops on every disconnect, this survives it.
+  const audioWantedRef = useRef(false);
+  const enableAudioRef = useRef<() => Promise<void>>(async () => {});
   const audioPendingRef = useRef<Float32Array[][]>([]);
   const audioAnnouncedRef = useRef(false);
   const inputWsRef = useRef<WebSocket | null>(null); // separate WS for input events (channel=input)
@@ -678,6 +681,7 @@ export function useIsolaStream(defaultTargetUrl?: string) {
     const iws = inputWsRef.current;
     if (iws) {
       iws.onopen = null;
+      iws.onmessage = null;
       iws.onclose = null;
       iws.onerror = null;
       iws.close();
@@ -1366,6 +1370,7 @@ export function useIsolaStream(defaultTargetUrl?: string) {
     _sessionId?: string,
   ) => {
     disconnect();
+    if (audioWantedRef.current) void enableAudioRef.current();
     // Fresh encoder per connection: restart at L0; a manual override re-applies on stream_init.
     pingOutstandingRef.current = null;
     rttEmaRef.current = null;
@@ -1675,7 +1680,11 @@ export function useIsolaStream(defaultTargetUrl?: string) {
       letterboxBg: CAPTURE_LETTERBOX_BG[themeRef.current],
       onVideoRemoved: () => { currentCaptureVideo = null; },
       onCanvasMounted: (canvas: HTMLCanvasElement) => { currentCaptureCanvas = canvas; },
-      onFramePainted: () => auSink.notePainted(),
+      onFramePainted: () => {
+        auSink.notePainted();
+        // A decoded frame, as in markDecodedFrame, earns a fresh backoff window.
+        reconnectAttemptRef.current = 0;
+      },
     };
 
     function createWcDecoder(): WCDecoder | null {
@@ -1929,8 +1938,8 @@ export function useIsolaStream(defaultTargetUrl?: string) {
               keyframeSeenRef.current = false;
               tsUsRef.current = 0;
               beginRecovery(true); // full window for the replacement encoder's IDR
-              if (msg.reason !== 'bitrate_change' && msg.reason !== 'keyframe_request') {
-                // Quick restarts keep the same canvas — no loading flash.
+              if (msg.reason !== 'bitrate_change' && msg.reason !== 'keyframe_request' && msg.reason !== 'resize') {
+                // Quick restarts keep the last picture — no loading flash.
                 firstFrameRecordedRef.current = false;
                 setFirstFrame(false);
               }
@@ -2153,15 +2162,10 @@ export function useIsolaStream(defaultTargetUrl?: string) {
                 signal: ac.signal,
               },
             ).finally(() => clearTimeout(abortTimer));
-            if (res.status === 404 || res.status === 401 || res.status === 403 || res.status === 410) {
-              setConnected(false);
-              setReconnecting(false);
-              setError('Session is no longer available');
-              return;
-            }
-            // Dead containers keep a 200 until the TTL; only the status says retrying is pointless.
             const body = (await res.json().catch(() => null)) as { status?: unknown } | null;
-            if (body && isSessionTerminated(body.status)) {
+            if (wsRef.current !== ws) return;
+            // Dead containers keep a 200 until the TTL; only the status says retrying is pointless.
+            if ([401, 403, 404, 410].includes(res.status) || (body && isSessionTerminated(body.status))) {
               setConnected(false);
               setReconnecting(false);
               setError('Session is no longer available');
@@ -2171,6 +2175,8 @@ export function useIsolaStream(defaultTargetUrl?: string) {
             /* backend unreachable — the attempt cap above ends the loop */
           }
         }
+        // disconnect() or a newer connect() ran while the probe was in flight.
+        if (wsRef.current !== ws) return;
         const params = connectParamsRef.current;
         if (params) {
           doConnect(
@@ -2452,12 +2458,17 @@ export function useIsolaStream(defaultTargetUrl?: string) {
         // During composition let the IME own the key; the commit arrives as
         // compositionend and is sent as text.
         if (e.isComposing || e.key === 'Process') return;
-        if (e.repeat) return;
+        if (e.repeat && MODIFIER_KEYS.has(e.key)) return;
         // Copy/select-all follow focus (see copyChordStaysLocal).
         if (e.metaKey || e.ctrlKey) {
           const key = e.key.toLowerCase();
           if (key === 'c' || key === 'a') {
             if (copyChordStaysLocal(container, document.activeElement)) return;
+          }
+          // A held shortcut fires once, and must not fall through to the host.
+          if (e.repeat && e.key.length === 1) {
+            e.preventDefault();
+            return;
           }
         }
         if (
@@ -2550,7 +2561,6 @@ export function useIsolaStream(defaultTargetUrl?: string) {
   }, [doConnect]);
 
   // enableAudio: AudioContext must be created in a user gesture; afterwards decoded frames reach the speakers.
-  const enableAudioRef = useRef<() => Promise<void>>(null as any);
   const enableAudio: () => Promise<void> = useCallback(async () => {
     const DecoderCtor = wcHost.AudioDecoder;
     const ChunkCtor = wcHost.EncodedAudioChunk;
@@ -2658,7 +2668,7 @@ export function useIsolaStream(defaultTargetUrl?: string) {
             audioDecoderRef.current = null;
             try { old?.close(); } catch { /* ignore */ }
             queueMicrotask(() => {
-              if (audioOnRef.current && enableAudioRef.current) {
+              if (audioOnRef.current) {
                 void enableAudioRef.current();
               }
             });
@@ -2689,6 +2699,7 @@ export function useIsolaStream(defaultTargetUrl?: string) {
   // (isola-streamer /audio).
   const setAudioMuted = useCallback((muted: boolean) => {
     setAudioMutedState(muted);
+    audioWantedRef.current = !muted;
     if (muted) {
       disableAudio();
     } else {

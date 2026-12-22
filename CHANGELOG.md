@@ -13,9 +13,14 @@ publishes the section matching the tag.
 
 ### Fixed
 
-- After a window resize, sparse pages (search, sign-in) come back in about 0.2 s
-  instead of 3 s. This also makes launching onto such a page faster. Needs the
-  new sandbox image.
+- Resizing the window no longer covers the page with the loading screen, and
+  sparse pages (search, sign-in) come back in about 0.2 s instead of 3 s. This
+  also makes launching onto such a page faster. The 0.2 s needs the new sandbox
+  image.
+- Holding Backspace, an arrow or a letter in the viewer repeats the key.
+- The viewer no longer gives up after five reconnects spread over a long
+  session, no longer reconnects after you end the session, and keeps audio on
+  after a reconnect.
 - Extending a session extends its share links, which used to stop working at the
   session's original deadline.
 - Revoking a share link only works for links of the session you own.

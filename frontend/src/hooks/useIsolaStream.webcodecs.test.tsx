@@ -188,6 +188,10 @@ interface StreamProbe {
     bandwidthKbps?: number,
     sessionId?: string,
   ) => void;
+  disconnect: () => void;
+  setAudioMuted: (muted: boolean) => void;
+  error: string | null;
+  firstFrame: boolean;
 }
 
 let api: StreamProbe | null = null;
@@ -205,7 +209,7 @@ function keyframeRequests(ws: FakeWebSocket): number {
   return ws.sent.filter((m) => typeof m === 'string' && m.includes('request_keyframe')).length;
 }
 
-function connectWebCodecs(): { ws: FakeWebSocket; container: HTMLElement } {
+function connectWebCodecs(sessionId?: string): { ws: FakeWebSocket; container: HTMLElement } {
   const container = document.createElement('div');
   document.body.appendChild(container);
   render(<Probe />);
@@ -215,6 +219,8 @@ function connectWebCodecs(): { ws: FakeWebSocket; container: HTMLElement } {
       'ws://test/ws/session1?channel=input&session_token=tok',
       container,
       false,
+      undefined,
+      sessionId,
     );
   });
   const ws = streamWs();
@@ -258,6 +264,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  document.body.innerHTML = '';
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -338,5 +345,124 @@ describe('useIsolaStream WebCodecs backpressure', () => {
     settle();
     expect(api!.metrics.recentFps).toBeGreaterThan(0);
     expect(api!.metrics.decodeDroppedFrames).toBe(0);
+  });
+});
+
+describe('useIsolaStream window resize', () => {
+  it('keeps the last picture up while the resized encoder starts', () => {
+    const { ws, container } = connectWebCodecs();
+    act(() => { ws.deliver(accessUnitPacket(1, AUS[0])); });
+    act(() => { vi.advanceTimersByTime(20); });
+    expect(api!.firstFrame).toBe(true);
+
+    const drawImage = vi.fn();
+    HTMLCanvasElement.prototype.getContext = (() => ({ drawImage })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    act(() => { ws.deliver(JSON.stringify({ type: 'stream_reset', reason: 'resize' })); });
+    act(() => {
+      ws.deliver(JSON.stringify({
+        type: 'stream_init', mode: 'webcodecs', codec: 'avc1.42E01F', width: 160, height: 180, encode_fps: 30,
+      }));
+    });
+
+    // firstFrame drives the full-screen loader.
+    expect(api!.firstFrame).toBe(true);
+    // 320x180 shown contained in 160x180: half scale, centred.
+    expect(drawImage).toHaveBeenLastCalledWith(expect.any(HTMLCanvasElement), 0, 45, 160, 90);
+    expect(container.querySelector('canvas')!.width).toBe(160);
+  });
+});
+
+const STREAM_INIT = JSON.stringify({
+  type: 'stream_init', mode: 'webcodecs', codec: 'avc1.42E01F', width: 320, height: 180, encode_fps: 30,
+});
+
+const streamSockets = () => FakeWebSocket.instances.filter((w) => w.url.includes('channel=isola'));
+
+describe('useIsolaStream reconnect', () => {
+  it('starts a fresh backoff after every decoded frame', async () => {
+    connectWebCodecs();
+    // More drops than the 5-attempt cap, each after the picture came back.
+    for (let i = 0; i < 7; i++) {
+      const ws = streamSockets().at(-1)!;
+      act(() => { ws.open(); ws.deliver(STREAM_INIT); });
+      act(() => { ws.deliver(accessUnitPacket(1, AUS[0])); });
+      act(() => { vi.advanceTimersByTime(5); });
+      act(() => { ws.onclose?.(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+      expect(streamSockets()).toHaveLength(i + 2);
+    }
+    expect(api!.error).toBeNull();
+  });
+
+  it('stays disconnected when disconnect() lands during the liveness probe', async () => {
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; })));
+    const { ws } = connectWebCodecs('session1');
+
+    act(() => { ws.onclose?.(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    act(() => { api!.disconnect(); });
+    await act(async () => {
+      answer(new Response(JSON.stringify({ status: 'running' }), { status: 200 }));
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(streamSockets()).toHaveLength(1);
+  });
+
+  it('keeps unmuted audio playing across a reconnect', async () => {
+    let decoders = 0;
+    vi.stubGlobal('AudioDecoder', class {
+      state = 'unconfigured';
+      constructor() { decoders++; }
+      configure() { this.state = 'configured'; }
+      decode() {}
+      close() { this.state = 'closed'; }
+    });
+    vi.stubGlobal('AudioContext', class {
+      resume() { return Promise.resolve(); }
+      close() { return Promise.resolve(); }
+    });
+    const { ws } = connectWebCodecs();
+    await act(async () => { api!.setAudioMuted(false); });
+    expect(decoders).toBe(1);
+
+    act(() => { ws.onclose?.(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(decoders).toBe(2);
+  });
+});
+
+describe('useIsolaStream held keys', () => {
+  function sentInput(key: string, init: KeyboardEventInit = {}) {
+    const input = FakeWebSocket.instances.find((w) => w.url.includes('channel=input'))!;
+    input.sent.length = 0;
+    const press = (repeat: boolean) => {
+      const e = new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true, ...init });
+      document.querySelector('textarea')!.dispatchEvent(e);
+      return e;
+    };
+    press(false);
+    const held = press(true);
+    return { sent: input.sent.map((m) => JSON.parse(m as string)), held };
+  }
+
+  it('repeats editing keys but not modifiers or shortcuts', () => {
+    connectWebCodecs();
+    const input = FakeWebSocket.instances.find((w) => w.url.includes('channel=input'))!;
+    act(() => { input.open(); });
+
+    const back = sentInput('Backspace');
+    expect(back.sent).toEqual([
+      { type: 'chord', combo: 'Backspace' },
+      { type: 'chord', combo: 'Backspace' },
+    ]);
+    expect(sentInput('Shift', { shiftKey: true }).sent).toHaveLength(1);
+
+    // The host must not see the held shortcut either (Ctrl+S opens its dialog).
+    const save = sentInput('s', { ctrlKey: true });
+    expect(save.sent).toHaveLength(1);
+    expect(save.held.defaultPrevented).toBe(true);
   });
 });
