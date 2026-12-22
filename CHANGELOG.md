@@ -11,6 +11,10 @@ publishes the section matching the tag.
 - The sandbox browser moves from Chromium 156.0.8078.49 to 156.0.8078.159
   (Electron 45.1.0 to 45.8.2), which brings in the Chromium security fixes
   published since late October. Pull or rebuild the sandbox image to get them.
+- Release binaries and both Docker images are built with Go 1.26.12 (was
+  1.26.10), which includes the Go 1.26.11 and 1.26.12 security fixes to
+  `net/http`, `mime` and `mime/multipart`. CI and both Go modules pin the same
+  version.
 
 ## [1.11.0] - 2026-12-02
 
