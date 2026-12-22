@@ -6,7 +6,6 @@ import (
 	"log"
 	"math"
 	"net/url"
-	"strings"
 	"sync"
 	"time"
 
@@ -23,10 +22,11 @@ import (
 // only the hit testing is wrong.
 //
 // When the pointer is over a cross-origin iframe we translate into that
-// frame's viewport and dispatch on the iframe's own CDP target. Same-origin
-// frames are walked in one page-side evaluate — the parent renderer can see
-// into them — and the walk stops at the first cross-origin frame, which is
-// the one /json/list exposes as its own target.
+// frame's viewport and dispatch on the iframe's own CDP target. The browser's
+// hit test finds the frame: it sees through same-origin frames and closed
+// shadow roots, which page script cannot. Its frame id is also the target id in
+// /json/list. The address would not do: a captcha's checkbox and its hidden
+// challenge are the same page.
 
 const (
 	// iframeCacheTTL is how long a probed iframe rectangle may be reused.
@@ -51,12 +51,12 @@ const (
 )
 
 type iframeHit struct {
-	Hit bool    `json:"hit"`
-	Src string  `json:"src"`
-	L   float64 `json:"l"`
-	T   float64 `json:"t"`
-	W   float64 `json:"w"`
-	H   float64 `json:"h"`
+	Hit   bool
+	Frame string // frame id, the same as its target id
+	L     float64
+	T     float64
+	W     float64
+	H     float64
 }
 
 func (h iframeHit) contains(x, y int) bool {
@@ -71,28 +71,19 @@ func (h iframeHit) local(x, y int) (int, int) {
 	return int(math.Round(float64(x) - h.L)), int(math.Round(float64(y) - h.T))
 }
 
-// frameURLKey identifies a frame target independent of query strings.
-// A player's embed URL grows parameters that the CDP target may not share
-// verbatim; host and path (which include the media id) are the stable part.
-func frameURLKey(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return raw
-	}
-	path := u.EscapedPath()
-	if path == "" {
-		path = "/"
-	}
-	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
-	return host + path
-}
-
-func parseIframeHit(raw string) (iframeHit, bool) {
-	var h iframeHit
-	if json.Unmarshal([]byte(raw), &h) != nil || !h.Hit || h.Src == "" || h.W < 2 || h.H < 2 {
+// boxFromQuad turns the content quad of a frame element into its rectangle.
+func boxFromQuad(frame string, quad []float64) (iframeHit, bool) {
+	if frame == "" || len(quad) != 8 {
 		return iframeHit{}, false
 	}
-	return h, true
+	l, r := quad[0], quad[0]
+	t, b := quad[1], quad[1]
+	for i := 2; i < 8; i += 2 {
+		l, r = min(l, quad[i]), max(r, quad[i])
+		t, b = min(t, quad[i+1]), max(b, quad[i+1])
+	}
+	h := iframeHit{Hit: true, Frame: frame, L: l, T: t, W: r - l, H: b - t}
+	return h, h.W >= 2 && h.H >= 2
 }
 
 // iframeRoutePlan decides where a pointer event goes.
@@ -129,50 +120,55 @@ func iframeRoutePlan(now time.Time, cache iframeHit, cacheAt, lastProbe time.Tim
 	}
 }
 
-func iframeProbeExpr(x, y int) string {
-	// Walk same-origin frames. contentDocument throws for a cross-origin
-	// child; that child is the frame whose own CDP target must receive the
-	// event, and its rectangle is accumulated in the parent's coordinate
-	// space (the same space viewer clicks already use).
-	return fmt.Sprintf(`(function(x,y){
-		var doc=document, ox=0, oy=0;
-		for (var i=0;i<6;i++){
-			var el=doc.elementFromPoint(x-ox,y-oy);
-			if(!el||el.tagName!=="IFRAME") return JSON.stringify({hit:false});
-			var r=el.getBoundingClientRect();
-			var absL=ox+r.left, absT=oy+r.top;
-			var child=null;
-			try { child=el.contentDocument; } catch(e) {}
-			if(!child){
-				return JSON.stringify({hit:true,src:el.src||"",l:absL,t:absT,w:r.width,h:r.height});
-			}
-			ox=absL; oy=absT; doc=child;
+// frameTarget finds the frame's own target. A frame that shares the page's
+// renderer has none, and takes its input through the page.
+func frameTarget(targets []cdpTarget, frame string) (cdpTarget, bool) {
+	for _, t := range targets {
+		if t.ID == frame && t.Type != "page" && t.WebSocketDebuggerURL != "" {
+			return t, true
 		}
-		return JSON.stringify({hit:false});
-	})(%d,%d)`, x, y)
+	}
+	return cdpTarget{}, false
 }
 
-func matchFrameTarget(targets []cdpTarget, src string) (string, bool) {
-	key := frameURLKey(src)
-	if key == "" {
-		return "", false
+// frameAt asks the browser which frame element is under a viewport position.
+func (c *CDPClient) frameAt(x, y int, deadline time.Time) (iframeHit, bool) {
+	step := func(method string, params map[string]interface{}, out interface{}) bool {
+		raw, err := c.callWithResult(method, params, time.Until(deadline))
+		return err == nil && json.Unmarshal(raw, out) == nil
 	}
-	fallback := ""
-	for _, t := range targets {
-		if t.WebSocketDebuggerURL == "" || frameURLKey(t.URL) != key {
-			continue
-		}
-		if t.Type == "iframe" {
-			return t.WebSocketDebuggerURL, true
-		}
-		if fallback == "" && t.Type != "browser" {
-			fallback = t.WebSocketDebuggerURL
-		}
+	// The hit test takes document coordinates.
+	raw, err := c.evaluateStringTimeout(`JSON.stringify([scrollX, scrollY])`, time.Until(deadline))
+	var scroll [2]float64
+	if err != nil || json.Unmarshal([]byte(raw), &scroll) != nil {
+		return iframeHit{}, false
 	}
-	if fallback != "" {
-		return fallback, true
+	var at struct {
+		BackendNodeID int64 `json:"backendNodeId"`
 	}
-	return "", false
+	if !step("DOM.getNodeForLocation", map[string]interface{}{
+		"x": x + int(math.Round(scroll[0])), "y": y + int(math.Round(scroll[1])),
+	}, &at) || at.BackendNodeID == 0 {
+		return iframeHit{}, false
+	}
+	node := map[string]interface{}{"backendNodeId": at.BackendNodeID}
+	var desc struct {
+		Node struct {
+			FrameID string `json:"frameId"`
+		} `json:"node"`
+	}
+	if !step("DOM.describeNode", node, &desc) || desc.Node.FrameID == "" {
+		return iframeHit{}, false
+	}
+	var box struct {
+		Model struct {
+			Content []float64 `json:"content"`
+		} `json:"model"`
+	}
+	if !step("DOM.getBoxModel", node, &box) {
+		return iframeHit{}, false
+	}
+	return boxFromQuad(desc.Node.FrameID, box.Model.Content)
 }
 
 // iframeConn is a CDP session on one cross-origin frame target. Input commands
@@ -360,10 +356,9 @@ func (c *CDPClient) sendKeys(method string, params map[string]interface{}) error
 	return c.send(method, params)
 }
 
-func (c *CDPClient) iframeSession(src string) (*iframeConn, error) {
-	key := frameURLKey(src)
+func (c *CDPClient) iframeSession(frame string) (*iframeConn, error) {
 	c.frames.mu.Lock()
-	existing := c.frames.conns[key]
+	existing := c.frames.conns[frame]
 	c.frames.mu.Unlock()
 	if existing != nil && existing.alive() {
 		return existing, nil
@@ -372,48 +367,47 @@ func (c *CDPClient) iframeSession(src string) (*iframeConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	wsURL, ok := matchFrameTarget(targets, src)
+	target, ok := frameTarget(targets, frame)
 	if !ok {
-		return nil, fmt.Errorf("no cdp target for %s", key)
+		return nil, fmt.Errorf("no cdp target for frame %s", frame)
 	}
-	conn, err := dialIframeConn(wsURL)
+	conn, err := dialIframeConn(target.WebSocketDebuggerURL)
 	if err != nil {
 		return nil, err
 	}
-	log.Printf("input: iframe target %s", key)
+	log.Printf("input: iframe target %s", frameLogName(target.URL))
 	c.frames.mu.Lock()
-	if prev := c.frames.conns[key]; prev != nil && prev != conn {
+	if prev := c.frames.conns[frame]; prev != nil && prev != conn {
 		prev.close()
 	}
-	c.frames.conns[key] = conn
+	c.frames.conns[frame] = conn
 	c.frames.mu.Unlock()
 	return conn, nil
 }
 
-func (c *CDPClient) probeIframe(x, y int) (iframeHit, bool) {
-	raw, err := c.evaluateStringTimeout(iframeProbeExpr(x, y), iframeProbeTimeout)
-	c.frames.mu.Lock()
-	c.frames.lastProbe = time.Now()
-	c.frames.mu.Unlock()
+// frameLogName leaves out the query and fragment, which can hold tokens.
+func frameLogName(raw string) string {
+	u, err := url.Parse(raw)
 	if err != nil {
-		c.frames.mu.Lock()
-		c.frames.probeBackoff = time.Now().Add(500 * time.Millisecond)
-		c.frames.mu.Unlock()
-		return iframeHit{}, false
+		return "?"
 	}
-	h, ok := parseIframeHit(raw)
-	if !ok {
-		c.frames.mu.Lock()
-		c.frames.cache = iframeHit{}
-		c.frames.cacheAt = time.Now()
-		c.frames.mu.Unlock()
-		return iframeHit{}, false
-	}
+	return u.Hostname() + u.EscapedPath()
+}
+
+func (c *CDPClient) probeIframe(x, y int) (iframeHit, bool) {
+	deadline := time.Now().Add(iframeProbeTimeout)
+	h, ok := c.frameAt(x, y, deadline)
+	now := time.Now()
 	c.frames.mu.Lock()
+	defer c.frames.mu.Unlock()
+	c.frames.lastProbe = now
+	if !ok && !now.Before(deadline) {
+		c.frames.probeBackoff = now.Add(500 * time.Millisecond)
+		return iframeHit{}, false
+	}
 	c.frames.cache = h
-	c.frames.cacheAt = time.Now()
-	c.frames.mu.Unlock()
-	return h, true
+	c.frames.cacheAt = now
+	return h, ok
 }
 
 func (c *CDPClient) dispatchIframeMouse(conn *iframeConn, ev inputEvent, lx, ly int) bool {
@@ -473,7 +467,7 @@ func (c *CDPClient) dispatchViaIframe(ev inputEvent) bool {
 		return false
 	}
 
-	conn, err := c.iframeSession(hit.Src)
+	conn, err := c.iframeSession(hit.Frame)
 	if err != nil {
 		if ev.Type == "mousedown" {
 			c.frames.mu.Lock()

@@ -5,22 +5,8 @@ import (
 	"time"
 )
 
-func TestFrameURLKeyIgnoresQuery(t *testing.T) {
-	a := frameURLKey("https://www.player.example/embed/abc123?autoplay=1&rel=0")
-	b := frameURLKey("https://www.player.example/embed/abc123?wmode=transparent")
-	if a != b {
-		t.Fatalf("keys differ: %q vs %q", a, b)
-	}
-	if a != "player.example/embed/abc123" {
-		t.Fatalf("key = %q", a)
-	}
-	if frameURLKey("https://player.example/embed/abc123") != a {
-		t.Fatal("www and bare host must identify the same frame")
-	}
-}
-
 func TestIframeHitContainsAndLocal(t *testing.T) {
-	h := iframeHit{Hit: true, Src: "https://player.example/embed/x", L: 16, T: 517, W: 656, H: 369}
+	h := iframeHit{Hit: true, Frame: "F1", L: 16, T: 517, W: 656, H: 369}
 	if !h.contains(16, 517) || !h.contains(671, 885) {
 		t.Fatal("inside edges must hit")
 	}
@@ -36,36 +22,41 @@ func TestIframeHitContainsAndLocal(t *testing.T) {
 	}
 }
 
-func TestParseIframeHit(t *testing.T) {
-	h, ok := parseIframeHit(`{"hit":true,"src":"https://www.player.example/embed/abc","l":16,"t":517,"w":656,"h":369}`)
-	if !ok || h.Src == "" || h.W != 656 {
-		t.Fatalf("parsed %+v ok=%v", h, ok)
+func TestBoxFromQuad(t *testing.T) {
+	h, ok := boxFromQuad("F1", []float64{16, 517, 672, 517, 672, 886, 16, 886})
+	if want := (iframeHit{Hit: true, Frame: "F1", L: 16, T: 517, W: 656, H: 369}); !ok || h != want {
+		t.Fatalf("box = %+v ok=%v, want %+v", h, ok, want)
 	}
-	if _, ok := parseIframeHit(`{"hit":false}`); ok {
-		t.Fatal("miss must not parse as a hit")
+	for name, quad := range map[string][]float64{"no quad": nil, "no size": {5, 5, 5, 5, 5, 5, 5, 5}} {
+		if _, ok := boxFromQuad("F1", quad); ok {
+			t.Errorf("%s must not be a hit", name)
+		}
 	}
-	if _, ok := parseIframeHit(`{"hit":true,"src":"","w":10,"h":10}`); ok {
-		t.Fatal("hit without a src cannot be routed")
+	if _, ok := boxFromQuad("", []float64{0, 0, 9, 0, 9, 9, 0, 9}); ok {
+		t.Error("an element that is not a frame must not be a hit")
 	}
 }
 
-func TestMatchFrameTargetPrefersIframe(t *testing.T) {
+func TestFrameTargetGoesByID(t *testing.T) {
+	const address = "https://captcha.example/widget"
 	targets := []cdpTarget{
-		{Type: "page", URL: "https://www.player.example/embed/abc?autoplay=1", WebSocketDebuggerURL: "ws://page"},
-		{Type: "iframe", URL: "https://www.player.example/embed/abc?rel=0", WebSocketDebuggerURL: "ws://iframe"},
+		{ID: "P", Type: "page", URL: "https://shop.example/", WebSocketDebuggerURL: "ws://page"},
+		{ID: "F1", Type: "iframe", URL: address + "#frame=challenge", WebSocketDebuggerURL: "ws://challenge"},
+		{ID: "F2", Type: "iframe", URL: address + "#frame=checkbox", WebSocketDebuggerURL: "ws://checkbox"},
 	}
-	got, ok := matchFrameTarget(targets, "https://www.player.example/embed/abc?html5=1")
-	if !ok || got != "ws://iframe" {
-		t.Fatalf("got %q ok=%v", got, ok)
+	if got, ok := frameTarget(targets, "F2"); !ok || got.WebSocketDebuggerURL != "ws://checkbox" {
+		t.Fatalf("got %+v ok=%v", got, ok)
 	}
-	if _, ok := matchFrameTarget(targets, "https://other.example/?q=dd"); ok {
-		t.Fatal("parent page must not match")
+	for _, id := range []string{"P", "F3"} {
+		if _, ok := frameTarget(targets, id); ok {
+			t.Errorf("%s has no frame target of its own", id)
+		}
 	}
 }
 
 func TestIframeRoutePlan(t *testing.T) {
 	now := time.Now()
-	hit := iframeHit{Hit: true, Src: "https://player.example/embed/x", L: 10, T: 10, W: 100, H: 50}
+	hit := iframeHit{Hit: true, Frame: "F1", L: 10, T: 10, W: 100, H: 50}
 	fresh := now.Add(-100 * time.Millisecond)
 	stale := now.Add(-time.Second)
 	probed := now.Add(-10 * time.Millisecond)

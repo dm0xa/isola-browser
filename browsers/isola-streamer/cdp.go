@@ -21,6 +21,7 @@ import (
 const preferredRetryWindow = 1500 * time.Millisecond
 
 type cdpTarget struct {
+	ID                   string `json:"id"`
 	Type                 string `json:"type"`
 	WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
 	URL                  string `json:"url"`
