@@ -72,6 +72,7 @@ func (s *Service) toolAttachSession(ctx context.Context, _ *mcp.CallToolRequest,
 	if err := s.claimSession(ctx, sid); err != nil {
 		return nil, nil, err
 	}
+	_ = s.deps.Store.UpdateLastActivity(ctx, id)
 	return s.actionResult(ctx, sid, "attached "+sid)
 }
 

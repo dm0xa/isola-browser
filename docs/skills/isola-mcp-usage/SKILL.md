@@ -138,16 +138,19 @@ When the page may be malicious, which is the point of using isola:
 | Tool | Arguments | Returns |
 |---|---|---|
 | `inspect_session` | `session_id` | short `{page_title, nodes, network:{entry_count, documents:[{url,status,method}]}}`, plus `posture:{score,total,grade}` (newest page) and `trackers:{third_party_hosts,beacons,trackers}` when the streamer supports them |
-| `snapshot` | `session_id`; `interactive_only` (false), `contains` (text in name or value, case-insensitive), `limit` (150), `format` `text` (default) or `json` | one line per element: `e12 link "Docs"`, `e3 searchbox "Search" value="shoes"`. `format: "json"` returns `{nodes:[{ref, role, name, value, x, y, w, h}], total}` |
+| `snapshot` | `session_id`; `interactive_only` (false), `contains` (text in name or value, case-insensitive), `limit` (150, max 1000), `offset` (0), `format` `text` (default) or `json` | one line per element: `e12 link "Docs"`, `e3 searchbox "Search" value="shoes"`. `format: "json"` returns `{nodes:[{ref, role, name, value, x, y, w, h}], total}` |
 | `get_links` | `session_id`; `limit` (200, max 1000), `host_contains` (matches the link URL) | `{url, title, count, links:[{href, text, ref}]}`. `href` is absolute; `ref` is included when the link can be matched to a snapshot node |
 | `screenshot` | `session_id`; `format` `png` (default) or `jpeg`, `quality` 1–100 (85) | image block + `{format, mime, width, height, bytes}` |
 
 - `snapshot` is for automation; `screenshot` is what a person would see. Use
   `screenshot` for CAPTCHAs, layout and pages drawn on a canvas. Use `snapshot`
   to pick what to click.
-- Every `snapshot` renumbers the `ref` values. After `navigate`, or a click that
-  loads a new page, call `snapshot` again before the next `click` or `type`. A
-  ref from an older snapshot fails with a message saying exactly that.
+- A `ref` names one element for as long as it stays on the page, and is never
+  reused. After `navigate`, or a click that loads a new page, call `snapshot`
+  again before the next `click` or `type`; an old ref fails with a message saying
+  exactly that.
+- Filters search the whole page. A long answer ends with the `offset` that
+  continues it.
 - Use `get_links` to move around a site: `click` its `ref` or `navigate` to its
   `href`.
 
@@ -155,15 +158,19 @@ When the page may be malicious, which is the point of using isola:
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `click` | `session_id`, `ref` (from the latest snapshot) | `clicked e5; now at <url> (<title>)` |
-| `type` | `session_id`, `text`; optional `ref` to click first | `typed` — it does not submit |
+| `click` | `session_id`, `ref` (from a snapshot) | `clicked e5; now at <url> (<title>)` |
+| `type` | `session_id`, `text`; optional `ref` of the field, `append` (false) | `typed; the field now holds "..."` — it does not submit |
 | `press_key` | `session_id`, `key`; optional `ref` to click first | `pressed Enter; now at <url> (<title>)` |
 | `scroll` | `session_id`; `direction` `down` (default) / `up` / `left` / `right`, `amount` in pixels (600, about one screen), `ref` to scroll inside a list or panel | `scrolled` |
 | `wait_for` | `session_id`; any of `text`, `text_gone`, `network_idle_ms`; `timeout_ms` (10000, max 60000) | `condition met after 420ms; now at <url> (<title>)`, or an error that says what was still missing |
 | `history` | `session_id`, `action` `back` / `forward` / `reload` | `back; now at <url> (<title>)` |
 | `tabs` | `session_id`; `action` `list` (default) / `new` / `switch` / `close`, `id` (for switch and close), `url` (for new) | one line per tab, `*` marks the active one: `* 1 https://example.com/ "Example"` |
 
-- `type` inserts text and nothing else. Submit with `press_key {key: "Enter"}`
+- `click`, `type`, `press_key` and `scroll` bring the `ref` into view first. If
+  something covers it, such as a cookie banner, they fail without clicking and
+  name what covers it: deal with that first.
+- `type` with a `ref` replaces the field's content (`append: true` adds to it);
+  without one it inserts at the cursor. Submit with `press_key {key: "Enter"}`
   (or `click` the submit button). `press_key` takes `Enter`, `Tab`, `Escape`,
   `Backspace`, `Delete`, arrows (`ArrowDown`), `PageDown`, `Home`, `End`, single
   characters, and chords such as `ctrl+a` or `shift+Tab`. An unknown key name is

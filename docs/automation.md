@@ -36,10 +36,10 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 | `navigate`        | Go to a URL, retrying while the control socket starts. Returns `inspect` and `document_seen` when `wait_document` is true (the default). |
 | `inspect_session` | Short summary: page title, number of snapshot nodes, HTTP status of each page.                                                          |
 | `set_session_data`| Send cookies (the domain defaults to the session's starting host), extra request headers, and localStorage/sessionStorage for the current origin to the page. Optional `reload`. |
-| `snapshot`        | The page's elements, one compact line each (`e12 link "Docs"`), with `ref` values to use in `click`, `type`, `press_key` and `scroll`. Options: `interactive_only`, `contains`, `limit` (150), `format` (`text` or `json`). |
+| `snapshot`        | The page's elements, one compact line each (`e12 link "Docs"`), with `ref` values to use in `click`, `type`, `press_key` and `scroll`. Options: `interactive_only`, `contains`, `limit` (150, max 1000), `offset`, `format` (`text` or `json`). |
 | `screenshot`      | Image of the page, taken through CDP. Returns the image plus a text block with `format`, `mime`, `width`, `height` and `bytes`. `format` is png or jpeg, with optional `quality` for jpeg. |
-| `click`           | Click by `ref` from the latest snapshot. Answers with the page's url and title afterwards.                                             |
-| `type`            | Type text. Optional `ref` focuses that element first. Does not submit; follow with `press_key Enter`.                                  |
+| `click`           | Scroll the element `ref` into view and click it. Fails without clicking if something covers it. Answers with the page's url and title afterwards. |
+| `type`            | Type text. With `ref`, replaces that field's content (`append: true` adds to it); without, inserts at the cursor. Answers with the field's new value, or only the length for a password. Does not submit; follow with `press_key Enter`. |
 | `press_key`       | Press a key or chord (`Enter`, `Tab`, `Escape`, `ArrowDown`, `PageDown`, `ctrl+a`, `shift+Tab`). Optional `ref` is clicked first. An unknown key is an error. |
 | `scroll`          | Scroll the page, or the element `ref`, by `direction` (`down` default, `up`, `left`, `right`) and `amount` (600 pixels).                |
 | `wait_for`        | Wait until `text` appears, `text_gone` disappears and/or no new request starts for `network_idle_ms`. `timeout_ms` defaults to 10000 (max 60000). |
@@ -69,7 +69,7 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 | `resource_graph` | `theme`: `dark` (default) or `light`. `direction`: `horizontal` or `vertical`. `expand`: `origin` (default), `all` or `collapsed`. `types`: comma list of `document`, `script`, `stylesheet`, `image`, `font`, `xhr`, `media`, `other`. `failed_only`. `scale`: 1–4 (default 2). Returns the PNG and a text block with `format`, `bytes`, `theme`, `width` and `height`. Invalid values are rejected before drawing. The call times out after 45 seconds and refuses a PNG over 8 MiB; if that happens, retry with `scale=1` or `expand=collapsed`. |
 | `get_links`      | `limit` (default 200, max 1000), `host_contains`. Returns `{url, title, count, links:[{href, text, ref}]}` with absolute `href` values. `ref` is included when the link matches a snapshot node (the snapshot is refreshed automatically), so you can `click` the `ref` or `navigate` to the `href`. |
 | `screenshot`     | `format`: `png` or `jpeg`. `quality`: 1–100 for JPEG (default 85). Returns the image plus a text block with `format`, `mime`, `width`, `height` and `bytes`. The image data is not repeated in the text. |
-| `click` / `type` / `press_key` / `scroll` | `ref` from the most recent `snapshot`. Call `snapshot` again after navigating; an old ref fails with a message saying so. |
+| `click` / `type` / `press_key` / `scroll` | `ref` from a `snapshot` or `get_links`. The element is scrolled into view first. Call `snapshot` again after navigating; an old ref fails with a message saying so. `type` also takes `append` (default false). |
 
 A `tor` session uses a warm Tor container if the pool has one (`warm_pool.tor_size`, one by default) and the requested exit country equals `tor.exit_country`. Otherwise it starts cold, because the Tor proxy and firewall are set up when the container is created. Setting `tor_country` is strict: if no exit in that country is reachable, the session fails instead of using another country. See [warm pool](configuration.md#warm_pool).
 
@@ -81,7 +81,7 @@ A `tor` session uses a warm Tor container if the pool has one (`warm_pool.tor_si
 
 ### Snapshot, screenshot and graph
 
-- **`snapshot`** returns the page's elements from the accessibility tree, one line each (`e3 searchbox "Search" value="shoes"`), with `ref` ids to use in other tools. Coordinates are left out of the default text form because tools act by `ref`; `format: "json"` includes them (they can be zero when the accessibility data has no layout). `interactive_only` keeps links, buttons, inputs and other actionable roles, and `contains` keeps elements whose name or value includes some text. The last line says how many elements a `limit` left out.
+- **`snapshot`** returns the page's elements from the accessibility tree, one line each (`e3 searchbox "Search" value="shoes"`), with `ref` ids to use in other tools. Coordinates are left out of the default text form because tools act by `ref`; `format: "json"` includes them (they can be zero when the accessibility data has no layout). `interactive_only` keeps links, buttons, inputs and other actionable roles, and `contains` keeps elements whose name or value includes some text. Filters apply to the whole page, then `limit` and `offset` pick a part of it; the last line says how many elements are left and which `offset` continues.
 - **`screenshot`** returns an image of the whole tab. Use it when you need to see a CAPTCHA, the layout, or a page with little in its accessibility tree. Images are large; use JPEG with a lower `quality` to save bandwidth.
 - **`resource_graph`** shows the requests instead of the pixels: one PNG of start → pages → hosts → resources, drawn from the same log as `get_network`. Pages appear in the order they were visited, and each host is placed under the page that loaded it (`origin_host`), so requests from an earlier page are never shown under the current one. A site's own subdomains are merged into one card, so its CDN hosts do not clutter the graph. Use it to show what a page loaded (for example where a phishing kit sends data, a page that never rendered, or a long list of third-party scripts) or to add evidence to a report. `expand=origin` (default) gives a readable summary, `expand=all` shows every file and can be very wide, and `failed_only` shows only failed requests. The streamer draws the image, so it works even when the tab is blank. Drawing is limited to 45 seconds and 8 MiB; for a very large log, use `scale=1` or `expand=collapsed`.
 
@@ -141,7 +141,7 @@ close_session   {"session_id":"9f1c2b3d-..."}
 
 Two things to know:
 
-- **Every `snapshot` renumbers the `ref` values.** After `navigate`, or a click that loads a new page, call `snapshot` again before the next `click` or `type`. An `e2` from an older snapshot no longer points at the right element.
+- **A `ref` belongs to one element of one page.** It keeps working while that element is on the page, and is never reused. After `navigate`, or a click that loads a new page, call `snapshot` again before the next `click` or `type`; older refs are refused.
 - **Filters remove entries, not fields.** `get_network` always returns complete entries (`id`, `mime`, `ip`, `protocol`, `connection_id`, `bytes`, `sha1`, `failed`, `error`, `tab`, `origin_host`, `headers`, `tls`, `redirects`, `posture`), whether or not you pass `type`, `host_contains` or `limit`.
 
 ### Calling it without an SDK

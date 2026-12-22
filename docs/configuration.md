@@ -49,7 +49,7 @@ The sandbox will not browse without Tor. It waits 45 seconds for a Tor connectio
 | `session.default_min` | `10` | `SESSION_DEFAULT_MIN` | Starting session length in minutes (`0` = no limit). |
 | `session.max_min` | `30` | `SESSION_MAX_MIN` | Longest a session can be extended to. |
 | `session.extend_min` | `5` | `SESSION_EXTEND_MIN` | Minutes added by each extend. |
-| `session.inactivity_min` | `5` | `INACTIVITY_MIN` | Idle minutes before a session ends. An open viewer counts as activity even if the page is not changing, and so does any API call by the owner (polling `/network`, `/intel` or the session itself). This closes sandboxes nobody is watching, not ones that are just quiet. |
+| `session.inactivity_min` | `5` | `INACTIVITY_MIN` | Idle minutes before a session ends. An open viewer counts as activity even if the page is not changing, and so does any API call by the owner (polling `/network`, `/intel` or the session itself) and any MCP tool call on it. This closes sandboxes nobody is watching, not ones that are just quiet. |
 | `session.timer` | `true` | `SESSION_TIMER` | When `false`, there is no countdown and no extend; the sandbox closes when the owner leaves. |
 | `session.resolution` | `"1920x1080"` | `RESOLUTION` | Default capture resolution. |
 | `session.max_resolution` | `"1920x1080"` | `MAX_RESOLUTION` | Maximum resolution. Larger requests are scaled down, keeping the aspect ratio, before the container starts. |

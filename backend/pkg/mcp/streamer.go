@@ -217,7 +217,7 @@ func (s *Service) waitAutomationReady(ctx context.Context, sessionID string) err
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		_, code, err := s.streamerGET(ctx, sessionID, "/snapshot")
+		_, code, err := s.streamerGET(ctx, sessionID, "/snapshot?limit=1")
 		if err == nil && code == http.StatusOK {
 			return nil
 		}
@@ -308,7 +308,7 @@ func (s *Service) waitForDocumentNetwork(ctx context.Context, sessionID string, 
 // inspect_session asks for the deep form so the shape never depends on how the
 // agent arrived here.
 func (s *Service) inspectSummary(ctx context.Context, sessionID string, deep bool) (map[string]any, error) {
-	snapBody, _, err := s.streamerGET(ctx, sessionID, "/snapshot")
+	snapBody, _, err := s.streamerGET(ctx, sessionID, "/snapshot?limit=1")
 	if err != nil {
 		return nil, err
 	}
