@@ -709,8 +709,16 @@ func (s *Service) ensureSession(ctx context.Context, sessionID string) error {
 
 // runningSession resolves a session id and requires it to be running; callers
 // that need its fields (the target URL, for cookie defaults) use this instead
-// of fetching twice.
+// of fetching twice. It fails while a person has the browser.
 func (s *Service) runningSession(ctx context.Context, sessionID string) (*models.Session, error) {
+	sess, err := s.ownedRunningSession(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return sess, s.checkNotHandedOver(ctx, sess.ID.String())
+}
+
+func (s *Service) ownedRunningSession(ctx context.Context, sessionID string) (*models.Session, error) {
 	id, err := parseUUID(sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("invalid session_id")
@@ -795,6 +803,16 @@ func registerTools(server *mcp.Server, svc *Service) {
 		Description: "The page's visible text with headings, lists and tables, main content only unless whole_page=true. Best way to read an article. find='phrase' returns the passages around it. Long pages end with the offset of the next part.",
 		Annotations: readOnly,
 	}, svc.toolReadPage)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "request_human",
+		Description: "Ask a person to do one step in this browser: sign in, solve a check, or approve a payment, a message or a deletion. Returns a link to give them. Needs a session with mode=everyday and allowed_sites. Then call wait_for_human.",
+		Annotations: openAction,
+	}, svc.toolRequestHuman)
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "wait_for_human",
+		Description: "Wait until the person asked with request_human presses Done or Can't do it. Call again while it answers 'still waiting'.",
+		Annotations: readOnly,
+	}, svc.toolWaitForHuman)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "session_time",
 		Description: "Minutes left before the session closes by itself. extend=true adds time, up to the server's maximum.",

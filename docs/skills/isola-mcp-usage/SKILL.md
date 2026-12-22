@@ -122,6 +122,8 @@ When the page may be malicious, which is the point of using isola:
 |---|---|---|
 | `create_session` | `url`; `tor` (false), `tor_country` ("se" or "se,no", requires `tor`), `mode` (`hostile`, or `everyday`), `allowed_sites` (requires `everyday`), `wait_ready` (true), `wait_document` (true) | `session_id`, `url`, `tor_enabled`, `tor_country`, `automation_ready`, `document_seen`, `time`, `inspect` |
 | `navigate` | `session_id`, `url`; `wait_document` (true) | `inspect` + `document_seen`; retries while the control socket is still connecting (503) |
+| `request_human` | `session_id`, `instruction` | a link for the person; needs `mode: everyday` and `allowed_sites` |
+| `wait_for_human` | `session_id`; `timeout_ms` (50000, max 120000) | `the person is done`, `the person could not do it`, or `still waiting` (call again) |
 | `session_time` | `session_id`; `extend` (false) | `{minutes_left, can_extend, max_minutes_left}`; extend before a long task runs out |
 | `attach_session` | `session_id`, `session_token` | takes over a session a person started; afterwards only this MCP token reaches it |
 | `close_session` | `session_id` | `terminated`; deletes the container |
@@ -299,6 +301,19 @@ get_redirects {documents_only: true}
 host_intel {}                               # most recent document host
 get_posture {}                              # header grade + TLS verdict
 probe_host {checks: "robots,securitytxt,sitemap"}
+```
+
+**A step only a person should do**
+
+Never type a person's password or one-time code, and do not pay, send or delete
+for them. Create the session with `mode: "everyday"` and every site the login
+uses in `allowed_sites`, then:
+
+```
+request_human {instruction: "Sign in to shop.example, then press Done"}
+# give the person the link from the answer
+wait_for_human {}      # again while it says "still waiting"
+snapshot {interactive_only: true}
 ```
 
 **Evidence for a report**

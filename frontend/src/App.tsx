@@ -10,6 +10,7 @@ const NetworkPage = React.lazy(() => import('./pages/NetworkPage'));
 const CapturesPage = React.lazy(() => import('./pages/CapturesPage'));
 const RunPage = React.lazy(() => import('./pages/RunPage'));
 const SharePage = React.lazy(() => import('./pages/SharePage'));
+const HandoverPage = React.lazy(() => import('./pages/HandoverPage'));
 import { ThemeProvider } from './lib/ThemeContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoadingOverlay } from './components/LoadingOverlay';
@@ -57,6 +58,7 @@ export default function App() {
             <Route path="/session/:id" element={<ViewerPage />} />
             <Route path="/run" element={<RunPage />} />
             <Route path="/share/:token" element={<SharePage />} />
+            <Route path="/handover/:token" element={<HandoverPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           <LaunchOverlayHost />

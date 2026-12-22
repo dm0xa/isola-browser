@@ -25,6 +25,7 @@ func TestSessionCacheKeys(t *testing.T) {
 		"session:" + sid + ":view_password",
 		"viewer_count:" + sid,
 		"session:" + sid + ":mcp_owner",
+		"session:" + sid + ":handover",
 	}
 
 	got := sessionCacheKeys(sid)

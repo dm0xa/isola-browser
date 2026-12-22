@@ -8,7 +8,7 @@ Base URL for a local deployment: `http://localhost:8080`.
 
 | Scope | How |
 | :--- | :--- |
-| Public | `GET /api/config`, `GET /api/share/{token}` and `GET /api/openapi.json` need no credentials. |
+| Public | `GET /api/config`, `GET /api/share/{token}`, `/api/handover/{token}` and `GET /api/openapi.json` need no credentials. |
 | Creating a session | `POST /api/sessions` is open by default. When `api.token` / `ISOLA_API_TOKEN` is set (one or more tokens, each at least 32 characters), it requires `Authorization: Bearer <token>`. |
 | Session owner | Every other session endpoint needs the session token returned when the session was created, sent in the `X-Session-Token` header. The `?session_token=` query parameter is only accepted when opening `/ws/{sessionId}`, never on the HTTP API, because tokens in URLs end up in proxy logs, browser history and `Referer` headers. |
 | MCP | When MCP is on, `POST /mcp` requires `Authorization: Bearer <token>` (`mcp.token` / `ISOLA_MCP_TOKEN`, one or more, each at least 32 characters). These are separate from the API tokens unless you choose to use the same value. |
@@ -41,6 +41,8 @@ Base URL for a local deployment: `http://localhost:8080`.
 | `GET` | `/api/sessions/{id}/shares` | session | List share links. |
 | `DELETE` | `/api/sessions/{id}/shares/{token}` | session | Revoke a share link. |
 | `GET` | `/api/share/{token}` | none | Look up the session for a share token. |
+| `GET` | `/api/handover/{token}` | none | Read what an agent asks a person to do. |
+| `POST` | `/api/handover/{token}` | none | Finish a handover: `{"status":"done"}` or `{"status":"failed"}`. |
 | `GET` | `/api/openapi.json` | none | OpenAPI 3.0 document. |
 | `WS` | `/ws/{sessionId}` | token (query) | Video and input (see [WebSocket](#websocket)). |
 | `POST` | `/mcp` | bearer | MCP endpoint (see [Automation](automation.md#mcp-model-context-protocol)). |
@@ -366,6 +368,20 @@ curl -s -X DELETE http://localhost:8080/api/sessions/$ID/shares/<token> \
 
 A share token is view-only. It can open the video stream but cannot send input or control the session; those requests return `403`.
 
+## Handover
+
+A handover lends an agent's browser to a person for one step, such as signing in. Only the MCP tool [`request_human`](automation.md#handing-the-browser-to-a-person) starts one. The person opens `/handover/<token>`, does the step and presses **Done** or **Can't do it**, which calls:
+
+```bash
+curl -s http://localhost:8080/api/handover/<token>
+# -> {"id":"...","instruction":"Sign in to shop.example","allowed_sites":["shop.example"],"expires_at":"..."}
+
+curl -s -X POST http://localhost:8080/api/handover/<token> \
+  -H "Content-Type: application/json" -d '{"status":"done"}'
+```
+
+The token gives control of the browser over the WebSocket and nothing else: it cannot extend, share or delete the session. It stops working when the person answers, when the agent asks again, or when the session ends. After that the API returns `404 handover_closed`, or `410` if the session is gone.
+
 ## Errors
 
 Errors always have this shape:
@@ -384,6 +400,7 @@ One endpoint, `/ws/{sessionId}`, carries all of a session's live traffic. Query 
 | `host` | `1` | Marks the connection as the host, which is allowed to send input. |
 | `session_token` | owner token | Full control. |
 | `share_token` | share token | View only; input and control are refused. |
+| `handover_token` | handover token | Full control of the browser until the handover is finished; the relay then closes the connection. |
 | `admin_token` | admin token | Administrative access. |
 
 ```

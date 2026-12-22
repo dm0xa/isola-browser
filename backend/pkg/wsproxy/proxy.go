@@ -250,8 +250,13 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	sessionToken := strings.TrimSpace(r.URL.Query().Get("session_token"))
 	shareToken := strings.TrimSpace(r.URL.Query().Get("share_token"))
 	adminToken := strings.TrimSpace(r.URL.Query().Get("admin_token"))
+	handoverToken := strings.TrimSpace(r.URL.Query().Get("handover_token"))
 
 	canView, canControl, err := p.authorizeAccess(r.Context(), sessionID, sessionToken, shareToken, adminToken)
+	if handoverToken != "" {
+		canView = p.handoverOpen(r.Context(), sessionID, handoverToken)
+		canControl, err = canView, nil
+	}
 	if err != nil {
 		log.Warn().Err(err).Str("session_id", sessionID).Msg("relay: authorize failed")
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -332,9 +337,39 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	if handoverToken != "" {
+		go p.closeAfterHandover(sessionID, handoverToken, closeAll, done)
+	}
+
 	proxyDuplex(clientConn, containerWS, sessionID, closeAll, done, p.trackActivity, &bytesIn, &bytesOut, p.clipboardHook, !canControl)
 
 	log.Debug().Str("session_id", sessionID).Str("channel", channel).Int64("bytes_in", bytesIn).Int64("bytes_out", bytesOut).Msg("relay: connection closed")
+}
+
+// handoverOpen reports whether token lends sessionID to a person right now. It
+// gives control of the browser, but not of the session: the API never accepts it.
+func (p *Proxy) handoverOpen(ctx context.Context, sessionID, token string) bool {
+	lent, err := p.cache.Get(ctx, "handover:"+token)
+	return err == nil && subtle.ConstantTimeCompare([]byte(lent), []byte(sessionID)) == 1
+}
+
+var handoverPoll = 250 * time.Millisecond
+
+// closeAfterHandover ends the connection once the person has given the browser back.
+func (p *Proxy) closeAfterHandover(sessionID, token string, closeAll func(), done <-chan struct{}) {
+	ticker := time.NewTicker(handoverPoll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+			if !p.handoverOpen(context.Background(), sessionID, token) {
+				closeAll()
+				return
+			}
+		}
+	}
 }
 
 // dialContainer forwards the client's query string — capability negotiation rides the handshake.

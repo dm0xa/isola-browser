@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useIsolaStream } from '../hooks/useIsolaStream';
+import { useLinkStream } from '../hooks/useLinkStream';
 import { AudioToggleButton } from '../components/AudioToggleButton';
 import { IsolaLogo, ISOLA_LOGO_KEYFRAMES } from '../components/IsolaLogo';
 import { LoadingOverlay } from '../components/LoadingOverlay';
@@ -21,14 +21,11 @@ export default function SharePage() {
   const [status, setStatus] = useState<string>('loading');
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [remainingSec, setRemainingSec] = useState(0);
-  const [connectGen, setConnectGen] = useState(0);
-  const connectedRef = useRef(false);
+  const [sessionId, setSessionId] = useState<string | null>(null);
 
-  const isola = useIsolaStream();
-  const isolaRef = useRef(isola);
-  isolaRef.current = isola;
-
-  const sessionIdRef = useRef<string | null>(null);
+  const isola = useLinkStream(
+    canvasRef, status === 'running' ? sessionId : null, `share_token=${encodeURIComponent(token ?? '')}`, true,
+  );
 
   useEffect(() => {
     if (!token) return;
@@ -38,7 +35,7 @@ export default function SharePage() {
         return r.json();
       })
       .then((data) => {
-        sessionIdRef.current = data.id;
+        setSessionId(data.id);
         if (data.expires_at) {
           setExpiresAt(new Date(data.expires_at).getTime());
         }
@@ -50,38 +47,8 @@ export default function SharePage() {
   }, [token, navigate]);
 
   useEffect(() => {
-    if (status !== 'running' || !token || !sessionIdRef.current) return;
-    const el = canvasRef.current;
-    if (!el || connectedRef.current) return;
-
-    connectedRef.current = true;
-    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    const baseUrl = `${protocol}://${window.location.host}/ws/${sessionIdRef.current}`;
-    const streamWsUrl = `${baseUrl}?share_token=${encodeURIComponent(token)}&channel=isola`;
-    const inputWsUrl = `${baseUrl}?share_token=${encodeURIComponent(token)}&channel=input`;
-    isolaRef.current.connect(streamWsUrl, inputWsUrl, el, true, undefined, sessionIdRef.current || undefined);
-
-    return () => {
-      if (connectedRef.current) {
-        isolaRef.current.disconnect();
-        connectedRef.current = false;
-      }
-    };
-  }, [status, token, connectGen]);
-
-  // The stream hook gives up after a few quick retries; a share viewer has no
-  // other recovery, so start over. The 10s share poll ends this once the link dies.
-  const streamError = isola.error;
-  useEffect(() => {
-    if (status !== 'running' || !streamError) return;
-    if (streamError === 'Session is no longer available') {
-      setStatus('error');
-      return;
-    }
-    if (streamError !== 'Connection lost after max reconnect attempts') return;
-    const t = setTimeout(() => setConnectGen((g) => g + 1), 3000);
-    return () => clearTimeout(t);
-  }, [status, streamError]);
+    if (isola.ended) setStatus('error');
+  }, [isola.ended]);
 
   useEffect(() => {
     if (!token) return;
@@ -170,9 +137,9 @@ export default function SharePage() {
           <span className={`text-xs font-mono ${timerColor}`}>
             {remainingSec > 0 ? formatTime(remainingSec) : '...'}
           </span>
-          {(isola.reconnecting || streamError) && (
+          {isola.trouble && (
             <span className="text-xs text-yellow-600 dark:text-yellow-400 font-mono animate-pulse">
-              {streamError && streamError !== 'Connection lost after max reconnect attempts' ? streamError : 'Reconnecting...'}
+              {isola.trouble}
             </span>
           )}
           <span className={`w-1.5 h-1.5 rounded-full ${isola.connected ? 'bg-green-500' : isola.reconnecting ? 'bg-yellow-500 animate-pulse' : 'bg-yellow-500'}`} />
@@ -216,7 +183,7 @@ export default function SharePage() {
       `}</style>
 
       {!isola.firstFrame && (
-        <LoadingOverlay status="running" isReconnecting={isola.reconnecting || !!streamError} phases="connect" />
+        <LoadingOverlay status="running" isReconnecting={!!isola.trouble} phases="connect" />
       )}
     </div>
   );

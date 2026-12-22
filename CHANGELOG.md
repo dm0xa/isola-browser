@@ -21,6 +21,10 @@ publishes the section matching the tag.
   (`x`, `y`) for maps and canvases.
 - MCP `session_time` reports how long a session has left and can extend it;
   `create_session` reports it too.
+- MCP `request_human` and `wait_for_human` hand the browser to a person for one
+  step, such as signing in. The person gets a link with the instruction and the
+  live page; the agent is locked out until they press Done. Needs everyday mode
+  with `allowed_sites`.
 - MCP `click`, `hover`, `press_key` and `fill_form` say what the action did: tabs
   that opened, alerts and dialogs that appeared, addresses that were blocked, or
   that nothing changed. Like `read_page`, `fill_form` and `hover`, this needs
