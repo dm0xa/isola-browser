@@ -73,7 +73,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.26.10'
+          go-version: '1.26.12'
           # Two Go modules live in this repo. Without both paths the module
           # cache is not restored and every run re-downloads from scratch.
           cache-dependency-path: |
@@ -188,7 +188,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.26.10'
+          go-version: '1.26.12'
           cache-dependency-path: browsers/isola-streamer/go.sum
 
       - uses: docker/setup-buildx-action@v4
