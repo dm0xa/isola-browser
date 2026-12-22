@@ -125,13 +125,14 @@ type getLinksParams struct {
 
 type clickParams struct {
 	SessionID string `json:"session_id"`
-	Ref       string `json:"ref" jsonschema:"Element ref from the latest snapshot"`
+	Ref       string `json:"ref" jsonschema:"Element ref from a snapshot"`
 }
 
 type typeParams struct {
 	SessionID string `json:"session_id"`
 	Text      string `json:"text"`
-	Ref       string `json:"ref,omitempty" jsonschema:"Optional element ref to focus before typing"`
+	Ref       string `json:"ref,omitempty" jsonschema:"Element ref to type into; its current content is replaced. Omit to insert at the cursor of the focused field"`
+	Append    bool   `json:"append,omitempty" jsonschema:"With ref: add to the end of the field instead of replacing its content"`
 }
 
 type screenshotParams struct {
@@ -296,14 +297,36 @@ func (s *Service) toolType(ctx context.Context, _ *mcp.CallToolRequest, p *typeP
 	if err := s.ensureSession(ctx, p.SessionID); err != nil {
 		return nil, nil, err
 	}
-	payload := map[string]string{"text": p.Text}
+	payload := map[string]any{"text": p.Text}
 	if p.Ref != "" {
 		payload["ref"] = p.Ref
+		payload["append"] = p.Append
 	}
-	if _, _, err := s.streamerPOST(ctx, p.SessionID, "/type", payload); err != nil {
+	body, _, err := s.streamerPOST(ctx, p.SessionID, "/type", payload)
+	if err != nil {
 		return nil, nil, refError(err, p.Ref)
 	}
-	return textResult("typed; use press_key Enter to submit")
+	return textResult("typed" + describeField(body) + "; use press_key Enter to submit")
+}
+
+// describeField says what the field holds after typing, so a rejected or
+// reformatted value is visible without another snapshot. Empty when the
+// streamer could not read the field.
+func describeField(body []byte) string {
+	var res struct {
+		Field *struct {
+			Value  string `json:"value"`
+			Hidden bool   `json:"hidden"`
+			Length int    `json:"length"`
+		} `json:"field"`
+	}
+	if json.Unmarshal(body, &res) != nil || res.Field == nil {
+		return ""
+	}
+	if res.Field.Hidden {
+		return fmt.Sprintf("; the password field now holds %d characters", res.Field.Length)
+	}
+	return fmt.Sprintf("; the field now holds %q (%d characters)", res.Field.Value, res.Field.Length)
 }
 
 func (s *Service) toolInspectSession(ctx context.Context, _ *mcp.CallToolRequest, p *sessionIDParams) (*mcp.CallToolResult, any, error) {
@@ -335,9 +358,13 @@ func buildInspectSummary(snapBody, netBody []byte) map[string]any {
 			Role string `json:"role"`
 			Name string `json:"name"`
 		} `json:"nodes"`
+		Total *int `json:"total"`
 	}
 	if json.Unmarshal(snapBody, &snap) == nil {
 		summary["nodes"] = len(snap.Nodes)
+		if snap.Total != nil {
+			summary["nodes"] = *snap.Total
+		}
 		for _, n := range snap.Nodes {
 			if n.Role == "RootWebArea" && n.Name != "" {
 				summary["page_title"] = n.Name
@@ -665,6 +692,9 @@ func (s *Service) runningSession(ctx context.Context, sessionID string) (*models
 	if sess.Status != models.SessionStatusRunning {
 		return nil, fmt.Errorf("session is not running (status=%s)", sess.Status)
 	}
+	// A tool call is activity: an agent works without a viewer attached, and the
+	// idle reaper must not end the session under it.
+	_ = s.deps.Store.UpdateLastActivity(ctx, id)
 	return sess, nil
 }
 
@@ -703,7 +733,7 @@ func registerTools(server *mcp.Server, svc *Service) {
 	}, svc.toolInspectSession)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "snapshot",
-		Description: "The page's elements as compact lines 'e12 link \"Docs\"'. Use the refs with click, type, press_key and scroll; refs are only valid until the page changes. On big pages pass interactive_only=true and/or contains='text'.",
+		Description: "The page's elements as compact lines 'e12 link \"Docs\"'. Use the refs with click, type, press_key and scroll; a ref stays valid while its element is on the page. Long pages end with the offset of the next part; narrow them with interactive_only=true and/or contains='text'.",
 		Annotations: readOnly,
 	}, svc.toolSnapshot)
 	mcp.AddTool(server, &mcp.Tool{
@@ -713,12 +743,12 @@ func registerTools(server *mcp.Server, svc *Service) {
 	}, svc.toolScreenshot)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "click",
-		Description: "Click an element by ref from the latest snapshot. Answers with the page url and title after the click.",
+		Description: "Scroll an element into view and click it, by ref from a snapshot. Fails, without clicking, when something covers it. Answers with the page url and title after the click.",
 		Annotations: action,
 	}, svc.toolClick)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "type",
-		Description: "Type text into the focused element, or into ref after clicking it. Does not submit: follow with press_key Enter.",
+		Description: "Type text into ref, replacing what the field holds (append=true adds to it), or at the cursor when ref is omitted. Answers with the field's new value. Does not submit: follow with press_key Enter.",
 		Annotations: action,
 	}, svc.toolType)
 	mcp.AddTool(server, &mcp.Tool{

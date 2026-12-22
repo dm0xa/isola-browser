@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,8 +16,9 @@ import (
 // serverInstructions is sent to every MCP client at initialize. Agents read it
 // before choosing tools, so it carries the workflow that saves round trips.
 const serverInstructions = `isola runs a disposable, isolated browser per session.
-Workflow: create_session(url) -> snapshot -> act with click / type / press_key / scroll using the refs from the latest snapshot -> wait_for(text or network_idle_ms) when the page changes -> snapshot again.
-Refs (e12) belong to one snapshot; after navigation or a page change, take a new snapshot before using refs.
+Workflow: create_session(url) -> snapshot -> act with click / type / press_key / scroll using its refs -> wait_for(text or network_idle_ms) when the page changes -> snapshot again.
+A ref (e12) names one element for as long as it stays on the page. After navigation, or when a ref is refused, take a new snapshot.
+Long pages come in parts: follow the offset in the last line of a snapshot, or narrow it.
 Action tools answer with the page url and title, so a separate check is rarely needed.
 Prefer snapshot(interactive_only=true, contains=...) on large pages; use screenshot only when the visual layout matters.
 Use tabs(action=list) when a click may have opened a new tab. Always close_session when done.
@@ -76,7 +79,7 @@ func (s *Service) actionResult(ctx context.Context, sessionID, what string) (*mc
 // refError turns the streamer's terse "unknown ref" into the step that fixes it.
 func refError(err error, ref string) error {
 	if err != nil && strings.Contains(err.Error(), "unknown ref") {
-		return fmt.Errorf("ref %q is not on the current page (refs belong to one snapshot); call snapshot again and use a fresh ref", ref)
+		return fmt.Errorf("ref %q is not on the current page (it may have changed or navigated); call snapshot again and use a fresh ref", ref)
 	}
 	return err
 }
@@ -87,7 +90,8 @@ type snapshotParams struct {
 	SessionID       string `json:"session_id"`
 	InteractiveOnly bool   `json:"interactive_only,omitempty" jsonschema:"Only elements an agent can act on: links, buttons, inputs, checkboxes, tabs, menu items"`
 	Contains        string `json:"contains,omitempty" jsonschema:"Only elements whose name or value contains this text (case-insensitive)"`
-	Limit           int    `json:"limit,omitempty" jsonschema:"Max elements (default 150)"`
+	Limit           int    `json:"limit,omitempty" jsonschema:"Max elements (default 150, max 1000)"`
+	Offset          int    `json:"offset,omitempty" jsonschema:"Skip this many matching elements, to read the next page of a long answer"`
 	Format          string `json:"format,omitempty" jsonschema:"text (default: one compact line per element) or json (with coordinates)"`
 }
 
@@ -109,34 +113,54 @@ var interactiveRoles = map[string]bool{
 	"option": true, "listbox": true, "treeitem": true,
 }
 
-// formatSnapshot filters the streamer's nodes and renders them. The text form
+const (
+	snapshotDefaultLimit = 150
+	snapshotMaxLimit     = 1000
+)
+
+func (p snapshotParams) limit() int {
+	if p.Limit <= 0 {
+		return snapshotDefaultLimit
+	}
+	return min(p.Limit, snapshotMaxLimit)
+}
+
+// path asks the streamer to filter the whole tree and return one page of it.
+func (p snapshotParams) path() string {
+	q := url.Values{}
+	if p.InteractiveOnly {
+		q.Set("interactive_only", "1")
+	}
+	if c := strings.TrimSpace(p.Contains); c != "" {
+		q.Set("contains", c)
+	}
+	if p.Offset > 0 {
+		q.Set("offset", strconv.Itoa(p.Offset))
+	}
+	q.Set("limit", strconv.Itoa(p.limit()))
+	return "/snapshot?" + q.Encode()
+}
+
+// formatSnapshot renders one page of nodes. A sandbox image that predates paging
+// sends no total; its nodes are filtered here instead. The text form
 // ("e12 link "Docs"") is a fraction of the JSON's tokens: coordinates are
 // dropped because agents act by ref, never by position.
 func formatSnapshot(body []byte, p snapshotParams) (string, error) {
 	var snap struct {
 		Nodes []snapNode `json:"nodes"`
+		Total *int       `json:"total"`
 	}
 	if err := json.Unmarshal(body, &snap); err != nil {
 		return "", err
 	}
-	limit := p.Limit
-	if limit <= 0 {
-		limit = 150
+	kept, matched := snap.Nodes, 0
+	if snap.Total != nil {
+		matched = *snap.Total
+	} else {
+		kept, matched = filterNodes(snap.Nodes, p)
 	}
-	needle := strings.ToLower(strings.TrimSpace(p.Contains))
-	kept := make([]snapNode, 0, len(snap.Nodes))
-	matched := 0
-	for _, n := range snap.Nodes {
-		if p.InteractiveOnly && !interactiveRoles[n.Role] {
-			continue
-		}
-		if needle != "" && !strings.Contains(strings.ToLower(n.Name+" "+n.Value), needle) {
-			continue
-		}
-		matched++
-		if len(kept) < limit {
-			kept = append(kept, n)
-		}
+	if kept == nil {
+		kept = []snapNode{}
 	}
 	if p.Format == "json" {
 		b, err := json.Marshal(map[string]any{"nodes": kept, "total": matched})
@@ -153,13 +177,34 @@ func formatSnapshot(body []byte, p snapshotParams) (string, error) {
 		}
 		sb.WriteByte('\n')
 	}
-	if matched > len(kept) {
-		fmt.Fprintf(&sb, "... %d more; narrow with contains= or interactive_only=true, or raise limit\n", matched-len(kept))
+	if next := p.Offset + len(kept); matched > next && len(kept) > 0 {
+		fmt.Fprintf(&sb, "... %d more of %d; continue with offset=%d, or narrow with contains= or interactive_only=true\n", matched-next, matched, next)
+	} else if matched > 0 && len(kept) == 0 {
+		fmt.Fprintf(&sb, "no elements at offset %d; %d match in all\n", p.Offset, matched)
 	}
 	if matched == 0 {
 		sb.WriteString("no matching elements\n")
 	}
 	return sb.String(), nil
+}
+
+func filterNodes(nodes []snapNode, p snapshotParams) ([]snapNode, int) {
+	needle := strings.ToLower(strings.TrimSpace(p.Contains))
+	var kept []snapNode
+	matched := 0
+	for _, n := range nodes {
+		if p.InteractiveOnly && !interactiveRoles[n.Role] {
+			continue
+		}
+		if needle != "" && !strings.Contains(strings.ToLower(n.Name+" "+n.Value), needle) {
+			continue
+		}
+		if matched >= p.Offset && len(kept) < p.limit() {
+			kept = append(kept, n)
+		}
+		matched++
+	}
+	return kept, matched
 }
 
 func (s *Service) toolSnapshot(ctx context.Context, _ *mcp.CallToolRequest, p *snapshotParams) (*mcp.CallToolResult, any, error) {
@@ -169,7 +214,10 @@ func (s *Service) toolSnapshot(ctx context.Context, _ *mcp.CallToolRequest, p *s
 	if err := s.ensureSession(ctx, p.SessionID); err != nil {
 		return nil, nil, err
 	}
-	body, _, err := s.streamerGET(ctx, p.SessionID, "/snapshot")
+	if p.Offset < 0 {
+		return nil, nil, fmt.Errorf("offset must not be negative")
+	}
+	body, _, err := s.streamerGET(ctx, p.SessionID, p.path())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -335,6 +383,15 @@ type waitForParams struct {
 
 const waitPollEvery = 300 * time.Millisecond
 
+// pageHasText searches every element on the page, not just one snapshot page.
+func (s *Service) pageHasText(ctx context.Context, sessionID, text string) (bool, error) {
+	body, _, err := s.streamerGET(ctx, sessionID, snapshotParams{Contains: text, Limit: 1}.path())
+	if err != nil {
+		return false, err
+	}
+	return snapshotHasText(body, text), nil
+}
+
 func snapshotHasText(body []byte, text string) bool {
 	var snap struct {
 		Nodes []snapNode `json:"nodes"`
@@ -342,7 +399,7 @@ func snapshotHasText(body []byte, text string) bool {
 	if json.Unmarshal(body, &snap) != nil {
 		return false
 	}
-	needle := strings.ToLower(text)
+	needle := strings.ToLower(strings.TrimSpace(text))
 	for _, n := range snap.Nodes {
 		if strings.Contains(strings.ToLower(n.Name+" "+n.Value), needle) {
 			return true
@@ -375,14 +432,13 @@ func (s *Service) toolWaitFor(ctx context.Context, _ *mcp.CallToolRequest, p *wa
 	for {
 		met := true
 		if p.Text != "" || p.TextGone != "" {
-			body, _, err := s.streamerGET(ctx, p.SessionID, "/snapshot")
-			if err != nil {
-				met = false
-			} else {
-				if p.Text != "" && !snapshotHasText(body, p.Text) {
+			if p.Text != "" {
+				if has, err := s.pageHasText(ctx, p.SessionID, p.Text); err != nil || !has {
 					met = false
 				}
-				if p.TextGone != "" && snapshotHasText(body, p.TextGone) {
+			}
+			if met && p.TextGone != "" {
+				if has, err := s.pageHasText(ctx, p.SessionID, p.TextGone); err != nil || has {
 					met = false
 				}
 			}

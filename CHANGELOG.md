@@ -8,6 +8,30 @@ publishes the section matching the tag.
 
 ### Changed
 
+- MCP `type` with a `ref` replaces what the field holds instead of adding to it;
+  pass `append: true` for the old behaviour. It answers with the field's new
+  value (only the length for a password).
+- MCP `click` and other tools that take a `ref` fail, without clicking, when
+  another element covers the target, and name what covers it.
+
+### Fixed
+
+- MCP tool calls count as session activity. A session driven only by an agent
+  was closed after `session.inactivity_min` (5 minutes) while still in use.
+- MCP `snapshot` covers the whole page. It stopped at the first 200 elements and
+  filtered only those, so `contains`, `interactive_only` and `wait_for` missed
+  anything further down. Long answers now give the `offset` of the next part.
+- MCP `click`, `type`, `press_key` and `scroll` bring the element into view
+  first. Clicking one below the fold reported success and did nothing.
+- MCP element refs stay on their element while it is on the page and are never
+  reused. `get_links` or `wait_for` could renumber them, so an older ref clicked
+  something else.
+- MCP `type` reports an error when the browser is not attached.
+
+The snapshot, click, ref and typing changes need the matching sandbox image.
+
+### Changed
+
 - MCP tool calls that take longer than 30 seconds send a keep-alive comment on
   the response stream every 30 seconds, so a proxy with an idle timeout is less
   likely to drop a slow `create_session`. This comes with the MCP Go SDK update

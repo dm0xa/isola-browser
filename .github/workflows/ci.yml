@@ -225,6 +225,15 @@ jobs:
           ISOLA_INPUT_E2E_RESOLUTION: 960x540
         run: go test -run TestSandboxTypingOnRealSite -v -count=1 -timeout 10m .
 
+      # The endpoints behind MCP snapshot, click and type: scrolling, hit testing
+      # and refs only mean something against a real layout.
+      - name: Agent loop in a real sandbox
+        working-directory: browsers/isola-streamer
+        env:
+          ISOLA_INPUT_E2E: '1'
+          ISOLA_INPUT_E2E_RESOLUTION: 960x540
+        run: go test -run TestSandboxAgentLoop -v -count=1 -timeout 10m .
+
       - name: Container inventory
         if: failure()
         run: docker ps -a

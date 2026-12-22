@@ -55,6 +55,9 @@ type CDPClient struct {
 	// attachedURL: video follows the active tab, input follows this binding —
 	// a stale binding is a live page whose mouse does nothing (see input_target.go).
 	attachedURL string
+	// attachedTarget is the debugger URL of that binding: unlike a page URL it is
+	// unique per tab.
+	attachedTarget string
 
 	lastMouseX float64
 	lastMouseY float64
@@ -371,6 +374,7 @@ func (c *CDPClient) connect() error {
 	c.connected = true
 	c.nextID = 1
 	c.attachedURL = targetURL
+	c.attachedTarget = wsURL
 	for id, ch := range c.pending {
 		close(ch)
 		delete(c.pending, id)

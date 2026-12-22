@@ -268,6 +268,14 @@ func (s *iframeState) close() {
 	}
 }
 
+// forgetHit drops the cached frame rectangle after the page was scrolled, so the
+// next press probes what is really under it.
+func (s *iframeState) forgetHit() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cache = iframeHit{}
+}
+
 func (c *CDPClient) iframeHasKeyFocus() bool {
 	c.frames.mu.Lock()
 	conn := c.frames.key

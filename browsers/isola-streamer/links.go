@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -79,16 +80,12 @@ func selectLinks(raw []rawLink, hostContains string, limit int) []linkOut {
 	return out
 }
 
-// backendIDToRef inverts the snapshot ref map (ref -> backendNodeId) so a DOM
-// node can be matched back to the ref snapshot/click use.
+// backendIDToRef copies the backendNodeId -> ref map so a DOM node can be matched
+// back to the ref snapshot/click use.
 func backendIDToRef() map[int64]string {
 	snapshotMu.Lock()
 	defer snapshotMu.Unlock()
-	rev := make(map[int64]string, len(snapshotRefs))
-	for ref, id := range snapshotRefs {
-		rev[id] = ref
-	}
-	return rev
+	return maps.Clone(snapshotIDs)
 }
 
 // attachLinkRefs fills linkOut.Ref from the snapshot refs, best-effort: links

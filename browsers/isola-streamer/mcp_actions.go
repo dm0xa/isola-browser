@@ -41,9 +41,9 @@ func mcpKeyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ref := strings.TrimSpace(body.Ref); ref != "" {
-		x, y, ok := resolveRefCenter(ref)
-		if !ok {
-			http.Error(w, "unknown ref", http.StatusBadRequest)
+		x, y, err := aimAtRef(ref)
+		if err != nil {
+			writeAimError(w, err)
 			return
 		}
 		clickAt(x, y)
@@ -79,9 +79,9 @@ func mcpScrollHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	x, y := viewportCenter()
 	if ref := strings.TrimSpace(body.Ref); ref != "" {
-		var ok bool
-		if x, y, ok = resolveRefCenter(ref); !ok {
-			http.Error(w, "unknown ref", http.StatusBadRequest)
+		var err error
+		if x, y, err = aimAtRef(ref); err != nil {
+			writeAimError(w, err)
 			return
 		}
 	}
