@@ -36,6 +36,31 @@ type tabState struct {
 	URL    string `json:"url"`
 	Title  string `json:"title"`
 	Active bool   `json:"active"`
+	// LoadError is why the tab's page did not load; LoadErrors counts failures.
+	LoadError  string `json:"load_error,omitempty"`
+	LoadErrors int    `json:"load_errors,omitempty"`
+}
+
+// failure says that the tab's page did not load and why, or is empty.
+func (t tabState) failure() string {
+	if t.LoadError == "" {
+		return ""
+	}
+	if strings.HasPrefix(t.LoadError, "ERR_CERT_") {
+		return t.LoadError + " (the site's certificate is not trusted; everyday sessions do not open such pages)"
+	}
+	return t.LoadError
+}
+
+// loadFailure reports the active tab's failure and how many it has had.
+func (s *Service) loadFailure(ctx context.Context, sessionID string) (string, int) {
+	tabs, _ := s.listTabs(ctx, sessionID)
+	for _, t := range tabs {
+		if t.Active {
+			return t.failure(), t.LoadErrors
+		}
+	}
+	return "", 0
 }
 
 // pageState is the active tab's url and title, for the one-line answer every
@@ -47,6 +72,9 @@ func (s *Service) pageState(ctx context.Context, sessionID string) string {
 	}
 	for _, t := range tabs {
 		if t.Active {
+			if why := t.failure(); why != "" {
+				return fmt.Sprintf("%s, which did not load: %s", t.URL, why)
+			}
 			if t.Title != "" {
 				// Quoted: a page controls its title and could otherwise
 				// imitate tool output ("; now at https://bank/").
@@ -87,6 +115,11 @@ type actionEffect struct {
 	Appeared []string   `json:"appeared"`
 	Opened   []tabState `json:"opened"`
 	Blocked  []string   `json:"blocked"`
+	Events   []struct {
+		Kind     string `json:"kind"`
+		Text     string `json:"text"`
+		Accepted bool   `json:"accepted"`
+	} `json:"events"`
 }
 
 // String is the part of an action's answer after what was done. Everything a
@@ -102,6 +135,22 @@ func (e actionEffect) String() string {
 	}
 	for _, u := range e.Blocked {
 		fmt.Fprintf(&sb, "; blocked: this session may not open %q", u)
+	}
+	for _, ev := range e.Events {
+		switch ev.Kind {
+		case "confirm":
+			answer := "no, the only answer a session gives"
+			if ev.Accepted {
+				answer = "yes"
+			}
+			fmt.Fprintf(&sb, "; the page asked to confirm %q; the answer was %s", ev.Text, answer)
+		case "prompt":
+			fmt.Fprintf(&sb, "; the page asked for text with %q and got none", ev.Text)
+		case "download":
+			fmt.Fprintf(&sb, "; the page offered the file %q; a session cannot hand over downloads", ev.Text)
+		default:
+			fmt.Fprintf(&sb, "; alert: %q", ev.Text)
+		}
 	}
 	for _, text := range e.Appeared {
 		fmt.Fprintf(&sb, "; appeared: %q", text)
@@ -142,6 +191,7 @@ type snapNode struct {
 	Role  string `json:"role"`
 	Name  string `json:"name,omitempty"`
 	Value string `json:"value,omitempty"`
+	State string `json:"state,omitempty"`
 	X     int    `json:"x"`
 	Y     int    `json:"y"`
 	W     int    `json:"w"`
@@ -155,6 +205,8 @@ var interactiveRoles = map[string]bool{
 	"option": true, "listbox": true, "treeitem": true,
 	"Date": true, "DateTime": true, "InputTime": true, "ColorWell": true,
 }
+
+const noElements = "no matching elements\n"
 
 const (
 	snapshotDefaultLimit = 150
@@ -218,6 +270,9 @@ func formatSnapshot(body []byte, p snapshotParams) (string, error) {
 		if n.Value != "" {
 			fmt.Fprintf(&sb, " value=%q", n.Value)
 		}
+		if n.State != "" {
+			fmt.Fprintf(&sb, " (%s)", n.State)
+		}
 		sb.WriteByte('\n')
 	}
 	if next := p.Offset + len(kept); matched > next && len(kept) > 0 {
@@ -226,7 +281,7 @@ func formatSnapshot(body []byte, p snapshotParams) (string, error) {
 		fmt.Fprintf(&sb, "no elements at offset %d; %d match in all\n", p.Offset, matched)
 	}
 	if matched == 0 {
-		sb.WriteString("no matching elements\n")
+		sb.WriteString(noElements)
 	}
 	return sb.String(), nil
 }
@@ -267,6 +322,11 @@ func (s *Service) toolSnapshot(ctx context.Context, _ *mcp.CallToolRequest, p *s
 	out, err := formatSnapshot(body, *p)
 	if err != nil {
 		return nil, nil, err
+	}
+	if out == noElements {
+		if why, _ := s.loadFailure(ctx, p.SessionID); why != "" {
+			return textResult("the page did not load: " + why)
+		}
 	}
 	return textResult(out)
 }
@@ -406,6 +466,10 @@ func (s *Service) toolTabs(ctx context.Context, _ *mcp.CallToolRequest, p *tabsP
 		mark := " "
 		if t.Active {
 			mark = "*"
+		}
+		if why := t.failure(); why != "" {
+			fmt.Fprintf(&sb, "%s %d %s did not load: %s\n", mark, t.ID, t.URL, why)
+			continue
 		}
 		fmt.Fprintf(&sb, "%s %d %s %q\n", mark, t.ID, t.URL, t.Title)
 	}

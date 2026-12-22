@@ -48,14 +48,14 @@ func TestPageTextQuery(t *testing.T) {
 }
 
 func TestBlockedAddressesReachTheReport(t *testing.T) {
-	_, seq := blockedSince(0)
+	_, _, seq := pageEventsSince(0)
 	noteBlocked("https://a.test/")
 	noteBlocked("https://a.test/") // Electron reports one click through two events
 	noteBlocked("https://b.test/")
-	if got, _ := blockedSince(seq); strings.Join(got, " ") != "https://a.test/ https://b.test/" {
+	if got, _, _ := pageEventsSince(seq); strings.Join(got, " ") != "https://a.test/ https://b.test/" {
 		t.Errorf("blocked = %v", got)
 	}
-	if _, latest := blockedSince(seq); latest != seq+3 {
+	if _, _, latest := pageEventsSince(seq); latest != seq+3 {
 		t.Errorf("latest = %d", latest)
 	}
 }

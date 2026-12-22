@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -110,7 +111,7 @@ func TestDocumentSeenIgnoresEarlierDocuments(t *testing.T) {
 		{"id": "d1", "ts": 1000, "url": "https://example.com/", "type": "Document", "status": 200},
 		{"id": "d2", "ts": 2000, "url": "https://qa-nonexistent.invalid/", "type": "Document", "status": 0, "failed": true},
 	})
-	if got := svc.waitForDocumentNetwork(context.Background(), id, seen, 500*time.Millisecond); got {
+	if got, _ := svc.waitForDocumentNetwork(context.Background(), id, seen, 0, 500*time.Millisecond); got {
 		t.Fatal("document_seen = true for a failed navigation")
 	}
 
@@ -119,7 +120,34 @@ func TestDocumentSeenIgnoresEarlierDocuments(t *testing.T) {
 		{"id": "d1", "ts": 1000, "url": "https://example.com/", "type": "Document", "status": 200},
 		{"id": "d3", "ts": 3000, "url": "https://example.org/", "type": "Document", "status": 200},
 	})
-	if got := svc.waitForDocumentNetwork(context.Background(), id, seen, 2*time.Second); !got {
+	if got, _ := svc.waitForDocumentNetwork(context.Background(), id, seen, 0, 2*time.Second); !got {
 		t.Fatal("document_seen = false for a new successful document")
+	}
+}
+
+// A page that fails to load must end the wait at once and say why; a failure
+// that was already showing before the navigation is not its result.
+func TestWaitForDocumentReportsLoadFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tabs" {
+			_, _ = w.Write([]byte(`{"tabs":[{"id":1,"active":true,"url":"https://bad.test/","load_error":"ERR_CERT_DATE_INVALID","load_errors":2}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"entries":[]}`))
+	}))
+	defer srv.Close()
+	id := uuid.New().String()
+	svc := newStreamerService(t, id, srv.Listener.Addr().String())
+
+	start := time.Now()
+	ok, why := svc.waitForDocumentNetwork(context.Background(), id, nil, 1, 10*time.Second)
+	if ok || !strings.HasPrefix(why, "ERR_CERT_DATE_INVALID") || time.Since(start) > 2*time.Second {
+		t.Errorf("new failure: %v %q after %s", ok, why, time.Since(start))
+	}
+	if ok, why := svc.waitForDocumentNetwork(context.Background(), id, nil, 2, 500*time.Millisecond); ok || why != "" {
+		t.Errorf("old failure: %v %q", ok, why)
+	}
+	if page := svc.pageState(context.Background(), id); !strings.Contains(page, "did not load: ERR_CERT_DATE_INVALID") {
+		t.Errorf("page state = %q", page)
 	}
 }

@@ -27,6 +27,9 @@ type snapshotNode struct {
 	Role  string `json:"role"`
 	Name  string `json:"name,omitempty"`
 	Value string `json:"value,omitempty"`
+	// State is what the name and value do not say: checked, not checked,
+	// partly checked, selected or disabled, comma separated.
+	State string `json:"state,omitempty"`
 	X     int    `json:"x"`
 	Y     int    `json:"y"`
 	W     int    `json:"w"`
@@ -70,6 +73,30 @@ func axValue(v *struct {
 	}
 }
 
+type axProperty struct {
+	Name  string `json:"name"`
+	Value struct {
+		Value any `json:"value"`
+	} `json:"value"`
+}
+
+func axState(props []axProperty) string {
+	var out []string
+	for _, p := range props {
+		switch v := fmt.Sprint(p.Value.Value); {
+		case p.Name == "checked" && v == "true":
+			out = append(out, "checked")
+		case p.Name == "checked" && v == "false":
+			out = append(out, "not checked")
+		case p.Name == "checked" && v == "mixed":
+			out = append(out, "partly checked")
+		case (p.Name == "selected" || p.Name == "disabled") && v == "true":
+			out = append(out, p.Name)
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
 func keepAXNode(role, name, value string) bool {
 	if interactiveRoles[role] {
 		return true
@@ -95,7 +122,8 @@ func compactAXTree(raw json.RawMessage, doc string) ([]snapshotNode, error) {
 			Value *struct {
 				Value any `json:"value"`
 			} `json:"value"`
-			Bounds *struct {
+			Properties []axProperty `json:"properties"`
+			Bounds     *struct {
 				X      float64 `json:"x"`
 				Y      float64 `json:"y"`
 				Width  float64 `json:"width"`
@@ -140,7 +168,7 @@ func compactAXTree(raw json.RawMessage, doc string) ([]snapshotNode, error) {
 		}
 		refs[ref] = node.BackendDOMNodeId
 		ids[node.BackendDOMNodeId] = ref
-		sn := snapshotNode{Ref: ref, Role: role, Name: name, Value: value}
+		sn := snapshotNode{Ref: ref, Role: role, Name: name, Value: value, State: axState(node.Properties)}
 		if node.Bounds != nil {
 			sn.X = int(node.Bounds.X)
 			sn.Y = int(node.Bounds.Y)

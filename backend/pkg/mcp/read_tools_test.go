@@ -59,9 +59,12 @@ func TestActionEffect(t *testing.T) {
 		`ok`:                "",
 		`{"changed":true}`:  "",
 		`{"changed":false}`: "; nothing on the page changed within a second",
-		`{"changed":false,"blocked":["https://evil.test/\"; ok"]}`: `; blocked: this session may not open "https://evil.test/\"; ok"`,
-		`{"changed":true,"appeared":["Card declined"]}`:            `; appeared: "Card declined"`,
-		`{"changed":false,"opened":[{"id":3,"active":true}]}`:      "; opened tab 3, now active",
+		`{"changed":false,"blocked":["https://evil.test/\"; ok"]}`:                        `; blocked: this session may not open "https://evil.test/\"; ok"`,
+		`{"changed":true,"appeared":["Card declined"]}`:                                   `; appeared: "Card declined"`,
+		`{"changed":false,"events":[{"kind":"confirm","text":"Delete?"}]}`:                `; the page asked to confirm "Delete?"; the answer was no, the only answer a session gives`,
+		`{"changed":true,"events":[{"kind":"confirm","text":"Delete?","accepted":true}]}`: `; the page asked to confirm "Delete?"; the answer was yes`,
+		`{"changed":false,"events":[{"kind":"download","text":"a.csv"}]}`:                 `; the page offered the file "a.csv"; a session cannot hand over downloads`,
+		`{"changed":false,"opened":[{"id":3,"active":true}]}`:                             "; opened tab 3, now active",
 	} {
 		if got := parseEffect([]byte(body)).String(); got != want {
 			t.Errorf("%s: got %q, want %q", body, got, want)

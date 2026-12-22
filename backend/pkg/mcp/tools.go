@@ -208,7 +208,7 @@ func (s *Service) toolCreateSession(ctx context.Context, _ *mcp.CallToolRequest,
 		waitReady = *p.WaitReady
 	}
 	automationReady := false
-	documentSeen := false
+	documentSeen, loadError := false, ""
 	if waitReady {
 		if err := s.waitAutomationReady(ctx, resp.ID); err != nil {
 			return nil, nil, err
@@ -219,7 +219,7 @@ func (s *Service) toolCreateSession(ctx context.Context, _ *mcp.CallToolRequest,
 			waitDoc = *p.WaitDocument
 		}
 		if waitDoc {
-			documentSeen = s.waitForDocumentNetwork(ctx, resp.ID, nil, 25*time.Second)
+			documentSeen, loadError = s.waitForDocumentNetwork(ctx, resp.ID, nil, 0, 25*time.Second)
 		}
 	}
 	result := map[string]any{
@@ -228,6 +228,9 @@ func (s *Service) toolCreateSession(ctx context.Context, _ *mcp.CallToolRequest,
 		"tor_enabled":      p.Tor,
 		"automation_ready": automationReady,
 		"document_seen":    documentSeen,
+	}
+	if loadError != "" {
+		result["load_error"] = loadError
 	}
 	if left, err := s.sessionTime(ctx, resp.ID); err == nil {
 		result["time"] = left
@@ -276,6 +279,7 @@ func (s *Service) toolNavigate(ctx context.Context, _ *mcp.CallToolRequest, p *n
 	// mistaken for this navigation's result (a failed load whose entry has
 	// status 0 would otherwise report document_seen=true from history).
 	seen := s.snapshotNetworkKeys(ctx, p.SessionID)
+	_, failures := s.loadFailure(ctx, p.SessionID)
 	if err := s.navigateStreamer(ctx, p.SessionID, p.URL); err != nil {
 		return nil, nil, err
 	}
@@ -285,7 +289,11 @@ func (s *Service) toolNavigate(ctx context.Context, _ *mcp.CallToolRequest, p *n
 	}
 	result := map[string]any{"status": "ok", "url": strings.TrimSpace(p.URL)}
 	if waitDoc {
-		result["document_seen"] = s.waitForDocumentNetwork(ctx, p.SessionID, seen, 25*time.Second)
+		documentSeen, loadError := s.waitForDocumentNetwork(ctx, p.SessionID, seen, failures, 25*time.Second)
+		result["document_seen"] = documentSeen
+		if loadError != "" {
+			result["status"], result["load_error"] = "failed", loadError
+		}
 		if inspect, err := s.inspectSummary(ctx, p.SessionID, false); err == nil {
 			result["inspect"] = inspect
 		}

@@ -149,7 +149,7 @@ When the page may be malicious, which is the point of using isola:
 | Tool | Arguments | Returns |
 |---|---|---|
 | `inspect_session` | `session_id` | short `{page_title, nodes, network:{entry_count, documents:[{url,status,method}]}}`, plus `posture:{score,total,grade}` (newest page) and `trackers:{third_party_hosts,beacons,trackers}` when the streamer supports them |
-| `snapshot` | `session_id`; `interactive_only` (false), `contains` (text in name or value, case-insensitive), `limit` (150, max 1000), `offset` (0), `format` `text` (default) or `json` | one line per element: `e12 link "Docs"`, `e3 searchbox "Search" value="shoes"`. `format: "json"` returns `{nodes:[{ref, role, name, value, x, y, w, h}], total}` |
+| `snapshot` | `session_id`; `interactive_only` (false), `contains` (text in name or value, case-insensitive), `limit` (150, max 1000), `offset` (0), `format` `text` (default) or `json` | one line per element: `e12 link "Docs"`, `e3 searchbox "Search" value="shoes"`, `e4 checkbox "Terms" (not checked)`. `format: "json"` returns `{nodes:[{ref, role, name, value, state, x, y, w, h}], total}` |
 | `read_page` | `session_id`; `find`, `whole_page` (false), `offset`, `limit` (8000 characters, max 40000) | the visible text with `#` headings, `-` lists and table rows, main content only unless `whole_page` |
 | `get_links` | `session_id`; `limit` (200, max 1000), `host_contains` (matches the link URL) | `{url, title, count, links:[{href, text, ref}]}`. `href` is absolute; `ref` is included when the link can be matched to a snapshot node |
 | `screenshot` | `session_id`; `format` `png` (default) or `jpeg`, `quality` 1–100 (85) | image block + `{format, mime, width, height, bytes}` |
@@ -191,8 +191,12 @@ When the page may be malicious, which is the point of using isola:
   an error, never a silent no-op.
 - `click`, `hover`, `press_key` and `fill_form` say what they caused: `opened
   tab 3`, `appeared: "Card declined"` (an alert, dialog or validation message),
-  `blocked: ...` (an address this session may not open), or `nothing on the page
-  changed within a second`.
+  `blocked: ...` (an address this session may not open), a script dialog and the
+  answer it got (a confirm gets no), a file the page offered (it cannot be
+  handed over), or `nothing on the page changed within a second`.
+- `which did not load: ERR_...` or a `load_error` means the page failed, not that
+  it is empty. `ERR_CERT_...` in an everyday session is a certificate that is
+  not trusted: report it, do not retry in a hostile session.
 - `scroll` without `ref` scrolls at the middle of the page, so a fixed header
   does not swallow it. Content that loads as you scroll needs a `wait_for`
   before the next `snapshot`.

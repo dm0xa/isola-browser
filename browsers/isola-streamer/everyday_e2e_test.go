@@ -41,7 +41,7 @@ const serve = (req, res) => {
 	hits.push(req.headers.host + req.url);
 	if (req.url === '/away') { res.writeHead(302, { location: 'http://other.test:8080/landed' }); return res.end(); }
 	res.setHeader('content-type', 'text/html');
-	res.end('<a href="http://other.test:8080/link">elsewhere</a><form method=post action="http://other.test:8080/form"></form>');
+	res.end('<a href="http://other.test:8080/link">elsewhere</a><button onclick="confirm(\'Sure?\')">ask me</button><form method=post action="http://other.test:8080/form"></form>');
 };
 require('http').createServer(serve).listen(8080, '127.0.0.1');
 require('https').createServer({ key: process.env.KEY, cert: process.env.CERT }, serve).listen(8443, '127.0.0.1');`
@@ -89,6 +89,12 @@ func TestSandboxEverydayMode(t *testing.T) {
 			t.Errorf("click on a blocked link: %d %s", code, out)
 		}
 
+		code, out = agent.call(http.MethodPost, "/click", fmt.Sprintf(`{"ref":%q}`, agent.mustFind("ask me")))
+		rep = actionReport{}
+		if json.Unmarshal([]byte(out), &rep) != nil || len(rep.Events) != 1 || rep.Events[0] != (pageEvent{Kind: "confirm", Text: "Sure?"}) {
+			t.Errorf("click that opens a confirm: %d %s", code, out)
+		}
+
 		streamer := func(path, body string) func() {
 			return func() {
 				resp, err := http.Post(s.base+path, "application/json", strings.NewReader(body))
@@ -129,8 +135,12 @@ func TestSandboxEverydayMode(t *testing.T) {
 			}
 		}
 
+		// Only the reason tells an agent this from an empty page.
 		s.navigate(t, badCert)
 		time.Sleep(2 * time.Second)
+		if got := s.get(t, "/tabs"); !strings.Contains(got, `"load_error":"ERR_CERT_AUTHORITY_INVALID"`) {
+			t.Errorf("tabs after a refused certificate = %s", got)
+		}
 		s.open(t, start)
 		if got := s.hits(t); slices.Contains(got, "allowed.test:8443/cert") {
 			t.Error("a page with an untrusted certificate was requested")

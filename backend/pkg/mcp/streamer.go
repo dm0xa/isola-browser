@@ -272,12 +272,13 @@ func (s *Service) snapshotNetworkKeys(ctx context.Context, sessionID string) map
 // waitForDocumentNetwork polls until a *new* Document request appears in the
 // network log (status may be 403 on bot-protected sites — that still counts as
 // loaded). seen is the pre-navigation snapshot; nil means "any Document", which
-// is what a fresh session wants.
-func (s *Service) waitForDocumentNetwork(ctx context.Context, sessionID string, seen map[string]bool, maxWait time.Duration) bool {
+// is what a fresh session wants. It gives up as soon as the page fails to load
+// and returns why; failures is how many the tab had before this navigation.
+func (s *Service) waitForDocumentNetwork(ctx context.Context, sessionID string, seen map[string]bool, failures int, maxWait time.Duration) (bool, string) {
 	deadline := time.Now().Add(maxWait)
 	for time.Now().Before(deadline) {
 		if err := ctx.Err(); err != nil {
-			return false
+			return false, ""
 		}
 		body, code, err := s.streamerGET(ctx, sessionID, "/network")
 		if err == nil && code == http.StatusOK {
@@ -298,13 +299,16 @@ func (s *Service) waitForDocumentNetwork(ctx context.Context, sessionID string, 
 					if seen != nil && seen[networkEntryKey(e.ID, e.TS, e.URL)] {
 						continue
 					}
-					return true
+					return true, ""
 				}
 			}
 		}
+		if why, n := s.loadFailure(ctx, sessionID); why != "" && n != failures {
+			return false, why
+		}
 		time.Sleep(400 * time.Millisecond)
 	}
-	return false
+	return false, ""
 }
 
 // inspectSummary builds the compact page summary every entry point returns.
