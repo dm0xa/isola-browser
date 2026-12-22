@@ -74,6 +74,16 @@ func TestSandboxEverydayMode(t *testing.T) {
 		}
 		s.open(t, "http://sub.allowed.test:8080/sub")
 
+		// An agent's click is answered with what was blocked, not with silence.
+		// Before the steps below, which leave an empty tab in front.
+		s.open(t, start)
+		agent := agentClient{t: t, base: s.base}
+		var rep actionReport
+		code, out := agent.call(http.MethodPost, "/click", fmt.Sprintf(`{"ref":%q}`, agent.mustFind("elsewhere")))
+		if json.Unmarshal([]byte(out), &rep) != nil || !slices.Equal(rep.Blocked, []string{"http://other.test:8080/link"}) {
+			t.Errorf("click on a blocked link: %d %s", code, out)
+		}
+
 		streamer := func(path, body string) func() {
 			return func() {
 				resp, err := http.Post(s.base+path, "application/json", strings.NewReader(body))
@@ -112,15 +122,6 @@ func TestSandboxEverydayMode(t *testing.T) {
 			if !slices.Equal(got, step.saw) {
 				t.Errorf("%s: the server saw %v, want %v", step.name, got, step.saw)
 			}
-		}
-
-		// An agent's click is answered with what was blocked, not with silence.
-		s.open(t, start)
-		agent := agentClient{t: t, base: s.base}
-		var rep actionReport
-		code, out := agent.call(http.MethodPost, "/click", fmt.Sprintf(`{"ref":%q}`, agent.mustFind("elsewhere")))
-		if json.Unmarshal([]byte(out), &rep) != nil || !slices.Equal(rep.Blocked, []string{"http://other.test:8080/link"}) {
-			t.Errorf("click on a blocked link: %d %s", code, out)
 		}
 
 		s.navigate(t, badCert)
