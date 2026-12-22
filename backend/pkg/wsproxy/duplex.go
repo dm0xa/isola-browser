@@ -186,10 +186,11 @@ func proxyDuplex(
 
 const inputHeadBytes = 96
 
-var inputTypePattern = regexp.MustCompile(`"type"\s*:\s*"(mousedown|mouseup|mousewheel|chord|type|clipboard_set|clipboard_sync|select_all|tab_new|tab_switch|tab_close|tab_navigate|tab_back|tab_forward|tab_reload)"`)
+var inputTypePattern = regexp.MustCompile(`"type"\s*:\s*"(mousedown|mousewheel|chord|type|clipboard_set|clipboard_sync|select_all|tab_new|tab_switch|tab_close|tab_navigate|tab_back|tab_forward|tab_reload)"`)
 
 // isPersonInput reports whether a message uses the page. Moving the pointer does
-// not count: it also happens on the way to something else.
+// not count: it also happens on the way to something else. Neither does a mouse
+// release: the viewer also sends one for a click on its own toolbar.
 func isPersonInput(head []byte) bool { return inputTypePattern.Match(head) }
 
 // relayViewOnlyClient reads the view-only client's socket and forwards only

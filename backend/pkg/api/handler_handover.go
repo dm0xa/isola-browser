@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -20,7 +21,7 @@ import (
 
 // A handover lends a session to a person for one step an agent should not do
 // itself, such as a login or a captcha. The person gets a link. The first
-// browser to open it receives a key, and that key controls the page (and nothing
+// browser to open it registers a key, and that key controls the page (and nothing
 // else) while a request is open. The page may stay open afterwards: the agent's
 // next request then appears there without a new link.
 //
@@ -234,10 +235,17 @@ func respondHandoverError(w http.ResponseWriter, err error) {
 	respondError(w, status, err.Error())
 }
 
-// ClaimHandover gives the first browser that opens the link its key. The same
-// browser may repeat the call with its key; any other one is refused.
+var handoverKeyRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// ClaimHandover ties the link to the first browser that opens it. The browser
+// makes up the key itself, so it can repeat the call when an answer got lost;
+// any other key is refused.
 func (h *Handler) ClaimHandover(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx, key := r.Context(), r.Header.Get("X-Handover-Key")
+	if !handoverKeyRe.MatchString(key) {
+		respondError(w, http.StatusBadRequest, "invalid_handover_key")
+		return
+	}
 	h.handoverMu.Lock()
 	defer h.handoverMu.Unlock()
 	session, ho, err := h.linkedHandover(ctx, chi.URLParam(r, "token"))
@@ -247,10 +255,8 @@ func (h *Handler) ClaimHandover(w http.ResponseWriter, r *http.Request) {
 	}
 	sid := session.ID.String()
 	if ho.Key == "" {
-		if ho.Key, err = newHandoverToken(); err == nil {
-			err = h.saveHandover(ctx, sid, ho)
-		}
-		if err == nil {
+		ho.Key = key
+		if err = h.saveHandover(ctx, sid, ho); err == nil {
 			err = h.grantHandover(ctx, sid, ho)
 		}
 		if err != nil {
@@ -259,15 +265,13 @@ func (h *Handler) ClaimHandover(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Info().Str("event_type", "session.handover_opened").Str("session_id", sid).
 			Str("remote_addr", r.RemoteAddr).Msg("audit: handover link opened")
-	} else if !sameToken(ho.Key, r.Header.Get("X-Handover-Key")) {
+	} else if !sameToken(ho.Key, key) {
 		respondError(w, http.StatusConflict, "handover_claimed")
 		return
 	}
 	h.stamp(ctx, helpSeenKey(sid))
 	setSensitiveNoStore(w)
-	state := h.handoverState(ctx, session, ho)
-	state["key"] = ho.Key
-	respondJSON(w, http.StatusOK, state)
+	respondJSON(w, http.StatusOK, h.handoverState(ctx, session, ho))
 }
 
 // handoverState is what the person's page shows. version changes with it.

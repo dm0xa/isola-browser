@@ -87,6 +87,8 @@ Control messages and video share the same queue, so a `stream_reset` can never a
 | Video | `channel=isola` (default) | Binary video and audio, plus JSON control (`stream_init`, metrics, pong). |
 | Input | `channel=input` | JSON mouse, keyboard, clipboard and tab messages. |
 
+While a person solves a captcha for an agent ([`kind: check`](automation.md#handing-the-browser-to-a-person)), the relay opens the input socket with `/input?guard=password`. The streamer confirms with the response header `X-Isola-Guard: password`, drops `type`, `chord`, `clipboard_set` and `clipboard_sync` while a password, card or one-time-code field has the focus, and answers `{"type":"input_refused","reason":"password"}`. The relay refuses an image that does not confirm, and forwards only `ping` and `request_keyframe` on the video socket.
+
 They are separate so a large video message never delays a click. Authentication and the `host=1` flag are covered in [API → WebSocket](api.md#websocket).
 
 ### Relay lifecycle and limits

@@ -2064,6 +2064,8 @@ func errorMessageForCode(code string) string {
 		return "Failed to generate share token"
 	case "handover_closed":
 		return "This handover is finished or the link is invalid"
+	case "invalid_handover_key":
+		return "X-Handover-Key must be 32 hexadecimal characters"
 	case "handover_claimed":
 		return "This link is already open in another browser"
 	case "mcp_disabled":

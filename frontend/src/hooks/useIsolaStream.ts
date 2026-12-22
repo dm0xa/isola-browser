@@ -1452,6 +1452,8 @@ export function useIsolaStream(defaultTargetUrl?: string) {
         try { msg = JSON.parse(ev.data); } catch { return; }
         if (msg.type === 'selection' && typeof msg.text === 'string' && msg.text) {
           navigator.clipboard.writeText(msg.text).catch(() => {});
+        } else if (msg.type === 'input_refused') {
+          window.dispatchEvent(new CustomEvent('isola-input-refused'));
         } else if (msg.type === 'renderer_stall') {
           // A wedged renderer was replaced; surface it so the frozen frame is explained and self-healing.
           const stalled = msg.stalled === true;

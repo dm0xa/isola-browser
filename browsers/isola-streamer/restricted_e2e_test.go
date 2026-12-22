@@ -41,6 +41,7 @@ const serve = (req, res) => {
 	hits.push(req.headers.host + req.url);
 	if (req.url === '/away') { res.writeHead(302, { location: 'http://other.test:8080/landed' }); return res.end(); }
 	res.setHeader('content-type', 'text/html');
+	if (req.url === '/fields') return res.end('<style>body{margin:0}input{position:absolute;top:10px;width:200px;height:40px}</style><input id=text oninput="fetch(\'/typed-text\')" style="left:0"><input id=pw type=password oninput="fetch(\'/typed-pw\')" style="left:300px">');
 	res.end('<a href="http://other.test:8080/link">elsewhere</a><button onclick="confirm(\'Sure?\')">ask me</button><form method=post action="http://other.test:8080/form"></form>');
 };
 require('http').createServer(serve).listen(8080, '127.0.0.1');

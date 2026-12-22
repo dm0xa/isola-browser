@@ -7,7 +7,7 @@ import { getToolbarButtons, getPluginProviders, usePlugins } from '../plugins/re
 import { useTheme } from '../lib/ThemeContext';
 import { api } from '../lib/api';
 import { apiErrorStatus, apiErrorText } from '../lib/apiError';
-import { getCommit, getVersion, isCaptureEnabled, isIntelEnabled, isTimerEnabled } from '../lib/config';
+import { getCommit, getVersion, isCaptureEnabled, isIntelEnabled, isMcpEnabled, isTimerEnabled } from '../lib/config';
 import { fetchSessionIntel, type DocumentHeaders, type IntelFetch } from '../lib/intel';
 import { clearSessionToken, consumeSessionTokenFromUrl, getSessionToken, storeSessionToken } from '../lib/sessionToken';
 import { endLaunch, setLaunchStatus, useLaunchProgress } from '../lib/launchProgress';
@@ -18,6 +18,8 @@ import { getArchiveKey } from '../lib/captureApi';
 import { useIsolaMonitorEvents } from './viewer/useIsolaMonitorEvents';
 import { ViewerToolbar } from './viewer/ViewerToolbar';
 import { ViewerStreamShell } from './viewer/ViewerStreamShell';
+import { AgentBanner } from './viewer/AgentControl';
+import { useInvitedAgent } from '../hooks/useInvitedAgent';
 import { ViewerDebugOverlay } from './viewer/ViewerDebugOverlay';
 import { buildDebugInfo, copyTextToClipboard, formatDebugInfo } from './viewer/debugInfo';
 import { EMPTY_SESSION_PARAMS, mergeSessionParams, type SessionParams } from '../lib/sessionParams';
@@ -831,6 +833,9 @@ export default function ViewerPage() {
     }
   };
 
+  const canInvite = isMcpEnabled() && !viewOnly && !shadow;
+  const agent = useInvitedAgent(id, canInvite && status === 'running');
+
   const handleShare = async () => {
     try {
       const sessionToken = id ? getSessionToken(id) : '';
@@ -1073,6 +1078,7 @@ export default function ViewerPage() {
         notice={notice}
         onDismissNotice={() => setNotice(null)}
         handleShare={handleShare}
+        agent={canInvite ? agent : null}
         toolbarButtons={toolbarButtons}
         restarting={restarting}
         sessionTargetUrl={seedTargetUrl}
@@ -1080,6 +1086,7 @@ export default function ViewerPage() {
         handleEndSession={handleEndSession}
         onRecoverRenderer={() => isola.recoverRenderer()}
       />
+      {canInvite && <AgentBanner agent={agent} />}
       <ViewerStreamShell
         shellRef={shellRef}
         canvasRef={canvasRef}

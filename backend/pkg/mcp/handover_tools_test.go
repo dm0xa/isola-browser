@@ -65,16 +65,16 @@ func newHandoverFixture(t *testing.T, mode string, sites []string) handoverFixtu
 	return handoverFixture{&Service{deps: Deps{API: h, Store: mem, Cache: cache, Cfg: cfg}}, ctx, id.String(), srv}
 }
 
-// request asks for help and opens the link, like a person does. key is empty
-// when the page was still open and no link was given.
+const testKey = "0123456789abcdef0123456789abcdef"
+
+// request asks for help and opens the link, like a person does.
 func (f handoverFixture) request(t *testing.T) (token, key string) {
 	t.Helper()
 	token = f.ask(t, "")
-	code, body := f.call(t, http.MethodPost, token+"/claim", "", "")
-	if code != http.StatusOK {
+	if code, body := f.call(t, http.MethodPost, token+"/claim", testKey, ""); code != http.StatusOK {
 		t.Fatalf("claim: %d %v", code, body)
 	}
-	return token, body["key"].(string)
+	return token, testKey
 }
 
 // ask returns the token of the link, or "" when none was needed.
@@ -181,12 +181,15 @@ func TestHandoverPageIsReused(t *testing.T) {
 	if code, _ := f.call(t, http.MethodGet, token, "", ""); code != http.StatusConflict {
 		t.Errorf("reading without a key: %d", code)
 	}
-	_, claimed := f.call(t, http.MethodPost, token+"/claim", "", "")
-	key, _ := claimed["key"].(string)
+	if code, _ := f.call(t, http.MethodPost, token+"/claim", "short", ""); code != http.StatusBadRequest {
+		t.Errorf("a weak key: %d", code)
+	}
+	key := testKey
+	f.call(t, http.MethodPost, token+"/claim", key, "")
 	if grant, _ := f.svc.deps.Cache.Get(f.ctx, "handover:"+key); grant != f.id+"|2|" {
 		t.Errorf("grant = %q", grant)
 	}
-	if code, _ := f.call(t, http.MethodPost, token+"/claim", "", ""); code != http.StatusConflict {
+	if code, _ := f.call(t, http.MethodPost, token+"/claim", strings.Repeat("0", 32), ""); code != http.StatusConflict {
 		t.Errorf("a second browser got in: %d", code)
 	}
 	if code, _ := f.call(t, http.MethodPost, token+"/claim", key, ""); code != http.StatusOK {
@@ -245,8 +248,8 @@ func TestHandoverPageIsReused(t *testing.T) {
 func TestHandoverAgentGone(t *testing.T) {
 	f := newHandoverFixture(t, "", nil)
 	token := f.ask(t, "check")
-	_, claimed := f.call(t, http.MethodPost, token+"/claim", "", "")
-	key := claimed["key"].(string)
+	key := testKey
+	f.call(t, http.MethodPost, token+"/claim", key, "")
 	long := strconv.FormatInt(time.Now().Add(-2*time.Minute).UnixMilli(), 10)
 	_ = f.svc.deps.Cache.Set(f.ctx, "session:"+f.id+":agent_seen", long, time.Hour)
 	f.answer(t, token, key, `{"status":"done"}`)

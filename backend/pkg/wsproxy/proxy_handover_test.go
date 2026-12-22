@@ -130,7 +130,7 @@ func TestHandoverTokenControlsUntilFinished(t *testing.T) {
 func TestIsPersonInput(t *testing.T) {
 	for msg, want := range map[string]bool{
 		`{"type":"mousedown","button":"left"}`: true, `{"type":"type","text":"a"}`: true, `{"type":"chord","combo":"Enter"}`: true,
-		`{"type":"mousemove","x":1}`: false, `{"type":"ping","ts":1}`: false, `{"type":"get_selection"}`: false, `{"type":"set_bitrate"}`: false, "": false,
+		`{"type":"mousemove","x":1}`: false, `{"type":"mouseup","button":"left"}`: false, `{"type":"ping","ts":1}`: false, `{"type":"get_selection"}`: false, `{"type":"set_bitrate"}`: false, "": false,
 	} {
 		if isPersonInput([]byte(msg)) != want {
 			t.Errorf("%s: want %v", msg, want)
