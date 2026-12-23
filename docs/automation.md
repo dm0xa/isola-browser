@@ -42,8 +42,8 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 | `click`           | Scroll the element `ref` into view and click it, or click the point `x`, `y`. Fails without clicking if something covers the element. Answers with the page's url and title and [what changed](#what-an-action-reports). |
 | `hover`           | Move the pointer over a `ref` or a point without clicking. Answers like `click`. |
 | `fill_form`       | Set several fields in one call. Answers with what each field holds now, or why it could not be set. Does not submit. |
-| `type`            | Type text. With `ref`, replaces that field's content (`append: true` adds to it); without, inserts at the cursor. Answers with the field's new value, or only the length for a password. Does not submit; follow with `press_key Enter`. |
-| `press_key`       | Press a key or chord (`Enter`, `Tab`, `Escape`, `ArrowDown`, `PageDown`, `ctrl+a`, `shift+Tab`). Optional `ref` is clicked first. An unknown key is an error. |
+| `type`            | Type text. With `ref`, replaces that field's content (`append: true` adds to it); without, inserts at the cursor. Answers with the field's new value, or only the length for a password. Text is typed with key events, so date pickers and search suggestions react to it; line breaks, tabs and text over 200 characters are inserted and followed by the `End` key. Does not submit; follow with `press_key Enter`. |
+| `press_key`       | Press a key or chord (`Enter`, `Tab`, `Escape`, `ArrowDown`, `PageDown`, `ctrl+a`, `shift+Tab`). Optional `ref` is clicked first. An unknown key is an error. `click` and `press_key` take `accept_dialog` (and `prompt_text`) to answer OK to a `confirm` or `prompt` they raise. |
 | `scroll`          | Scroll the page, or the element `ref`, by `direction` (`down` default, `up`, `left`, `right`) and `amount` (600 pixels).                |
 | `wait_for`        | Wait until `text` appears, `text_gone` disappears and/or no new request starts for `network_idle_ms`. `timeout_ms` defaults to 10000 (max 60000). |
 | `history`         | `back`, `forward` or `reload` in the active tab. Answers with the new url and title.                                                    |
@@ -88,12 +88,14 @@ Every request must send `Authorization: Bearer <token>`. The server remembers wh
 
 #### What an action reports
 
+`snapshot` lists the elements inside frames that share the page's origin, and `click`, `type` and `fill_form` act on them. A frame from another site has no refs: use a screenshot and `click` with `x` and `y`.
+
 `click`, `hover`, `press_key` and `fill_form` watch the page for up to a second and add what they saw to the answer:
 
 - `opened tab 3, now active`: the action opened a tab.
 - `appeared: "Card declined"`: an alert, dialog or validation message that was not there before.
 - `blocked: this session may not open "https://..."`: the page tried to open an address outside the session's [allowed sites](api.md#restricted-mode), or one isola never opens.
-- `the page asked to confirm "Delete?"; the answer was no`: a script dialog. A session answers these itself, normally with no; alerts and prompts are reported too.
+- `the page asked to confirm "Delete?"; the answer was no`: a script dialog. A session answers these itself, with no; alerts and prompts are reported too. To answer OK, repeat the `click` or `press_key` with `accept_dialog: true`, and `prompt_text` for a prompt. It covers that one action. An agent should do so only for something the person asked for, and hand deleting, paying or sending to them with `request_human`.
 - `the page offered the file "report.pdf"`: a download. A session cannot hand the file over.
 - `now at https://..., which did not load: ERR_CERT_AUTHORITY_INVALID`: the page failed to load, and why.
 - `nothing on the page changed within a second`: the action may have had no effect, or the page is still waiting for its server; use `wait_for`.

@@ -188,7 +188,7 @@ When the page may be malicious, which is the point of using isola:
 | `hover` | like `click` | opens menus and tooltips without clicking |
 | `fill_form` | `session_id`, `fields`: `[{ref, value}]`; an option's label for a select, `true`/`false` for boxes, `YYYY-MM-DD` for dates | one line per field with what it holds now or why it failed; it does not submit |
 | `type` | `session_id`, `text`; optional `ref` of the field, `append` (false) | `typed; the field now holds "..."` — it does not submit |
-| `press_key` | `session_id`, `key`; optional `ref` to click first | `pressed Enter; now at <url> (<title>)` |
+| `press_key` | `session_id`, `key`; optional `ref` to click first; `accept_dialog`, `prompt_text` | `pressed Enter; now at <url> (<title>)` |
 | `scroll` | `session_id`; `direction` `down` (default) / `up` / `left` / `right`, `amount` in pixels (600, about one screen), `ref` to scroll inside a list or panel | `scrolled` |
 | `wait_for` | `session_id`; any of `text`, `text_gone`, `network_idle_ms`; `timeout_ms` (10000, max 60000) | `condition met after 420ms; now at <url> (<title>)`, or an error that says what was still missing |
 | `history` | `session_id`, `action` `back` / `forward` / `reload` | `back; now at <url> (<title>)` |
@@ -206,7 +206,8 @@ When the page may be malicious, which is the point of using isola:
 - `click`, `hover`, `press_key` and `fill_form` say what they caused: `opened
   tab 3`, `appeared: "Card declined"` (an alert, dialog or validation message),
   `blocked: ...` (an address this session may not open), a script dialog and the
-  answer it got (a confirm gets no), a file the page offered (it cannot be
+  answer it got (a confirm gets no, unless the `click` or `press_key` had
+  `accept_dialog: true`), a file the page offered (it cannot be
   handed over), or `nothing on the page changed within a second`.
 - `which did not load: ERR_...` or a `load_error` means the page failed, not that
   it is empty. `ERR_CERT_...` in a restricted session is a certificate that is

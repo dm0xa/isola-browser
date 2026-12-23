@@ -403,6 +403,28 @@ func TestLoadFromIntel(t *testing.T) {
 		}
 	})
 
+	t.Run("session ca_file is loaded apart from the recon one", func(t *testing.T) {
+		ca := filepath.Join(t.TempDir(), "ca.pem")
+		if err := os.WriteFile(ca, []byte("BROWSER-CA"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("ISOLA_SESSION_CA_FILE", ca)
+		cfg, err := LoadFrom(writeCfg(t, "server:\n  port: \"8080\"\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.SessionCAPEM != "BROWSER-CA" || cfg.IntelCAPEM != "" {
+			t.Fatalf("SessionCAPEM = %q, IntelCAPEM = %q", cfg.SessionCAPEM, cfg.IntelCAPEM)
+		}
+	})
+
+	t.Run("missing session ca_file is fatal", func(t *testing.T) {
+		t.Setenv("ISOLA_SESSION_CA_FILE", filepath.Join(t.TempDir(), "absent.pem"))
+		if _, err := LoadFrom(writeCfg(t, "server:\n  port: \"8080\"\n")); err == nil {
+			t.Fatal("an unreadable session.ca_file must fail startup")
+		}
+	})
+
 	t.Run("master switch via env", func(t *testing.T) {
 		t.Setenv("INTEL_ENABLED", "false")
 		cfg, err := LoadFrom(writeCfg(t, "server:\n  port: \"8080\"\n"))

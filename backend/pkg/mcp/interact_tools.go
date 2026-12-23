@@ -140,13 +140,17 @@ func (e actionEffect) String() string {
 	for _, ev := range e.Events {
 		switch ev.Kind {
 		case "confirm":
-			answer := "no, the only answer a session gives"
+			answer := "no; pass accept_dialog to answer yes"
 			if ev.Accepted {
 				answer = "yes"
 			}
 			fmt.Fprintf(&sb, "; the page asked to confirm %q; the answer was %s", ev.Text, answer)
 		case "prompt":
-			fmt.Fprintf(&sb, "; the page asked for text with %q and got none", ev.Text)
+			answer := "got none"
+			if ev.Accepted {
+				answer = "was answered"
+			}
+			fmt.Fprintf(&sb, "; the page asked for text with %q and %s", ev.Text, answer)
 		case "download":
 			fmt.Fprintf(&sb, "; the page offered the file %q; a session cannot hand over downloads", ev.Text)
 		default:
@@ -338,6 +342,7 @@ type pressKeyParams struct {
 	SessionID string `json:"session_id"`
 	Key       string `json:"key" jsonschema:"Key or chord: Enter, Tab, Escape, Backspace, ArrowDown, PageDown, Home, ctrl+a, shift+Tab"`
 	Ref       string `json:"ref,omitempty" jsonschema:"Optional element ref to focus (click) first"`
+	dialogParams
 }
 
 func (s *Service) toolPressKey(ctx context.Context, _ *mcp.CallToolRequest, p *pressKeyParams) (*mcp.CallToolResult, any, error) {
@@ -347,7 +352,9 @@ func (s *Service) toolPressKey(ctx context.Context, _ *mcp.CallToolRequest, p *p
 	if err := s.ensureSession(ctx, p.SessionID); err != nil {
 		return nil, nil, err
 	}
-	body, _, err := s.streamerPOST(ctx, p.SessionID, "/key", map[string]string{"key": p.Key, "ref": p.Ref})
+	payload := map[string]any{"key": p.Key, "ref": p.Ref}
+	p.dialogParams.addTo(payload)
+	body, _, err := s.streamerPOST(ctx, p.SessionID, "/key", payload)
 	if err != nil {
 		return nil, nil, refError(err, p.Ref)
 	}

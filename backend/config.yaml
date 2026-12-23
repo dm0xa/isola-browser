@@ -66,6 +66,10 @@ session:
   # timezone: "Europe/Stockholm"
   # locale: "sv-SE"
   # Env: ISOLA_SESSION_TIMEZONE, ISOLA_SESSION_LOCALE
+  # PEM bundle with extra root CAs the sandbox browser trusts, for networks that
+  # inspect TLS. Restricted sessions cannot open pages there without it.
+  # Unreadable path fails startup. Env: ISOLA_SESSION_CA_FILE
+  # ca_file: ""
 
 # Concurrency: isola is multisession — each POST /api/sessions adds a session and
 # does not terminate the caller's others, and each session is a container, so RAM

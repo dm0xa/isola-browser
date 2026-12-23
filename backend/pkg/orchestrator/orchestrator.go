@@ -220,8 +220,10 @@ type CreateSessionParams struct {
 	// IntelCAPEM is an operator-supplied CA bundle passed to the streamer
 	// (INTEL_CA_PEM) so recon can verify certificates behind a TLS-inspecting
 	// proxy. Empty leaves the image's system pool alone.
-	IntelCAPEM  string
-	DockerImage string // Docker image name (e.g. isola-browser:electron)
+	IntelCAPEM string
+	// SessionCAPEM is a CA bundle the sandbox browser trusts as well.
+	SessionCAPEM string
+	DockerImage  string // Docker image name (e.g. isola-browser:electron)
 	// isola.warm=1 instead of a session label: the orphan sweep must never see warm containers.
 	warmLabel bool
 }
@@ -325,6 +327,15 @@ func dnsArgs(servers []string) []string {
 	return args
 }
 
+// sessionCAArgs hands the sandbox the extra roots its browser trusts. Nothing
+// is passed without one, so the container is unchanged. Pure function.
+func sessionCAArgs(pem string) []string {
+	if pem == "" {
+		return nil
+	}
+	return []string{"-e", "ISOLA_SESSION_CA_PEM=" + pem}
+}
+
 // identitySessionArgs: only non-empty values are passed, so a session with no
 // declared identity keeps the image's UTC / en-US untouched. TZ moves the
 // container clock; ISOLA_SESSION_TZ / ISOLA_SESSION_LOCALE feed the streamer's
@@ -424,6 +435,7 @@ func (o *Orchestrator) CreateSession(ctx context.Context, params CreateSessionPa
 	if params.IntelCAPEM != "" {
 		cmdArgs = append(cmdArgs, "-e", "INTEL_CA_PEM="+params.IntelCAPEM)
 	}
+	cmdArgs = append(cmdArgs, sessionCAArgs(params.SessionCAPEM)...)
 
 	// Route traffic through Tor if enabled, optionally pinned to exit
 	// countries. An unusable country value fails the launch rather than

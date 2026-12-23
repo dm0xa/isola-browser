@@ -135,6 +135,29 @@ type clickParams struct {
 	Y         *int   `json:"y,omitempty"`
 }
 
+// dialogParams is how an action answers the confirm or prompt it raises. By
+// default a session says no.
+type dialogParams struct {
+	AcceptDialog bool    `json:"accept_dialog,omitempty" jsonschema:"Answer OK to a confirm() or prompt() this action raises; without it the answer is Cancel. Only for something the person asked you to do; hand deleting, paying or sending to them with request_human"`
+	PromptText   *string `json:"prompt_text,omitempty" jsonschema:"With accept_dialog: the text to give a prompt(). Omit to give its default"`
+}
+
+func (d dialogParams) addTo(body map[string]any) {
+	if !d.AcceptDialog {
+		return
+	}
+	body["accept_dialog"] = true
+	if d.PromptText != nil {
+		body["prompt_text"] = *d.PromptText
+	}
+}
+
+// pressClickParams are click's own: hover presses nothing, so it raises no dialog.
+type pressClickParams struct {
+	clickParams
+	dialogParams
+}
+
 type typeParams struct {
 	SessionID string `json:"session_id"`
 	Text      string `json:"text"`
@@ -309,15 +332,18 @@ func (s *Service) toolNavigate(ctx context.Context, _ *mcp.CallToolRequest, p *n
 	return textResult(string(out))
 }
 
-func (s *Service) toolClick(ctx context.Context, _ *mcp.CallToolRequest, p *clickParams) (*mcp.CallToolResult, any, error) {
-	return s.pointerAction(ctx, p, "/click", "clicked ")
+func (s *Service) toolClick(ctx context.Context, _ *mcp.CallToolRequest, p *pressClickParams) (*mcp.CallToolResult, any, error) {
+	if p == nil {
+		return s.pointerAction(ctx, nil, dialogParams{}, "/click", "clicked ")
+	}
+	return s.pointerAction(ctx, &p.clickParams, p.dialogParams, "/click", "clicked ")
 }
 
 func (s *Service) toolHover(ctx context.Context, _ *mcp.CallToolRequest, p *clickParams) (*mcp.CallToolResult, any, error) {
-	return s.pointerAction(ctx, p, "/hover", "hovering ")
+	return s.pointerAction(ctx, p, dialogParams{}, "/hover", "hovering ")
 }
 
-func (s *Service) pointerAction(ctx context.Context, p *clickParams, path, done string) (*mcp.CallToolResult, any, error) {
+func (s *Service) pointerAction(ctx context.Context, p *clickParams, dialog dialogParams, path, done string) (*mcp.CallToolResult, any, error) {
 	if p == nil || p.SessionID == "" || (p.Ref == "" && (p.X == nil || p.Y == nil)) {
 		return nil, nil, fmt.Errorf("session_id and ref (or x and y) are required")
 	}
@@ -328,6 +354,7 @@ func (s *Service) pointerAction(ctx context.Context, p *clickParams, path, done 
 	if p.Ref == "" {
 		payload, target = map[string]any{"x": *p.X, "y": *p.Y}, fmt.Sprintf("%d,%d", *p.X, *p.Y)
 	}
+	dialog.addTo(payload)
 	body, _, err := s.streamerPOST(ctx, p.SessionID, path, payload)
 	if err != nil {
 		return nil, nil, refError(err, p.Ref)

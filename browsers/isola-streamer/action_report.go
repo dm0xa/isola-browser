@@ -44,18 +44,24 @@ const probeScript = `(function(){
 	var h = 0;
 	function add(s){ for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; h = (h * 31 + 7) | 0; }
 	function text(s){ return (s || '').replace(/\s+/g, ' ').trim().slice(0, 200); }
-	add(document.body ? document.body.innerText : '');
-	document.querySelectorAll('input,select,textarea').forEach(function(e){ add(String(e.value).length + ':' + !!e.checked + ':' + (e.selectedIndex || 0)); });
-	document.querySelectorAll('[aria-expanded],[aria-checked],[aria-selected],[aria-pressed],details').forEach(function(e){
-		add([e.ariaExpanded, e.ariaChecked, e.ariaSelected, e.ariaPressed, !!e.open].join());
-	});
 	var notices = [];
-	document.querySelectorAll('[role=alert],[role=alertdialog],[role=dialog],[aria-modal=true],dialog[open]').forEach(function(e){
-		if (e.checkVisibility({visibilityProperty: true}) && text(e.innerText)) notices.push(text(e.innerText));
-	});
-	try {
-		document.querySelectorAll(':user-invalid').forEach(function(e){ if (text(e.validationMessage)) notices.push(text(e.validationMessage)); });
-	} catch (e) {}
+	function scan(doc, depth){
+		add(doc.body ? doc.body.innerText : '');
+		doc.querySelectorAll('input,select,textarea').forEach(function(e){ add(String(e.value).length + ':' + !!e.checked + ':' + (e.selectedIndex || 0)); });
+		doc.querySelectorAll('[aria-expanded],[aria-checked],[aria-selected],[aria-pressed],details').forEach(function(e){
+			add([e.ariaExpanded, e.ariaChecked, e.ariaSelected, e.ariaPressed, !!e.open].join());
+		});
+		doc.querySelectorAll('[role=alert],[role=alertdialog],[role=dialog],[aria-modal=true],dialog[open]').forEach(function(e){
+			if (e.checkVisibility({visibilityProperty: true}) && text(e.innerText)) notices.push(text(e.innerText));
+		});
+		try {
+			doc.querySelectorAll(':user-invalid').forEach(function(e){ if (text(e.validationMessage)) notices.push(text(e.validationMessage)); });
+		} catch (e) {}
+		if (depth < 3) doc.querySelectorAll('iframe,frame').forEach(function(f){
+			if (f.contentDocument) scan(f.contentDocument, depth + 1);
+		});
+	}
+	scan(document, 0);
 	return JSON.stringify({doc: performance.timeOrigin + ' ' + location.href, sig: h, notices: notices.slice(0, 10)});
 })()`
 

@@ -47,6 +47,8 @@ type WarmPool struct {
 	intelEnabled bool
 	// intelCAPEM is baked in so a claimed container trusts the same CAs.
 	intelCAPEM string
+	// sessionCAPEM is baked in for the same reason, for the browser.
+	sessionCAPEM string
 	// timezone / locale are the deployment defaults baked into every warm
 	// container: the handler refuses a claim whose request resolves to a
 	// different pair (env cannot change after launch).
@@ -248,6 +250,7 @@ func NewWarmPool(orch *Orchestrator, cfg *config.Config) *WarmPool {
 		networkLogMaxEntries: cfg.NetworkLogMaxEntries,
 		intelEnabled:         cfg.IntelEnabled,
 		intelCAPEM:           cfg.IntelCAPEM,
+		sessionCAPEM:         cfg.SessionCAPEM,
 		timezone:             cfg.SessionTimezone,
 		locale:               cfg.SessionLocale,
 		nower:                time.Now,
@@ -904,6 +907,7 @@ func (p *WarmPool) provisionWarm(ctx context.Context, params WarmPoolParams) (*S
 		NetworkLogMaxEntries: p.networkLogMaxEntries,
 		IntelEnabled:         p.intelEnabled,
 		IntelCAPEM:           p.intelCAPEM,
+		SessionCAPEM:         p.sessionCAPEM,
 		Timezone:             p.timezone,
 		Locale:               p.locale,
 		DockerImage:          params.Image,

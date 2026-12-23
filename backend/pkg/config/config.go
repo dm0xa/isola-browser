@@ -310,7 +310,11 @@ type Config struct {
 	// IntelCAPEM is an operator-supplied CA bundle (PEM) added to the sandbox's
 	// trust store for recon. Needed on TLS-inspecting networks; verification
 	// is never disabled.
-	IntelCAPEM           string                  `yaml:"-"`
+	IntelCAPEM string `yaml:"-"`
+	// SessionCAPEM is an operator-supplied CA bundle (PEM) the sandbox browser
+	// trusts on top of the public roots. Needed where TLS is inspected, so that
+	// restricted sessions can open pages.
+	SessionCAPEM         string                  `yaml:"-"`
 	Resolution           string                  `yaml:"-"`
 	ResolutionMax        string                  `yaml:"-"` // hard cap for requested resolutions (WxH)
 	WarmPoolEnabled      bool                    `yaml:"-"` // keep pre-started containers so sessions start instantly
@@ -442,6 +446,8 @@ type configFile struct {
 		// BCP-47 tag). Empty = the image's UTC / en-US.
 		Timezone string `yaml:"timezone"`
 		Locale   string `yaml:"locale"`
+		// CAFile is a PEM bundle the sandbox browser trusts as well.
+		CAFile string `yaml:"ca_file"`
 	} `yaml:"session"`
 	WarmPool struct {
 		Enabled bool `yaml:"enabled"`
@@ -797,6 +803,13 @@ func LoadFrom(path string) (*Config, error) {
 			return nil, fmt.Errorf("config: intel.ca_file: %w", err)
 		}
 		cfg2.IntelCAPEM = string(pem)
+	}
+	if caFile := strings.TrimSpace(envOrDefault("SESSION_CA_FILE", cfg.Session.CAFile)); caFile != "" {
+		pem, err := os.ReadFile(caFile)
+		if err != nil {
+			return nil, fmt.Errorf("config: session.ca_file: %w", err)
+		}
+		cfg2.SessionCAPEM = string(pem)
 	}
 
 	return cfg2, nil

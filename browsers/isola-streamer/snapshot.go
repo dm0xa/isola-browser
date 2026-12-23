@@ -169,13 +169,23 @@ func repeatsParent(n *axNode, byID map[string]*axNode) bool {
 // compactAXTree returns every node worth reporting and re-keys the ref map to
 // them: a node seen before in the same document keeps its ref.
 func compactAXTree(raw json.RawMessage, doc string) ([]snapshotNode, error) {
+	nodes, err := parseAXTree(raw)
+	if err != nil {
+		return nil, err
+	}
+	return compactAXNodes(nodes, doc), nil
+}
+
+func parseAXTree(raw json.RawMessage) ([]axNode, error) {
 	var tree struct {
 		Nodes []axNode `json:"nodes"`
 	}
-	if err := json.Unmarshal(raw, &tree); err != nil {
-		return nil, err
-	}
+	err := json.Unmarshal(raw, &tree)
+	return tree.Nodes, err
+}
 
+// compactAXNodes is compactAXTree on parsed nodes.
+func compactAXNodes(nodes []axNode, doc string) []snapshotNode {
 	snapshotMu.Lock()
 	defer snapshotMu.Unlock()
 	known := snapshotIDs
@@ -186,12 +196,12 @@ func compactAXTree(raw json.RawMessage, doc string) ([]snapshotNode, error) {
 	refs := make(map[string]int64)
 	ids := make(map[int64]string)
 	out := make([]snapshotNode, 0, 256)
-	byID := make(map[string]*axNode, len(tree.Nodes))
-	for i := range tree.Nodes {
-		byID[tree.Nodes[i].NodeID] = &tree.Nodes[i]
+	byID := make(map[string]*axNode, len(nodes))
+	for i := range nodes {
+		byID[nodes[i].NodeID] = &nodes[i]
 	}
-	for i := range tree.Nodes {
-		node := &tree.Nodes[i]
+	for i := range nodes {
+		node := &nodes[i]
 		if !node.reported() || repeatsParent(node, byID) {
 			continue
 		}
@@ -216,7 +226,7 @@ func compactAXTree(raw json.RawMessage, doc string) ([]snapshotNode, error) {
 		out = append(out, sn)
 	}
 	snapshotRefs, snapshotIDs, snapshotDoc = refs, ids, doc
-	return out, nil
+	return out
 }
 
 // snapshotQuery selects a page of nodes: filters first, then offset and limit.
@@ -312,7 +322,11 @@ func refreshSnapshotRefs() ([]snapshotNode, error) {
 	if err != nil {
 		return nil, fmt.Errorf("getFullAXTree: %w", err)
 	}
-	return compactAXTree(raw, doc)
+	nodes, err := parseAXTree(raw)
+	if err != nil {
+		return nil, err
+	}
+	return compactAXNodes(appendFrames(nodes), doc), nil
 }
 
 // documentKey identifies the document the page target shows now: the target
@@ -364,13 +378,38 @@ const aimScript = `function(){
 		if (within(hit, t)) return true;
 		return hit !== document.body && hit !== document.documentElement && within(t, hit);
 	}
+	// A point inside a frame, as the page sees it. by is what covers the frame.
+	function onPage(x, y){
+		for (var w = window; w !== w.parent;) {
+			var f = null;
+			try { f = w.frameElement; } catch (e) {}
+			if (!f) return {by: null};
+			var up = w.parent, r = f.getBoundingClientRect(), s = up.getComputedStyle(f);
+			x = Math.floor(x + r.left + f.clientLeft + parseFloat(s.paddingLeft));
+			y = Math.floor(y + r.top + f.clientTop + parseFloat(s.paddingTop));
+			var hit = up.document.elementFromPoint(x, y);
+			while (hit && hit.shadowRoot) {
+				var inner = hit.shadowRoot.elementFromPoint(x, y);
+				if (!inner || inner === hit) break;
+				hit = inner;
+			}
+			if (hit !== f) return {by: hit};
+			w = up;
+		}
+		return {x: x, y: y};
+	}
 	for (var block of ['nearest', 'center']) for (var t of targets) {
 		t.scrollIntoView({block: block, inline: 'nearest', behavior: 'instant'});
 		for (var r of t.getClientRects()) {
 			var l = Math.max(r.left, 0), p = Math.max(r.top, 0), rt = Math.min(r.right, vw), b = Math.min(r.bottom, vh);
 			if (rt - l < 1 || b - p < 1) continue;
 			var x = Math.floor((l + rt) / 2), y = Math.floor((p + b) / 2), hit = under(x, y);
-			if (hit && reaches(hit, t)) return JSON.stringify({x: x, y: y});
+			if (hit && reaches(hit, t)) {
+				var at = onPage(x, y);
+				if (at.by === undefined) return JSON.stringify(at);
+				by = by || at.by;
+				continue;
+			}
 			by = by || hit;
 		}
 	}
@@ -532,6 +571,7 @@ func mcpPointerHandler(w http.ResponseWriter, r *http.Request, act func(x, y int
 		Ref string `json:"ref"`
 		X   *int   `json:"x"`
 		Y   *int   `json:"y"`
+		dialogChoice
 	}
 	err := json.NewDecoder(r.Body).Decode(&body)
 	ref := strings.TrimSpace(body.Ref)
@@ -539,7 +579,7 @@ func mcpPointerHandler(w http.ResponseWriter, r *http.Request, act func(x, y int
 		http.Error(w, "ref, or x and y, required", http.StatusBadRequest)
 		return
 	}
-	rep, err := reportAction(func() error {
+	rep, err := reportAnswered(body.dialogChoice, func() error {
 		if ref == "" {
 			x, y := pointOnPage(*body.X, *body.Y)
 			if err := aimAtPoint(x, y); err != nil {
@@ -565,7 +605,12 @@ func mcpPointerHandler(w http.ResponseWriter, r *http.Request, act func(x, y int
 // reported by length only.
 const fieldScript = `(function(){
 	var el = document.activeElement;
-	while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+	for (;;) {
+		var inner = el && el.shadowRoot && el.shadowRoot.activeElement;
+		if (!inner && el && el.contentDocument) inner = el.contentDocument.activeElement;
+		if (!inner) break;
+		el = inner;
+	}
 	if (!el) return '';
 	var v = 'value' in el ? String(el.value) : el.isContentEditable ? el.innerText : null;
 	if (v === null) return '';
@@ -654,7 +699,7 @@ func mcpTypeHandler(w http.ResponseWriter, r *http.Request) {
 		writeAimError(w, errCDPUnavailable)
 		return
 	}
-	handleInputEvent(mustJSON(inputEvent{Type: "type", Text: body.Text}))
+	typeAgentText(body.Text)
 	writeTyped(w, readTypedField(body.Text, false))
 }
 
@@ -680,7 +725,7 @@ func typeIntoRef(ref, text string, add bool) (*typedField, error) {
 	if text == "" {
 		handleInputEvent(mustJSON(inputEvent{Type: "chord", Combo: "Backspace"}))
 	} else {
-		handleInputEvent(mustJSON(inputEvent{Type: "type", Text: text}))
+		typeAgentText(text)
 	}
 	return readTypedField(text, !add), nil
 }

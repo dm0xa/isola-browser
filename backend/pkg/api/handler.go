@@ -532,6 +532,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 				NetworkLogMaxEntries: h.cfg.NetworkLogMaxEntries,
 				IntelEnabled:         h.cfg.IntelEnabled,
 				IntelCAPEM:           h.cfg.IntelCAPEM,
+				SessionCAPEM:         h.cfg.SessionCAPEM,
 				DockerImage:          h.cfg.SessionImage(),
 				DNSMode:              h.cfg.DNSMode,
 				DNSServers:           h.cfg.DNSServers,

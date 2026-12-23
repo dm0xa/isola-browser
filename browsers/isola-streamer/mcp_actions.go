@@ -30,6 +30,7 @@ func mcpKeyHandler(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Key string `json:"key"`
 		Ref string `json:"ref"`
+		dialogChoice
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Key) == "" {
 		http.Error(w, "key required", http.StatusBadRequest)
@@ -40,7 +41,7 @@ func mcpKeyHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown key: "+key, http.StatusBadRequest)
 		return
 	}
-	rep, err := reportAction(func() error {
+	rep, err := reportAnswered(body.dialogChoice, func() error {
 		if ref := strings.TrimSpace(body.Ref); ref != "" {
 			x, y, err := aimAtRef(ref)
 			if err != nil {

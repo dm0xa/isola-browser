@@ -402,7 +402,7 @@ func TestMCPAllToolsAgainstFakeStreamer(t *testing.T) {
 		t.Fatalf("snapshot hits = %d, want >=2 (inspect_session + snapshot)", hits.count("/snapshot"))
 	}
 
-	clickOut := callToolText(t, mcpSess, "click", map[string]any{"session_id": sessionID, "ref": "e1"})
+	clickOut := callToolText(t, mcpSess, "click", map[string]any{"session_id": sessionID, "ref": "e1", "accept_dialog": true, "prompt_text": "x"})
 	if hits.count("/click") != 1 {
 		t.Fatalf("click hits = %d", hits.count("/click"))
 	}

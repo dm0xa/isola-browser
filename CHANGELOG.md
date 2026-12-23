@@ -6,6 +6,24 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+**Update the backend and the sandbox image together.** An older image ignores
+`session.ca_file` and `accept_dialog`.
+
+### Added
+
+- **Restricted sessions work on networks that inspect secure traffic.** Point
+  `session.ca_file` (`ISOLA_SESSION_CA_FILE`) at the network's root certificate
+  and the sandbox browser trusts it. Certificate checks stay on.
+- **Agents can press OK.** `click` and `press_key` take `accept_dialog` and
+  `prompt_text` for the question that one action raises. The default stays Cancel.
+- **Agents can fill forms inside frames** that share the page's origin.
+
+### Fixed
+
+- Text an agent types now produces key events, so date pickers no longer drop it
+  when the form is submitted.
+- Chinese, Japanese and Korean text no longer shows as empty boxes.
+
 ## [1.13.0] - 2026-12-23
 
 **Update the backend and the sandbox image together.** With an older image,

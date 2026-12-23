@@ -541,6 +541,29 @@ export ISOLA_CTRL_SOCK_GID="$(id -g isolauser 2>/dev/null || true)"
 ELECTRON_DATA_DIR="/tmp/electron-data-${SESSION_ID:-$$}"
 mkdir -p "${ELECTRON_DATA_DIR}"
 chown isolauser:isolauser "${ELECTRON_DATA_DIR}" 2>/dev/null || true
+# Extra root CAs the operator trusts (a network that inspects TLS). Chromium on
+# Linux reads trust anchors from the user's NSS database; certificate checks stay
+# on. A bundle that cannot be imported is fatal: the operator asked for it.
+if [ -n "${ISOLA_SESSION_CA_PEM:-}" ]; then
+    NSS_DIR="${HOME}/.pki/nssdb"
+    CA_SPLIT_DIR="$(mktemp -d)"
+    printf '%s\n' "${ISOLA_SESSION_CA_PEM}" | awk -v dir="$CA_SPLIT_DIR" \
+        '/-----BEGIN CERTIFICATE-----/ { n++; out = dir "/" n ".pem" } out { print > out } /-----END CERTIFICATE-----/ { out = "" }'
+    mkdir -p "${NSS_DIR}"
+    certutil -d "sql:${NSS_DIR}" -N --empty-password || fatal "cannot create the certificate store"
+    imported=0
+    for ca in "${CA_SPLIT_DIR}"/*.pem; do
+        [ -e "$ca" ] || break
+        imported=$((imported + 1))
+        certutil -d "sql:${NSS_DIR}" -A -n "isola-extra-ca-${imported}" -t "C,," -i "$ca" \
+            || fatal "ISOLA_SESSION_CA_PEM certificate ${imported} is not usable"
+    done
+    [ "$imported" -gt 0 ] || fatal "ISOLA_SESSION_CA_PEM holds no certificate"
+    rm -rf "${CA_SPLIT_DIR}"
+    chown -R isolauser:isolauser "${HOME}/.pki" 2>/dev/null || true
+    echo "[browser-node-electron] Trusting ${imported} extra root certificate(s)"
+fi
+
 ELECTRON_EXTRA_FLAGS=()
 if [ "${ISOLA_STRICT_CERTS:-0}" != "1" ]; then
     ELECTRON_EXTRA_FLAGS+=(--ignore-certificate-errors)

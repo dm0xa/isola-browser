@@ -74,6 +74,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # so a session cannot report its exit country (ip-to-country returns nothing).
     ffmpeg socat tor tor-geoipdb iptables iproute2 pulseaudio pulseaudio-utils \
     xvfb ca-certificates \
+    # certutil, for the entrypoint to add an operator's extra root CAs to the
+    # browser's own store (ISOLA_SESSION_CA_PEM).
+    libnss3-tools \
     # Text and colour emoji. Until now the image named no font at all and glyph
     # coverage depended on whatever the GTK stack happened to pull in through a
     # recommends chain; nothing covered emoji, so flags — two regional-indicator
@@ -81,6 +84,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # unibet.com's region picker. Naming both makes text deterministic and gives
     # emoji a real font (Noto Color Emoji, ~10 MB).
     fonts-dejavu-core fonts-noto-color-emoji \
+    # Chinese, Japanese and Korean, which otherwise render as empty boxes. One
+    # ~5 MB face; Noto CJK would add ten times that.
+    fonts-wqy-microhei \
     # Electron's bundled V8 links libatomic on arm64; the Node base image
     # happened to provide it, a bare Debian slim does not.
     libatomic1 \
