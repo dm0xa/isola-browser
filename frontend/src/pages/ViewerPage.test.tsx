@@ -19,7 +19,7 @@ const stream = {
   setScreenshotHandler: vi.fn(),
   recoverRenderer: vi.fn(),
 };
-vi.mock('../hooks/useIsolaStream', () => ({ useIsolaStream: () => stream, onIsolaInsetsChange: () => () => {} }));
+vi.mock('../hooks/useIsolaStream', () => ({ useIsolaStream: () => stream }));
 
 import { ThemeProvider } from '../lib/ThemeContext';
 import { api } from '../lib/api';

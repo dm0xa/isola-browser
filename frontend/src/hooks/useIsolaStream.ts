@@ -170,13 +170,6 @@ function setIsolaTopOffset(px: number) {
 export function setIsolaInsets(insets: { right?: number; bottom?: number }) {
   isolaInsets = { ...isolaInsets, ...insets };
   applyInsetsToBoth();
-  insetListeners.forEach((listener) => listener());
-}
-const insetListeners = new Set<() => void>();
-/** Calls back when a docked panel takes or returns room; returns the unsubscribe. */
-export function onIsolaInsetsChange(listener: () => void): () => void {
-  insetListeners.add(listener);
-  return () => { insetListeners.delete(listener); };
 }
 function applyInsets(el: HTMLVideoElement | HTMLCanvasElement) {
   const { right, bottom } = isolaInsets;

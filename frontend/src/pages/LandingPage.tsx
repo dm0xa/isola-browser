@@ -343,7 +343,12 @@ export default function LandingPage() {
         </p> */}
       </div>
 
-      <form onSubmit={handleLaunch} className="w-full max-w-lg mt-12">
+      <form onSubmit={handleLaunch} className="relative w-full max-w-lg mt-12">
+        {/* Messages sit above the address line, out of the flow, so nothing moves. */}
+        <div className="absolute inset-x-0 bottom-full mb-2 text-center text-sm text-red-600 dark:text-red-400">
+          {!backendOk && <p role="status">Backend unreachable — start the server or check your connection</p>}
+          {error && <p role="alert">{error}</p>}
+        </div>
         {!me?.hide_address_bar && (
         <div className="flex items-end gap-3 border-b border-zinc-400 dark:border-gray-700 focus-within:border-zinc-600 dark:focus-within:border-gray-400 transition-colors pb-2">
           <input
@@ -381,15 +386,6 @@ export default function LandingPage() {
           </span>
         </div>
         )}
-        {!backendOk && (
-          <p role="status" className="mt-3 text-red-600 dark:text-red-400 text-sm text-center">
-            Backend unreachable — start the server or check your connection
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="mt-3 text-red-600 dark:text-red-400 text-sm text-center">{error}</p>
-        )}
-
         {!me?.hide_address_bar && (
           // Reserves the unfolded row (and the page pads its top by as much), so
           // opening a setting moves nothing.

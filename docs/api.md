@@ -169,7 +169,7 @@ curl -s -X POST http://localhost:8080/api/sessions/$ID/audio \
 curl -s -X DELETE http://localhost:8080/api/sessions/$ID -H "X-Session-Token: $TOKEN"
 ```
 
-A resize changes the size of the sandbox window, not just the video. The page re-lays itself out for the new size, and open viewers receive a `stream_reset` (`reason: "resize"`) followed by a new `stream_init`. Width and height must each be at least 64 and cannot be larger than the resolution the session started with, so a resize can change the shape but not add pixels. The viewer sends this call itself when you go fullscreen, resize the window, or open, move or close a docked panel.
+A resize changes the size of the sandbox window, not just the video. The page re-lays itself out for the new size, and open viewers receive a `stream_reset` (`reason: "resize"`) followed by a new `stream_init`. Width and height must each be at least 64 and cannot be larger than the resolution the session started with, so a resize can change the shape but not add pixels. The viewer sends this call itself when you go fullscreen or resize the window.
 
 ## Send custom data to the page
 

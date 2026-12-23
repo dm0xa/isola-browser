@@ -4,7 +4,7 @@
 // overlays behave alike — they share the dock size (and its localStorage keys)
 // because only one can be open at a time.
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { ExternalLink, PanelBottom, PanelRight, X } from 'lucide-react';
+import { ExternalLink, PanelBottom, PanelRight, Pin, X } from 'lucide-react';
 
 import type { CaptureArchive, CaptureStatus } from '../lib/captureApi';
 import { formatBytes, groupCaptureFiles } from '../lib/captureFormat';
@@ -19,7 +19,7 @@ import {
   type PanelLayout,
 } from './IsolaNetworkPanel';
 import { PanelButton } from './PanelButton';
-import { useDock, type DockInsets } from './useDock';
+import { useDock, usePinned, type DockInsets } from './useDock';
 
 export type CapturePanelProps = {
   /** Archive id (the session id on this deployment). */
@@ -124,7 +124,8 @@ export function CapturePanel({ archiveId, status, layout, onLayout, onClose, onP
     );
   }, []);
 
-  useDock(layout, layout === 'bottom' ? bottomHeight : sideWidth, onDock);
+  const [pinned, togglePinned] = usePinned();
+  useDock(pinned ? layout : null, layout === 'bottom' ? bottomHeight : sideWidth, onDock);
   const panelStyle: CSSProperties = layout === 'bottom'
     ? { left: 0, right: 0, bottom: 0, height: `${bottomHeight}px` }
     : { top: 0, right: 0, bottom: 0, width: `${sideWidth}px` };
@@ -139,7 +140,7 @@ export function CapturePanel({ archiveId, status, layout, onLayout, onClose, onP
 
   return (
     <div
-      className={`absolute z-30 flex flex-col overflow-hidden border-zinc-300 bg-white text-xs text-zinc-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200 ${layout === 'bottom' ? 'border-t' : 'border-l'}`}
+      className={`absolute z-30 flex flex-col overflow-hidden border-zinc-300 bg-white text-xs text-zinc-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200 ${layout === 'bottom' ? 'border-t' : 'border-l'}${pinned ? '' : ' shadow-2xl'}`}
       style={panelStyle}
     >
       {layout === 'bottom' && (
@@ -178,6 +179,7 @@ export function CapturePanel({ archiveId, status, layout, onLayout, onClose, onP
           {onPopOut && (
             <PanelButton label="Open saved resources in a new browser tab" onClick={onPopOut}><ExternalLink size={15} aria-hidden /></PanelButton>
           )}
+          <PanelButton label="Pin panel beside the page" pressed={pinned} onClick={togglePinned}><Pin size={15} aria-hidden /></PanelButton>
           <PanelButton label={layout === 'bottom' ? 'Move panel to the side' : 'Move panel to the bottom'} onClick={() => onLayout(layout === 'bottom' ? 'side' : 'bottom')}>
             {layout === 'bottom' ? <PanelRight size={15} aria-hidden /> : <PanelBottom size={15} aria-hidden />}
           </PanelButton>

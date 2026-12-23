@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Check, Copy, Download, ExternalLink, PanelBottom, PanelRight, X } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, PanelBottom, PanelRight, Pin, X } from 'lucide-react';
 import { cookieDomainLabel, cookieExpiryLabel } from '../lib/cookieEntries';
 import { getNetworkLogMaxEntries } from '../lib/config';
 import {
@@ -19,7 +19,7 @@ import { apiErrorText } from '../lib/apiError';
 import { useTheme } from '../lib/ThemeContext';
 import { ResourceGraph } from './ResourceGraph';
 import { PanelButton } from './PanelButton';
-import { useDock, type DockInsets } from './useDock';
+import { useDock, usePinned, type DockInsets } from './useDock';
 
 export interface NetEntry {
   id: string;
@@ -402,7 +402,7 @@ const DEFAULT_RECON_CHECKS = ['robots', 'securitytxt', 'sitemap'];
 
 export const LS_BOTTOM_HEIGHT = 'isola-panel-bottom-h';
 export const LS_SIDE_WIDTH = 'isola-panel-side-w';
-export const DEFAULT_BOTTOM_HEIGHT = () => clampBottom(Math.round(window.innerHeight * 0.45));
+export const DEFAULT_BOTTOM_HEIGHT = () => clampBottom(Math.round(window.innerHeight * 0.3));
 export const DEFAULT_SIDE_WIDTH = 480;
 const MIN_BOTTOM_HEIGHT = 120;
 const MIN_SIDE_WIDTH = 260;
@@ -927,9 +927,10 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
     };
   }, [layout]);
 
-  // In the viewer the panel is docked: it is opaque and takes its room from the
-  // picture (onDock) instead of covering it.
-  useDock(full ? null : layout, layout === 'bottom' ? bottomHeight : sideWidth, onDock);
+  // In the viewer the panel is opaque. Pinned, it takes its room from the
+  // picture (onDock); unpinned, it lies over the picture.
+  const [pinned, togglePinned] = usePinned();
+  useDock(full || !pinned ? null : layout, layout === 'bottom' ? bottomHeight : sideWidth, onDock);
   const panelStyle: CSSProperties = full
     ? { inset: 0 }
     : layout === 'bottom'
@@ -944,7 +945,7 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
       className={`z-30 flex flex-col bg-white text-xs text-zinc-800 dark:bg-gray-950 dark:text-gray-200 ${
         full
           ? 'absolute inset-0'
-          : `absolute border-zinc-300 dark:border-gray-700 ${layout === 'bottom' ? 'border-t' : 'border-l'}`
+          : `absolute border-zinc-300 dark:border-gray-700 ${layout === 'bottom' ? 'border-t' : 'border-l'}${pinned ? '' : ' shadow-2xl'}`
       }`}
       style={panelStyle}
     >
@@ -1022,6 +1023,9 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
           <PanelButton label="Save the captured requests as a HAR 1.2 file" onClick={exportHAR}><Download size={15} aria-hidden /></PanelButton>
           {onPopOut && (
             <PanelButton label="Open this monitor in a new browser tab" onClick={onPopOut}><ExternalLink size={15} aria-hidden /></PanelButton>
+          )}
+          {!full && (
+            <PanelButton label="Pin panel beside the page" pressed={pinned} onClick={togglePinned}><Pin size={15} aria-hidden /></PanelButton>
           )}
           {!full && (
             <PanelButton label={layout === 'bottom' ? 'Move panel to the side' : 'Move panel to the bottom'} onClick={() => onLayout(layout === 'bottom' ? 'side' : 'bottom')}>

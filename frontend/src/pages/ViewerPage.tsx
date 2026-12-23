@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
-import { onIsolaInsetsChange, useIsolaStream, type IsolaQuality } from '../hooks/useIsolaStream';
+import { useIsolaStream, type IsolaQuality } from '../hooks/useIsolaStream';
 import type { NetEntry, ConsoleEntry, CookieEntry, PanelLayout, PanelTab } from '../components/IsolaNetworkPanel';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { getToolbarButtons, getPluginProviders, usePlugins } from '../plugins/registry';
@@ -348,8 +348,8 @@ export default function ViewerPage() {
   }, [id, viewOnly, shadow]);
 
   // Match the sandbox viewport to the contain-fitted box: ask the backend to
-  // reshape the sandbox (encoder-replacing, so debounced). A docked panel takes
-  // its room from that box, so opening, moving or dragging it counts too.
+  // reshape the sandbox (encoder-replacing, so debounced; skipped while a panel
+  // is open — it only scales or covers the picture, so the page stays as it is).
   const resizeBudgetRef = useRef('');
   // The geometry the sandbox is believed to have, so a measurement that would
   // not change it (a few pixels of drag, or the launch size itself) costs
@@ -368,6 +368,7 @@ export default function ViewerPage() {
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const request = () => {
+      if (netPanel !== 'off' || capturePanel !== 'off') return;
       const launch = sessionConfigRef.current.resolution;
       const box = document.querySelector<HTMLVideoElement | HTMLCanvasElement>(
         '#vnc-container video, #vnc-container canvas',
@@ -411,13 +412,11 @@ export default function ViewerPage() {
 
     schedule();
     window.addEventListener('resize', schedule);
-    const offInsets = onIsolaInsetsChange(schedule);
     return () => {
       if (timer) clearTimeout(timer);
       window.removeEventListener('resize', schedule);
-      offInsets();
     };
-  }, [id, viewOnly, shadow, isFullscreen, isConnected]);
+  }, [id, viewOnly, shadow, isFullscreen, isConnected, netPanel, capturePanel]);
 
   const toggleAudio = useCallback(async () => {
     if (!id) return;

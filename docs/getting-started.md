@@ -105,7 +105,7 @@ docker compose logs -f
 Set `ISOLA_CAPTURE_ENABLED=true`, restart isola, and choose **Record files** from the viewer's menu. isola saves every response body the sandbox downloads, with its URL, status, MIME type, size, hash and timestamps. Identical bodies are stored once.
 
 - While recording, a chip shows `REC mm:ss · X MB`. Stop recording from the same menu, or let it stop when the session ends.
-- **Saved files** opens the Resources panel next to the live view, at the bottom or the side. Drag its edge to resize it. The new tab icon opens the same archive at `/session/<id>/captures`.
+- **Saved files** opens the Resources panel next to the live view, at the bottom or the side. Drag its edge to resize it, or unpin it to lay it over the page. The new tab icon opens the same archive at `/session/<id>/captures`.
 - Files are grouped by host, or by MIME type in **type** mode. Groups can be collapsed and searched. Each row shows the path under its host, the URL, MIME type, size and save time, plus a version badge when the content at a URL changed.
 - You can download single files or the whole archive as a zip, and preview text and images. HTML is shown as source and never run.
 - Archives are stored under `<ISOLA_DATA_DIR>/captures/<session_id>/` as a folder tree that mirrors the URLs (`files/<host>/<path>…`, with `index.txt` mapping URLs to files). They are kept after the session ends.
