@@ -175,10 +175,6 @@ sequenceDiagram
 only look, or look and act. **Pause** and **Remove** stay in the toolbar, and its
 actions wait while you use the page.
 
-> [!NOTE]
-> Invitations, captcha requests and full-page screenshots are newer than v1.12.1.
-> Until the next release, [build from source](#quick-start) to use them.
-
 ### Limits on the agent
 
 - **Its own sessions only.** A token reaches the sessions it created or was

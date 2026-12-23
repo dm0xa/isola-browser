@@ -6,11 +6,14 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-12-23
+## [1.13.0] - 2026-12-23
 
 **Update the backend and the sandbox image together.** With an older image,
 captcha requests get no input, an invited agent cannot read the network log, and
-screenshots from the viewer and full-page screenshots fail.
+screenshots from the viewer and full-page screenshots fail. **Two inputs from
+earlier 1.x releases are gone, so check your scripts and agents:**
+`attach_session` no longer takes `session_id` and `session_token`, and
+`mode: "everyday"` is refused.
 
 ### Added
 
@@ -1024,8 +1027,8 @@ content instead of adding to it.
 Initial release: a Go control plane that boots a disposable Docker sandbox
 running offscreen Chromium.
 
-[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v2.0.0...HEAD
-[2.0.0]: https://github.com/dm0xa/isola-browser/compare/v1.12.1...v2.0.0
+[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/dm0xa/isola-browser/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/dm0xa/isola-browser/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/dm0xa/isola-browser/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/dm0xa/isola-browser/compare/v1.11.0...v1.11.1
