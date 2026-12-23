@@ -43,9 +43,9 @@ screenshots from the viewer and full-page screenshots fail.
   headers…**. The session id and connection quality are at the bottom of the menu.
 - **Settings are visible on the start page.** Picture size, language and Tor are
   one line under the address instead of behind the gear icon.
-- **The network and saved files panels are always solid.** They sit next to the page,
-  which scales to the room left without reloading its layout. The pin button lets a
-  panel float over the page instead.
+- **The network and saved files panels are solid and sit next to the page**, which is
+  resized to the room left, keeping its text size. The pin button floats a panel over
+  the page instead; it is slightly see-through until you point at it.
 - When an agent asks to click and type, the notice says that allowing covers all
   open tabs. On a phone, the agent's controls are at the bottom of the screen.
 - **`attach_session` takes an `invite` code** instead of `session_id` and

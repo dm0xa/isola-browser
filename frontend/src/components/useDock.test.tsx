@@ -34,3 +34,15 @@ it('is pinned until told otherwise, and remembers it', () => {
   act(() => first.result.current[1]());
   expect(renderHook(() => usePinned()).result.current[0]).toBe(false);
 });
+
+it('holds the room still during a drag and takes the new size on release', () => {
+  const onDock = vi.fn();
+  const { rerender } = renderHook(
+    ({ size, dragging }) => useDock('bottom', size, onDock, dragging),
+    { initialProps: { size: 300, dragging: false } },
+  );
+  rerender({ size: 360, dragging: true });
+  expect(onDock).toHaveBeenLastCalledWith({ right: 0, bottom: 300 });
+  rerender({ size: 400, dragging: false });
+  expect(onDock).toHaveBeenLastCalledWith({ right: 0, bottom: 400 });
+});

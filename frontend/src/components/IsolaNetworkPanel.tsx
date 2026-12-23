@@ -889,6 +889,7 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
     e.preventDefault();
     e.stopPropagation();
     draggingRef.current = true;
+    setDragging(true);
     startRectRef.current = {
       width: sideWidth,
       height: bottomHeight,
@@ -914,6 +915,7 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
     const onUp = () => {
       if (draggingRef.current) {
         draggingRef.current = false;
+        setDragging(false);
         startRectRef.current = null;
         document.body.style.userSelect = '';
         document.body.style.cursor = '';
@@ -930,7 +932,8 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
   // In the viewer the panel is opaque. Pinned, it takes its room from the
   // picture (onDock); unpinned, it lies over the picture.
   const [pinned, togglePinned] = usePinned();
-  useDock(full || !pinned ? null : layout, layout === 'bottom' ? bottomHeight : sideWidth, onDock);
+  const [dragging, setDragging] = useState(false);
+  useDock(full || !pinned ? null : layout, layout === 'bottom' ? bottomHeight : sideWidth, onDock, dragging);
   const panelStyle: CSSProperties = full
     ? { inset: 0 }
     : layout === 'bottom'
@@ -945,7 +948,7 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
       className={`z-30 flex flex-col bg-white text-xs text-zinc-800 dark:bg-gray-950 dark:text-gray-200 ${
         full
           ? 'absolute inset-0'
-          : `absolute border-zinc-300 dark:border-gray-700 ${layout === 'bottom' ? 'border-t' : 'border-l'}${pinned ? '' : ' shadow-2xl'}`
+          : `absolute border-zinc-300 dark:border-gray-700 ${layout === 'bottom' ? 'border-t' : 'border-l'}${!full && !pinned ? ' shadow-2xl [&:not(:hover):not(:has(:focus-visible))]:opacity-85' : ''}`
       }`}
       style={panelStyle}
     >

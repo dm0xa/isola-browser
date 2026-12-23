@@ -77,6 +77,7 @@ export function CapturePanel({ archiveId, status, layout, onLayout, onClose, onP
     e.preventDefault();
     e.stopPropagation();
     draggingRef.current = true;
+    setDragging(true);
     startRectRef.current = {
       width: sideWidth,
       height: bottomHeight,
@@ -102,6 +103,7 @@ export function CapturePanel({ archiveId, status, layout, onLayout, onClose, onP
     const onUp = () => {
       if (draggingRef.current) {
         draggingRef.current = false;
+        setDragging(false);
         startRectRef.current = null;
         document.body.style.userSelect = '';
         document.body.style.cursor = '';
@@ -125,7 +127,8 @@ export function CapturePanel({ archiveId, status, layout, onLayout, onClose, onP
   }, []);
 
   const [pinned, togglePinned] = usePinned();
-  useDock(pinned ? layout : null, layout === 'bottom' ? bottomHeight : sideWidth, onDock);
+  const [dragging, setDragging] = useState(false);
+  useDock(pinned ? layout : null, layout === 'bottom' ? bottomHeight : sideWidth, onDock, dragging);
   const panelStyle: CSSProperties = layout === 'bottom'
     ? { left: 0, right: 0, bottom: 0, height: `${bottomHeight}px` }
     : { top: 0, right: 0, bottom: 0, width: `${sideWidth}px` };
@@ -140,7 +143,7 @@ export function CapturePanel({ archiveId, status, layout, onLayout, onClose, onP
 
   return (
     <div
-      className={`absolute z-30 flex flex-col overflow-hidden border-zinc-300 bg-white text-xs text-zinc-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200 ${layout === 'bottom' ? 'border-t' : 'border-l'}${pinned ? '' : ' shadow-2xl'}`}
+      className={`absolute z-30 flex flex-col overflow-hidden border-zinc-300 bg-white text-xs text-zinc-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200 ${layout === 'bottom' ? 'border-t' : 'border-l'}${!pinned ? ' shadow-2xl [&:not(:hover):not(:has(:focus-visible))]:opacity-85' : ''}`}
       style={panelStyle}
     >
       {layout === 'bottom' && (
