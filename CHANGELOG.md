@@ -6,6 +6,8 @@ publishes the section matching the tag.
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-23
+
 **Update the backend and the sandbox image together.** An older image ignores
 `session.ca_file` and `accept_dialog`.
 
@@ -1045,7 +1047,8 @@ content instead of adding to it.
 Initial release: a Go control plane that boots a disposable Docker sandbox
 running offscreen Chromium.
 
-[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/dm0xa/isola-browser/compare/v1.13.1...HEAD
+[1.13.1]: https://github.com/dm0xa/isola-browser/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/dm0xa/isola-browser/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/dm0xa/isola-browser/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/dm0xa/isola-browser/compare/v1.11.1...v1.12.0
