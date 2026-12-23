@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Check, Copy, Download, ExternalLink, PanelBottom, PanelRight, X } from 'lucide-react';
 import { cookieDomainLabel, cookieExpiryLabel } from '../lib/cookieEntries';
 import { getNetworkLogMaxEntries } from '../lib/config';
 import {
@@ -17,6 +18,8 @@ import { CLASS_ACCENT, CLASS_ACCENT_LIGHT, CLASS_LABEL, CLASS_NAME, CLASS_ORDER,
 import { apiErrorText } from '../lib/apiError';
 import { useTheme } from '../lib/ThemeContext';
 import { ResourceGraph } from './ResourceGraph';
+import { PanelButton } from './PanelButton';
+import { useDock, type DockInsets } from './useDock';
 
 export interface NetEntry {
   id: string;
@@ -435,13 +438,15 @@ interface Props {
   full?: boolean;
   // When provided, offer a "new tab" action in the header.
   onPopOut?: () => void;
+  /** Told how much room the docked panel takes, so the picture can make way. */
+  onDock?: (insets: DockInsets) => void;
   closeTitle?: string;
   // SHA-1 digests of response bodies already persisted to the capture archive.
   // The panel never fetches the manifest itself; the viewer passes the set.
   savedHashes?: ReadonlySet<string>;
 }
 
-export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layout, tab, onTab, onLayout, onClose, onSizeChange, tabs, docHeaders, onIntel, intelDisabled, full, onPopOut, closeTitle, savedHashes }: Props) {
+export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layout, tab, onTab, onLayout, onClose, onSizeChange, tabs, docHeaders, onIntel, intelDisabled, full, onPopOut, closeTitle, savedHashes, onDock }: Props) {
   const { theme } = useTheme();
   const [filter, setFilter] = useState('');
   const [onlyFlagged, setOnlyFlagged] = useState(false);
@@ -450,7 +455,6 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
   const [statusFilter, setStatusFilter] = useState<ReadonlySet<StatusGroup>>(new Set());
   const [typeFilter, setTypeFilter] = useState<ReadonlySet<ResourceClass>>(new Set());
   const [showFilters, setShowFilters] = useState(!!full);
-  const [hot, setHot] = useState(false);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [copiedTag, setCopiedTag] = useState('');
   const [reconHost, setReconHost] = useState('');
@@ -923,30 +927,25 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
     };
   }, [layout]);
 
-  // The standalone page fills its parent with an opaque panel. The in-viewer
-  // panel floats over the stream: a solid card inset from the edges that does
-  // not reserve canvas space.
-  const panelBg = theme === 'light' ? 'rgba(255, 255, 255, 0.97)' : 'rgba(17, 24, 39, 0.97)';
-  const FLOAT_INSET = 12;
+  // In the viewer the panel is docked: it is opaque and takes its room from the
+  // picture (onDock) instead of covering it.
+  useDock(full ? null : layout, layout === 'bottom' ? bottomHeight : sideWidth, onDock);
   const panelStyle: CSSProperties = full
-    ? { inset: 0, backgroundColor: panelBg }
+    ? { inset: 0 }
     : layout === 'bottom'
-      ? { left: FLOAT_INSET, right: FLOAT_INSET, bottom: FLOAT_INSET, height: `${bottomHeight}px` }
-      // Clear the 36px isola browser chrome (tab strip) plus the float margin.
-      : { top: FLOAT_INSET + 32, right: FLOAT_INSET, bottom: FLOAT_INSET, width: `${sideWidth}px` };
+      ? { left: 0, right: 0, bottom: 0, height: `${bottomHeight}px` }
+      : { top: 0, right: 0, bottom: 0, width: `${sideWidth}px` };
 
   const activeFilters = methodFilter.size + statusFilter.size + typeFilter.size;
   const narrow = !full && layout === 'side';
 
   return (
     <div
-      onMouseEnter={() => setHot(true)}
-      onMouseLeave={() => setHot(false)}
-      className={
+      className={`z-30 flex flex-col bg-white text-xs text-zinc-800 dark:bg-gray-950 dark:text-gray-200 ${
         full
-          ? 'absolute inset-0 z-30 flex flex-col font-mono text-xs text-zinc-800 dark:text-gray-200'
-          : `absolute z-30 flex flex-col overflow-hidden rounded-xl border border-cyan-500/30 bg-white font-mono text-xs text-zinc-800 shadow-2xl transition-opacity duration-200 dark:border-cyan-500/20 dark:bg-slate-950 dark:text-gray-200 ${hot ? 'opacity-100' : 'opacity-60'}`
-      }
+          ? 'absolute inset-0'
+          : `absolute border-zinc-300 dark:border-gray-700 ${layout === 'bottom' ? 'border-t' : 'border-l'}`
+      }`}
       style={panelStyle}
     >
       {!full && layout === 'bottom' && (
@@ -963,23 +962,36 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
         <div
           onMouseDown={onResizeStart}
           onDoubleClick={() => setSideWidth(DEFAULT_SIDE_WIDTH)}
-          className="absolute left-0 top-0 bottom-0 z-40 w-1.5 cursor-ew-resize hover:bg-cyan-500/20 transition-colors"
+          className="absolute left-0 top-0 bottom-0 z-40 flex w-1.5 cursor-ew-resize hover:bg-cyan-500/20 transition-colors"
           title="Drag to resize · double-click to reset"
         >
           <div className="pointer-events-none my-auto ml-px h-10 w-0.5 rounded-full bg-zinc-400 dark:bg-gray-600" />
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-zinc-300 px-2 py-1.5 dark:border-gray-700">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-bold text-zinc-900 dark:text-gray-100">Analysis</span>
-          <span className={`whitespace-nowrap ${flaggedCount ? 'rounded bg-amber-500/20 px-1.5 py-0.5 text-amber-700 dark:text-amber-300' : 'text-zinc-500 dark:text-gray-500'}`}>
-            {tabFilter === '' ? entries.length : `${tabFiltered.length}/${entries.length}`} req · {flaggedCount} flagged
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 border-b border-zinc-300 bg-zinc-100 px-2 dark:border-gray-700 dark:bg-gray-900">
+        <div className="flex flex-wrap items-center">
+          {TABS.map((t) => (
+            <button key={t} onClick={() => onTab(t)}
+              className={`h-9 whitespace-nowrap border-b-2 px-2.5 text-xs capitalize transition-colors ${tab === t ? 'border-cyan-600 font-semibold text-zinc-900 dark:border-cyan-400 dark:text-white' : 'border-transparent text-zinc-600 hover:text-zinc-900 dark:text-gray-400 dark:hover:text-white'}`}>
+              {t}
+              {t === 'domains' && domainRows.length > 0 && ` (${domainRows.length})`}
+              {t === 'headers' && docHeaderRows.length > 0 && ` (${docHeaderRows.length})`}
+              {t === 'trackers' && trackerAgg.trackers.length > 0 && ` (${trackerAgg.trackers.length})`}
+              {t === 'recon' && reconResult ? ` (${Object.keys(reconResult.probes || reconResult.dns || {}).length})` : null}
+              {t === 'console' && consoleFiltered.length > 0 && ` (${consoleFiltered.length})`}
+              {t === 'cookies' && cookieEntries.length > 0 && ` (${cookieEntries.length})`}
+            </button>
+          ))}
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2 py-1">
+          <span className={`whitespace-nowrap ${flaggedCount ? 'rounded bg-amber-500/20 px-1.5 py-0.5 text-amber-800 dark:text-amber-300' : 'text-zinc-600 dark:text-gray-400'}`}>
+            {tabFilter === '' ? entries.length : `${tabFiltered.length}/${entries.length}`} requests, {flaggedCount} flagged
           </span>
-          <input type="text" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="filter…" className={`${narrow ? 'w-24' : 'w-40'} rounded border border-zinc-300 bg-white px-2 py-0.5 text-zinc-800 outline-hidden focus:border-cyan-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200`} />
+          <input type="text" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter" aria-label="Filter requests" className={`${narrow ? 'w-24' : 'w-40'} rounded border border-zinc-300 bg-white px-2 py-0.5 text-zinc-800 outline-hidden focus:border-cyan-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200`} />
           <label className="flex cursor-pointer items-center gap-1 select-none">
             <input type="checkbox" checked={onlyFlagged} onChange={(e) => setOnlyFlagged(e.target.checked)} className="accent-amber-400" />
-            flagged
+            Flagged only
           </label>
           {tab === 'network' && (
             <button
@@ -988,7 +1000,7 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
               title="Filter by method, status and type"
               className={`whitespace-nowrap rounded px-1.5 py-0.5 hover:bg-zinc-200 dark:hover:bg-gray-700 ${showFilters || activeFilters > 0 ? 'text-cyan-600 dark:text-cyan-400' : 'text-zinc-500 dark:text-gray-400'}`}
             >
-              filters{activeFilters > 0 && ` (${activeFilters})`}
+              Filters{activeFilters > 0 && ` (${activeFilters})`}
             </button>
           )}
           {tabOptions.length >= 2 && (
@@ -998,42 +1010,26 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
               className="rounded border border-zinc-300 bg-white px-1 py-0.5 text-zinc-800 outline-hidden focus:border-cyan-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
               title="Show only traffic from one browser tab"
             >
-              <option value="">all tabs</option>
+              <option value="">All tabs</option>
               {tabOptions.map((t) => (
                 <option key={t.id} value={t.id} title={t.title}>{t.label}</option>
               ))}
             </select>
           )}
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          <button onClick={copyAction} disabled={copyCount === 0} className="whitespace-nowrap rounded px-1.5 py-0.5 text-cyan-600 hover:bg-zinc-200 hover:text-cyan-700 disabled:opacity-40 dark:text-cyan-400 dark:hover:bg-gray-700 dark:hover:text-cyan-200" title={copyTitle}>
-            {copiedTag === copyTag ? '✓ copied' : '⧉ copy'}
-          </button>
-          <button onClick={exportHAR} className="whitespace-nowrap rounded px-1.5 py-0.5 text-cyan-600 hover:bg-zinc-200 hover:text-cyan-700 dark:text-cyan-400 dark:hover:bg-gray-700 dark:hover:text-cyan-200" title="Export captured requests as HAR 1.2">⇩ HAR</button>
+          <PanelButton label={copyTitle} disabled={copyCount === 0} onClick={copyAction}>
+            {copiedTag === copyTag ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />}
+          </PanelButton>
+          <PanelButton label="Save the captured requests as a HAR 1.2 file" onClick={exportHAR}><Download size={15} aria-hidden /></PanelButton>
           {onPopOut && (
-            <button onClick={onPopOut} className="whitespace-nowrap rounded px-1.5 py-0.5 text-cyan-600 hover:bg-zinc-200 hover:text-cyan-700 dark:text-cyan-400 dark:hover:bg-gray-700 dark:hover:text-cyan-200" title="Open this monitor in a new browser tab">↗ new tab</button>
+            <PanelButton label="Open this monitor in a new browser tab" onClick={onPopOut}><ExternalLink size={15} aria-hidden /></PanelButton>
           )}
           {!full && (
-            <button onClick={() => onLayout(layout === 'bottom' ? 'side' : 'bottom')} className="whitespace-nowrap rounded px-1.5 py-0.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100" title={layout === 'bottom' ? 'Move panel to the side' : 'Move panel to the bottom'}>
-              {layout === 'bottom' ? '⇥ side' : '⤓ bottom'}
-            </button>
+            <PanelButton label={layout === 'bottom' ? 'Move panel to the side' : 'Move panel to the bottom'} onClick={() => onLayout(layout === 'bottom' ? 'side' : 'bottom')}>
+              {layout === 'bottom' ? <PanelRight size={15} aria-hidden /> : <PanelBottom size={15} aria-hidden />}
+            </PanelButton>
           )}
-          <button onClick={onClose} className="whitespace-nowrap rounded px-1.5 py-0.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100" title={closeTitle || 'Close panel'}>✕</button>
+          <PanelButton label={closeTitle || 'Close panel'} onClick={onClose}><X size={15} aria-hidden /></PanelButton>
         </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-0 border-b border-zinc-300 px-1 dark:border-gray-700">
-        {TABS.map((t) => (
-          <button key={t} onClick={() => onTab(t)}
-            className={`whitespace-nowrap px-3 py-1 text-[11px] capitalize transition-colors ${tab === t ? 'border-b-2 border-cyan-500 text-cyan-600 dark:border-cyan-400 dark:text-cyan-300' : 'text-zinc-500 hover:text-zinc-700 dark:text-gray-500 dark:hover:text-gray-300'}`}>
-            {t}
-            {t === 'domains' && domainRows.length > 0 && ` (${domainRows.length})`}
-            {t === 'headers' && docHeaderRows.length > 0 && ` (${docHeaderRows.length})`}
-            {t === 'trackers' && trackerAgg.trackers.length > 0 && ` (${trackerAgg.trackers.length})`}
-            {t === 'recon' && reconResult ? ` (${Object.keys(reconResult.probes || reconResult.dns || {}).length})` : null}
-            {t === 'console' && consoleFiltered.length > 0 && ` (${consoleFiltered.length})`}
-            {t === 'cookies' && cookieEntries.length > 0 && ` (${cookieEntries.length})`}
-          </button>
-        ))}
       </div>
       {tab === 'network' && (
         <>
@@ -1131,12 +1127,12 @@ export function IsolaNetworkPanel({ entries, consoleEntries, cookieEntries, layo
               )}
             </div>
           )}
-          <div className="flex items-center gap-2 border-b border-zinc-200 px-2 py-0.5 text-[10px] uppercase tracking-wide text-zinc-500 dark:border-gray-800 dark:text-gray-500">
-            {!narrow && <span className={`${full ? 'w-[92px]' : 'w-16'} shrink-0`}>time</span>}
-            <span className="w-12 shrink-0">method</span><span className="w-10 shrink-0">status</span>
-            <span className="min-w-0 flex-1">host + path</span>
-            {!narrow && <span className="w-20 shrink-0">type</span>}
-            <span className="w-14 shrink-0 text-right">size</span>
+          <div className="flex items-center gap-2 border-b border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-600 dark:border-gray-800 dark:text-gray-400">
+            {!narrow && <span className={`${full ? 'w-[92px]' : 'w-16'} shrink-0`}>Time</span>}
+            <span className="w-12 shrink-0">Method</span><span className="w-10 shrink-0">Status</span>
+            <span className="min-w-0 flex-1">Address</span>
+            {!narrow && <span className="w-20 shrink-0">Type</span>}
+            <span className="w-14 shrink-0 text-right">Size</span>
             {full && <><span className="w-28 shrink-0">sha1</span><span className="w-24 shrink-0">source IP</span></>}
           </div>
           <div ref={listRef} onScroll={(e) => { const el = e.currentTarget; stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }} className="flex-1 overflow-y-auto">

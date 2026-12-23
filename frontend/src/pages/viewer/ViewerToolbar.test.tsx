@@ -53,6 +53,7 @@ const baseProps: ViewerToolbarProps = {
   onExtend: async () => true,
   isFullscreen: false,
   tabBarSlotRef: createRef<HTMLDivElement>(),
+  navSlotRef: createRef<HTMLDivElement>(),
   rendererStallVisible: false,
   rendererStalledSec: 0,
   captureStallVisible: false,
@@ -119,11 +120,11 @@ describe('ViewerToolbar capture row', () => {
     vi.unstubAllGlobals();
   });
 
-  it('offers Record resources and calls the toggle', () => {
+  it('offers Record files and calls the toggle', () => {
     const onToggleCapture = vi.fn();
     renderToolbar({ onToggleCapture });
 
-    const row = screen.getByRole('menuitemcheckbox', { name: /Record resources/ });
+    const row = screen.getByRole('menuitemcheckbox', { name: /Record files/ });
     expect(row).toBeEnabled();
 
     fireEvent.click(row);
@@ -132,20 +133,20 @@ describe('ViewerToolbar capture row', () => {
 
   it('disables the row when capture is off or the stream is not connected', () => {
     renderToolbar({ captureEnabled: false });
-    expect(screen.getByRole('menuitemcheckbox', { name: /Record resources/ })).toBeDisabled();
+    expect(screen.getByRole('menuitemcheckbox', { name: /Record files/ })).toBeDisabled();
     cleanup();
 
     renderToolbar({ isConnected: false });
-    expect(screen.getByRole('menuitemcheckbox', { name: /Record resources/ })).toBeDisabled();
+    expect(screen.getByRole('menuitemcheckbox', { name: /Record files/ })).toBeDisabled();
   });
 
   it('disables the row while starting or stopping', () => {
     renderToolbar({ captureState: 'starting' });
-    expect(screen.getByRole('menuitemcheckbox', { name: /Record resources/ })).toBeDisabled();
+    expect(screen.getByRole('menuitemcheckbox', { name: /Record files/ })).toBeDisabled();
     cleanup();
 
     renderToolbar({ captureState: 'stopping' });
-    expect(screen.getByRole('menuitemcheckbox', { name: /Record resources/ })).toBeDisabled();
+    expect(screen.getByRole('menuitemcheckbox', { name: /Record files/ })).toBeDisabled();
   });
 
   it('shows Stop recording, a toggled row, and the REC chip while recording', () => {
@@ -209,7 +210,7 @@ describe('ViewerToolbar capture row', () => {
     const onOpenSessionData = vi.fn();
     renderToolbar({ onOpenSessionData });
 
-    const row = screen.getByRole('menuitem', { name: /Send custom data/ });
+    const row = screen.getByRole('menuitem', { name: /Cookies and headers/ });
     expect(row).toBeEnabled();
 
     fireEvent.click(row);
@@ -218,17 +219,17 @@ describe('ViewerToolbar capture row', () => {
 
   it('hides Custom data from a view-only share and disables it while disconnected', () => {
     renderToolbar({ viewOnly: true });
-    expect(screen.queryByRole('menuitem', { name: /Send custom data/ })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /Cookies and headers/ })).toBeNull();
     cleanup();
 
     renderToolbar({ isConnected: false });
-    expect(screen.getByRole('menuitem', { name: /Send custom data/ })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: /Cookies and headers/ })).toBeDisabled();
   });
 
   it('shows the stored launch parameters on hover over the session id', () => {
     renderToolbar();
 
-    const chip = screen.getByText('sess-123');
+    const chip = screen.getByText('sess-123').closest('[title]')!;
     expect(chip).toHaveAttribute('title');
     const title = chip.getAttribute('title') || '';
     expect(title).toContain('1280x720 · 30 fps · chromium');

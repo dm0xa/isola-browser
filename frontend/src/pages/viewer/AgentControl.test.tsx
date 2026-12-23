@@ -21,7 +21,7 @@ function Viewer() {
     <>
       <button onClick={() => setInviting(true)}>open the dialog</button>
       <AgentControl agent={agent} inviting={inviting} onCloseInvite={() => setInviting(false)} />
-      <AgentBanner agent={agent} />
+      <AgentBanner agent={agent} tabCount={7} />
     </>
   );
 }
@@ -141,6 +141,7 @@ describe('AgentControl', () => {
     render(<Viewer />);
     await act(async () => {});
     expect(screen.getByRole('alert').textContent).toContain('Fill in the form');
+    expect(screen.getByRole('alert').textContent).toContain('Allowing covers all 7 tabs.');
     await click('Keep look only');
     expect(sent().at(-1).data).toEqual({ act: false });
     await click('Allow');

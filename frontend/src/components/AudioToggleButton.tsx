@@ -26,8 +26,8 @@ export function AudioToggleButton({
       aria-pressed={!muted}
       className={`p-1.5 rounded transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
         muted
-          ? 'text-zinc-500 dark:text-gray-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-300 dark:hover:bg-gray-800'
-          : 'text-cyan-600 dark:text-cyan-400 hover:bg-zinc-300 dark:hover:bg-gray-800'
+          ? 'text-zinc-600 dark:text-gray-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-400/40 dark:hover:bg-gray-800'
+          : 'text-cyan-600 dark:text-cyan-400 hover:bg-zinc-400/40 dark:hover:bg-gray-800'
       }`}
     >
       {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}

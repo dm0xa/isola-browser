@@ -1,6 +1,6 @@
 import { useCallback, useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Moon, MonitorDown, Settings, Sun, X } from 'lucide-react';
+import { ChevronDown, Moon, MonitorDown, Sun, X } from 'lucide-react';
 import { useConfig } from '../hooks/useConfig';
 import { useInstallPrompt } from '../hooks/useInstallPrompt';
 import { useTheme } from '../lib/ThemeContext';
@@ -64,8 +64,13 @@ function withCurrent(options: readonly IdentityOption[], value: string): Identit
   return [{ value: trimmed, label: `${trimmed} (custom)` }, ...options];
 }
 
+// The settings line under the address: quiet text, no boxes.
+const settingClass =
+  'flex h-11 items-center gap-1 whitespace-nowrap rounded text-sm transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-zinc-500 sm:h-8 sm:text-xs';
+const settingIdle = 'text-zinc-600 hover:text-zinc-900 dark:text-gray-400 dark:hover:text-white';
+const settingOn = 'text-zinc-900 dark:text-white';
 const identitySelectClass =
-  'w-full min-w-0 rounded border border-zinc-400 bg-white px-1.5 py-0.5 text-xs text-zinc-800 focus:border-zinc-600 focus:outline-hidden dark:border-gray-700 dark:bg-gray-900 dark:text-[#aea2a2] dark:focus:border-gray-400';
+  'h-11 w-44 min-w-0 cursor-pointer truncate bg-transparent text-zinc-800 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-zinc-500 sm:h-8 sm:w-36 dark:text-[#d6cfcf] dark:scheme-dark [&>option]:bg-white dark:[&>option]:bg-gray-900';
 
 const textStyle = {
   fontFamily: '"Bitcount Prop Single", monospace',
@@ -101,16 +106,14 @@ export default function LandingPage() {
   const [error, setError] = useState('');
   const [displayedText, setDisplayedText] = useState('');
   const [showCursor, setShowCursor] = useState(true);
-  const [menuOpen, setMenuOpen] = useState(false);
+  // Which setting has its choices unfolded below the line.
+  const [openSetting, setOpenSetting] = useState<'' | 'size' | 'language'>('');
   const [backendOk, setBackendOk] = useState(true);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { resolutionVisible, resolutions, browsers } = useConfig();
   const { available: installAvailable, install: promptInstall, dismiss: dismissInstall } = useInstallPrompt();
   const { theme, toggle: toggleTheme } = useTheme();
-  const menuRef = useRef<HTMLDivElement>(null);
-  const menuPanelRef = useRef<HTMLDivElement>(null);
-  const settingsBtnRef = useRef<HTMLButtonElement>(null);
   const searchError = searchParams.get('error');
   useEffect(() => {
     // Do NOT keep stale launch-paste errors across page reloads / navigations.
@@ -137,9 +140,6 @@ export default function LandingPage() {
   // UTC/en-US) apply; these are sent only when the user typed something.
   const [timezone, setTimezone] = useState(() => localStorage.getItem('isola_timezone') || '');
   const [locale, setLocale] = useState(() => localStorage.getItem('isola_locale') || '');
-  // Advanced (timezone/locale) is collapsed by default: it is tuning, not a
-  // launch decision like resolution or Tor.
-  const [advancedOpen, setAdvancedOpen] = useState(false);
   const transport = 'isola';
 
   // Every launch path funnels through here — the address box, the app tiles and
@@ -210,9 +210,6 @@ export default function LandingPage() {
     }
   }, [resolution, resolutions, defaultResolution, myScreenValue]);
 
-  // isola always runs the Electron image regardless of the browser pick.
-  const browserShown = false;
-
   useEffect(() => {
     const text = 'isola';
     // Reduced-motion users get the finished word at once, without the typing.
@@ -238,41 +235,6 @@ export default function LandingPage() {
     const interval = setInterval(() => setShowCursor((c) => !c), 530);
     return () => clearInterval(interval);
   }, []);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const handler = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [menuOpen]);
-
-  // Keyboard use of the settings menu: Escape closes it and returns focus to
-  // the gear; arrow keys move between its buttons.
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMenuOpen(false);
-        settingsBtnRef.current?.focus();
-        return;
-      }
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      const items = Array.from(menuPanelRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
-      if (items.length === 0) return;
-      e.preventDefault();
-      const i = items.indexOf(document.activeElement as HTMLButtonElement);
-      const next = e.key === 'ArrowDown'
-        ? (i + 1) % items.length
-        : i <= 0 ? items.length - 1 : i - 1;
-      items[next].focus();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [menuOpen]);
 
   useEffect(() => {
     const off = onBackendStatusChange(setBackendOk);
@@ -334,15 +296,14 @@ export default function LandingPage() {
     launchTarget(target);
   };
 
-  const menuItemClass = (active: boolean) =>
-    `block w-full text-left px-3 py-1.5 text-xs transition-colors ${
-      active
-        ? 'text-zinc-800 bg-zinc-300 dark:text-white dark:bg-gray-700'
-        : 'text-zinc-600 hover:text-zinc-800 hover:bg-zinc-300 dark:text-gray-500 dark:hover:text-white dark:hover:bg-gray-700/50'
-    }`;
+  const toggleSetting = (name: 'size' | 'language') => setOpenSetting((open) => (open === name ? '' : name));
+  const sizes = [
+    ...resolutions,
+    ...(resolutions.some((r) => r.value === myScreenValue) ? [] : [{ value: myScreenValue, label: 'This screen' }]),
+  ];
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen px-6 bg-zinc-200 dark:bg-gray-950 transition-colors">
+    <div className="flex flex-col items-center justify-center min-h-screen px-6 pt-34 sm:pt-17 bg-zinc-200 dark:bg-gray-950 transition-colors">
       {/* Top-right: theme toggle */}
       <div className="absolute top-6 right-6 flex gap-4 text-sm">
         <button
@@ -394,166 +355,6 @@ export default function LandingPage() {
             className="flex-1 bg-transparent text-zinc-800 dark:text-[#aea2a2] text-base sm:text-sm placeholder-zinc-500 dark:placeholder-white/50 focus:outline-hidden py-1"
             autoFocus={!(me && me.apps.length > 0)}
           />
-          <span
-            className="shrink-0 max-w-[9rem] truncate pb-1 text-[10px] tabular-nums text-zinc-500 dark:text-gray-600"
-            title="Settings for the next launch"
-          >
-            {resolutions.find((r) => r.value === resolution)?.label ?? resolution}
-            {torEnabled ? ' · Tor' : ''}
-          </span>
-          <div className="relative" ref={menuRef}>
-            <button
-              ref={settingsBtnRef}
-              type="button"
-              onClick={() => setMenuOpen(!menuOpen)}
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              className="text-gray-400 hover:text-gray-700 dark:text-gray-500 dark:hover:text-white transition-colors pb-0.5"
-              title="Settings"
-            >
-              <Settings className="w-4 h-4" aria-hidden />
-            </button>
-            {menuOpen && (
-              <div ref={menuPanelRef} role="menu" className="absolute bottom-full left-0 mb-1 bg-zinc-200 dark:bg-gray-800 border border-zinc-400 dark:border-gray-700 rounded-lg py-1 shadow-xl z-50 min-w-[240px]">
-                {resolutionVisible && (
-                  <>
-                    <div className="px-3 py-1 text-[10px] text-gray-500 dark:text-gray-600 uppercase tracking-wider">Resolution</div>
-                    {resolutions.map((r) => (
-                      <button
-                        key={r.value}
-                        type="button"
-                        onClick={() => { setResolution(r.value); }}
-                        className={menuItemClass(resolution === r.value)}
-                      >
-                        {r.label}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => { setResolution(myScreenValue); }}
-                      className={menuItemClass(resolution === myScreenValue) + ' flex items-center justify-between gap-3'}
-                      title="Match your display size"
-                    >
-                      <span>Current</span>
-                      <span className="tabular-nums opacity-60">{myScreenValue}</span>
-                    </button>
-                  </>
-                )}
-                {resolutionVisible && browserShown && (
-                  <div className="mx-2 my-1 border-t border-zinc-400 dark:border-gray-700" />
-                )}
-                {browserShown && (
-                  <>
-                    <div className="px-3 py-1 text-[10px] text-zinc-600 dark:text-gray-600 uppercase tracking-wider">Browser</div>
-                    {browsers.map((b) => (
-                      <button
-                        key={b.value}
-                        type="button"
-                        onClick={() => { setBrowserType(b.value); }}
-                        className={menuItemClass(browserType === b.value)}
-                      >
-                        <span className="flex items-center gap-2">
-                          {b.value === 'chromium' && (
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" className="w-3.5 h-3.5 stroke-current fill-none" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                              <circle cx="12" cy="12" r="10" />
-                              <path d="M12 2a10 10 0 0 0-5 18.7L17 8h-5l5 12.7A10 10 0 0 0 12 2z" />
-                              <path d="M17 20.7A10 10 0 0 1 7 8h5l5 12.7z" />
-                              <circle cx="12" cy="12" r="4" />
-                              <circle cx="12" cy="12" r="2.5" />
-                            </svg>
-                          )}
-                          {b.value === 'tor' && (
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" className="w-3.5 h-3.5 stroke-current fill-none" strokeWidth="1.5">
-                              <circle cx="12" cy="12" r="10" />
-                              <circle cx="12" cy="12" r="6" />
-                              <circle cx="12" cy="12" r="3" />
-                            </svg>
-                          )}
-                          {b.label}
-                        </span>
-                      </button>
-                    ))}
-                  </>
-                )}
-                <div className="mx-2 my-1 border-t border-zinc-400 dark:border-gray-700" />
-                <div className="px-3 py-1 text-[10px] text-zinc-600 dark:text-gray-600 uppercase tracking-wider">Tor</div>
-                <button
-                  type="button"
-                  onClick={() => setTorEnabled(!torEnabled)}
-                  className={menuItemClass(torEnabled)}
-                >
-                  <span className="flex items-center gap-2">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" className="w-4 h-4">
-                      {torEnabled ? (
-                        <>
-                          <circle cx="12" cy="12" r="9" fill="currentColor" opacity="0.15" />
-                          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                          <circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.2" />
-                          <circle cx="12" cy="12" r="2.5" fill="currentColor" opacity="0.6" />
-                        </>
-                      ) : (
-                        <>
-                          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.2" />
-                          <circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" strokeWidth="1" />
-                          <circle cx="12" cy="12" r="2.5" fill="none" stroke="currentColor" strokeWidth="0.8" />
-                        </>
-                      )}
-                    </svg>
-                    <span className={torEnabled ? 'text-purple-500' : ''}>
-                      {torEnabled ? 'Enabled' : 'Disabled'}
-                    </span>
-                  </span>
-                </button>
-                <div className="mx-2 my-1 border-t border-zinc-400 dark:border-gray-700" />
-                <button
-                  type="button"
-                  onClick={() => setAdvancedOpen((open) => !open)}
-                  aria-expanded={advancedOpen}
-                  aria-controls="isola-advanced"
-                  className={menuItemClass(advancedOpen) + ' flex items-center gap-2'}
-                >
-                  <span className="flex-1 text-left">Advanced</span>
-                  <span className={`truncate text-[10px] ${advancedOpen ? 'opacity-70' : 'opacity-50'}`}>
-                    {identitySummary(locale, timezone)}
-                  </span>
-                  <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${advancedOpen ? 'rotate-180' : ''}`} aria-hidden />
-                </button>
-                {advancedOpen && (
-                  <div id="isola-advanced" className="flex flex-col gap-1.5 px-3 pt-1 pb-2">
-                    <label className="flex items-center gap-2 text-[11px] text-zinc-600 dark:text-gray-500">
-                      <span className="w-12 shrink-0">Locale</span>
-                      <select
-                        value={locale}
-                        onChange={(e) => setLocale(e.target.value)}
-                        className={identitySelectClass}
-                      >
-                        <option value="">Random each launch</option>
-                        {withCurrent(LOCALE_OPTIONS, locale).map((option) => (
-                          <option key={option.value} value={option.value}>{option.label}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="flex items-center gap-2 text-[11px] text-zinc-600 dark:text-gray-500">
-                      <span className="w-12 shrink-0">Zone</span>
-                      <select
-                        value={timezone}
-                        onChange={(e) => setTimezone(e.target.value)}
-                        className={identitySelectClass}
-                      >
-                        <option value="">Random each launch</option>
-                        {withCurrent(ZONE_OPTIONS, timezone).map((option) => (
-                          <option key={option.value} value={option.value}>{option.label}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <p className="pl-14 text-[10px] leading-snug text-zinc-500 dark:text-gray-600">
-                      Sets the page's Date, Intl and navigator.languages. Random picks one coherent pair per launch.
-                    </p>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
           <span className="relative group">
             <button
               type="submit"
@@ -587,6 +388,87 @@ export default function LandingPage() {
         )}
         {error && (
           <p role="alert" className="mt-3 text-red-600 dark:text-red-400 text-sm text-center">{error}</p>
+        )}
+
+        {!me?.hide_address_bar && (
+          // Reserves the unfolded row (and the page pads its top by as much), so
+          // opening a setting moves nothing.
+          <div className="min-h-34 pt-1 sm:min-h-17">
+            <div role="group" aria-label="Settings for the next session" className="flex items-center gap-6 sm:gap-7">
+              {resolutionVisible && (
+                <button
+                  type="button"
+                  aria-expanded={openSetting === 'size'}
+                  title="Picture size"
+                  onClick={() => toggleSetting('size')}
+                  className={`${settingClass} ${openSetting === 'size' ? settingOn : settingIdle}`}
+                >
+                  {sizes.find((r) => r.value === resolution)?.label ?? resolution}
+                  <ChevronDown className={`h-2.5 w-2.5 opacity-70 transition-transform ${openSetting === 'size' ? 'rotate-180' : ''}`} aria-hidden />
+                </button>
+              )}
+              <button
+                type="button"
+                aria-expanded={openSetting === 'language'}
+                title="The language and time zone that pages see"
+                onClick={() => toggleSetting('language')}
+                className={`${settingClass} min-w-0 ${openSetting === 'language' || locale || timezone ? settingOn : settingIdle}`}
+              >
+                <span className="truncate">{identitySummary(locale, timezone)}</span>
+                <ChevronDown className={`h-2.5 w-2.5 shrink-0 opacity-70 transition-transform ${openSetting === 'language' ? 'rotate-180' : ''}`} aria-hidden />
+              </button>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={torEnabled}
+                aria-label="Tor"
+                title={torEnabled ? 'New sessions route through Tor' : 'Route new sessions through Tor'}
+                onClick={() => setTorEnabled(!torEnabled)}
+                className={`${settingClass} ${torEnabled ? 'text-purple-700 dark:text-purple-400' : settingIdle}`}
+              >
+                {torEnabled ? 'Tor on' : 'Tor off'}
+              </button>
+            </div>
+            {openSetting === 'size' && (
+              <div role="radiogroup" aria-label="Picture size" className="flex flex-wrap items-center gap-x-4 sm:gap-x-5">
+                {sizes.map((r) => (
+                  <button
+                    key={r.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={resolution === r.value}
+                    title={r.value.replace('x', ' × ')}
+                    onClick={() => setResolution(r.value)}
+                    className={`${settingClass} ${resolution === r.value ? settingOn : settingIdle}`}
+                  >
+                    <span className={`border-b py-0.5 ${resolution === r.value ? 'border-current' : 'border-transparent'}`}>{r.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {openSetting === 'language' && (
+              <div className="flex flex-col gap-x-7 text-sm text-zinc-600 sm:flex-row sm:text-xs dark:text-gray-400">
+                <label className="flex items-center gap-2">
+                  <span className="max-sm:w-20">Language</span>
+                  <select value={locale} onChange={(e) => setLocale(e.target.value)} className={identitySelectClass}>
+                    <option value="">Random</option>
+                    {withCurrent(LOCALE_OPTIONS, locale).map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2">
+                  <span className="max-sm:w-20">Time zone</span>
+                  <select value={timezone} onChange={(e) => setTimezone(e.target.value)} className={identitySelectClass}>
+                    <option value="">Random</option>
+                    {withCurrent(ZONE_OPTIONS, timezone).map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+          </div>
         )}
 
         {me && me.apps.length > 0 && (

@@ -36,6 +36,17 @@ screenshots from the viewer and full-page screenshots fail.
 
 ### Changed
 
+- **The viewer has a two-row bar.** Tabs are on top; back, forward, reload and the
+  address are below. Tabs shrink as you open more, and a button with their number
+  lists them all when they do not fit. The **⋮** menu is grouped; **Record
+  resources** is now **Record files** and **Send custom data…** is **Cookies and
+  headers…**. The session id and connection quality are at the bottom of the menu.
+- **Settings are visible on the start page.** Picture size, language and Tor are
+  one line under the address instead of behind the gear icon.
+- **The network and saved files panels sit next to the page** and are always solid,
+  instead of covering it half transparent. The page is resized to the room left.
+- When an agent asks to click and type, the notice says that allowing covers all
+  open tabs. On a phone, the agent's controls are at the bottom of the screen.
 - **`attach_session` takes an `invite` code** instead of `session_id` and
   `session_token`. An agent never needs a session token now.
 - A handover link works only in the browser that opened it first. Clients of
