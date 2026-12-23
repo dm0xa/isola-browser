@@ -278,7 +278,7 @@ With `size: 2`, one container is used by a session and the other stays idle, so 
 In `.env` (used by Compose):
 
 ```bash
-ISOLA_API_TOKEN="$(openssl rand -hex 32)"
+ISOLA_API_TOKEN="<openssl rand -hex 32>"
 # several: ISOLA_API_TOKEN="token-one,token-two"
 ```
 
@@ -305,7 +305,7 @@ In `.env` (used by Compose):
 
 ```bash
 ISOLA_MCP_ENABLED=true
-ISOLA_MCP_TOKEN="$(openssl rand -hex 32)"
+ISOLA_MCP_TOKEN="<openssl rand -hex 32>"
 # several: ISOLA_MCP_TOKEN="token-one,token-two"
 ```
 
