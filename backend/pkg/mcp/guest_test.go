@@ -270,7 +270,8 @@ func TestPauseAndRemove(t *testing.T) {
 func TestGuestWaitsForThePerson(t *testing.T) {
 	f := newGuestFixture(t, true)
 	c := f.join(t, true)
-	touched := time.Now().Add(-personIdle + time.Second)
+	// Whole milliseconds, like the stored value; the rest would count as waiting too little.
+	touched := time.Now().Add(-personIdle + time.Second).Truncate(time.Millisecond)
 	_ = f.cache.Set(context.Background(), "session:"+f.sid+":person_touch", strconv.FormatInt(touched.UnixMilli(), 10), time.Hour)
 	callToolText(t, c, "snapshot", f.args())
 	if time.Since(touched) >= personIdle {
