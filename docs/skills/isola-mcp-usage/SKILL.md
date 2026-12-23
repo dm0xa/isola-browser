@@ -158,11 +158,14 @@ When the page may be malicious, which is the point of using isola:
 | `snapshot` | `session_id`; `interactive_only` (false), `contains` (text in name or value, case-insensitive), `limit` (150, max 1000), `offset` (0), `format` `text` (default) or `json` | one line per element: `e12 link "Docs"`, `e3 searchbox "Search" value="shoes"`, `e4 checkbox "Terms" (not checked)`. `format: "json"` returns `{nodes:[{ref, role, name, value, state, x, y, w, h}], total}` |
 | `read_page` | `session_id`; `find`, `whole_page` (false), `offset`, `limit` (8000 characters, max 40000) | the visible text with `#` headings, `-` lists and table rows, main content only unless `whole_page` |
 | `get_links` | `session_id`; `limit` (200, max 1000), `host_contains` (matches the link URL) | `{url, title, count, links:[{href, text, ref}]}`. `href` is absolute; `ref` is included when the link can be matched to a snapshot node |
-| `screenshot` | `session_id`; `format` `png` (default) or `jpeg`, `quality` 1–100 (85); `full_page` (false), `offset` (0, pixels, needs `full_page`) | image block + `{format, mime, width, height, bytes}`. With `full_page`: up to 5 image blocks, top to bottom, JPEG by default, + `{format, mime, width, page_height, parts:[{y, height, bytes}]}` and the `offset` that continues |
+| `screenshot` | `session_id`; `format` `png` (default) or `jpeg`, `quality` 1–100 (85); `full_page` (false), `offset` (0, pixels, needs `full_page`); `full_size` (false) | image block + `{format, mime, width, height, bytes}`. With `full_page`: up to 5 image blocks, top to bottom, JPEG by default, + `{format, mime, width, page_height, parts:[{y, height, bytes}]}` and the `offset` that continues |
 
 - `snapshot` is for automation; `screenshot` is what a person would see. Use
   `screenshot` for CAPTCHAs, layout and pages drawn on a canvas. Use `snapshot`
   to pick what to click.
+- Pictures are shrunk to 1280 pixels wide when the page is wider, which costs less
+  than half the tokens at 1920x1080. Use `full_size: true` only when small text is
+  unreadable. `click {x, y}` takes points as on your last `screenshot`, shrunk or not.
 - To see more than the visible part, use one `screenshot {full_page: true}`
   instead of scrolling and taking several. Do not click points read off it: they
   are positions on the page, not in the window.
@@ -170,6 +173,8 @@ When the page may be malicious, which is the point of using isola:
   reused. After `navigate`, or a click that loads a new page, call `snapshot`
   again before the next `click` or `type`; an old ref fails with a message saying
   exactly that.
+- Text that a line already shows is not repeated: `link "Docs"` has no second line
+  for the text "Docs" inside it.
 - Filters search the whole page. A long answer ends with the `offset` that
   continues it.
 - Use `get_links` to move around a site: `click` its `ref` or `navigate` to its

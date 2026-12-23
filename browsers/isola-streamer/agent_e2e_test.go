@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -340,6 +341,19 @@ func agentForms(t *testing.T, base string, eval func(string) string) {
 		return JSON.stringify({x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2)}); })()`)), &at)
 	act("/click", fmt.Sprintf(`{"x":%d,"y":%d}`, at.X, at.Y))
 	a.eventually("click at a point", `String(document.querySelectorAll('[role=alert]').length)`, "2")
+
+	// A point read off a shrunk picture lands on the same element.
+	code, out := a.call(http.MethodGet, "/screenshot?format=jpeg&max_width=640", "")
+	var small struct{ Width, Height int }
+	if code != http.StatusOK || json.Unmarshal([]byte(out), &small) != nil || small.Width != 640 {
+		t.Fatalf("shrunk picture: %d %.200s", code, out)
+	}
+	width, _ := strconv.Atoi(eval(`String(innerWidth)`))
+	act("/click", fmt.Sprintf(`{"x":%d,"y":%d}`, at.X*small.Width/width, at.Y*small.Width/width))
+	a.eventually("click at a point of a shrunk picture", `String(document.querySelectorAll('[role=alert]').length)`, "3")
+	if code, _ := a.call(http.MethodGet, "/screenshot?format=jpeg", ""); code != http.StatusOK {
+		t.Errorf("full-size picture: %d", code)
+	}
 	if code, out := a.call(http.MethodPost, "/click", `{"x":5,"y":99999}`); code != http.StatusConflict || !strings.Contains(out, "outside") {
 		t.Errorf("point outside the page: %d %s", code, out)
 	}

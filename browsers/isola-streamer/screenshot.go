@@ -1,13 +1,22 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"log"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	xdraw "golang.org/x/image/draw"
 )
 
 func screenshotHandler(w http.ResponseWriter, r *http.Request) {
@@ -28,20 +37,35 @@ func screenshotHandler(w http.ResponseWriter, r *http.Request) {
 		quality = n
 	}
 
+	// max_width shrinks wider pictures, which cost an agent more tokens.
+	maxWidth := 0
+	if v := strings.TrimSpace(r.URL.Query().Get("max_width")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < minShotWidth {
+			http.Error(w, "invalid max_width", http.StatusBadRequest)
+			return
+		}
+		maxWidth = n
+	}
+
 	// An unwatched page is drawn once a second, and a picture waits for up to
 	// three of those frames.
 	defer holdProducerCapture()()
 
 	if r.URL.Query().Get("full_page") == "1" {
-		fullPageScreenshot(w, r, format, quality)
+		fullPageScreenshot(w, r, format, quality, maxWidth)
 		return
 	}
+	captureFormat := format
+	if maxWidth > 0 {
+		captureFormat = "png" // encoded once more below, so keep it lossless
+	}
 	params := map[string]interface{}{
-		"format":                format,
+		"format":                captureFormat,
 		"fromSurface":           true,
 		"captureBeyondViewport": false,
 	}
-	if format == "jpeg" {
+	if captureFormat == "jpeg" {
 		params["quality"] = quality
 	}
 
@@ -51,14 +75,34 @@ func screenshotHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var parsed struct {
-		Data string `json:"data"`
+		Data []byte `json:"data"`
 	}
-	if err := json.Unmarshal(raw, &parsed); err != nil || parsed.Data == "" {
+	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Data) == 0 {
 		http.Error(w, "screenshot empty", http.StatusInternalServerError)
 		return
 	}
 
 	width, height := currentCaptureSize()
+	scale := 1.0
+	if maxWidth > 0 {
+		img, err := png.Decode(bytes.NewReader(parsed.Data))
+		if err != nil {
+			writeScreenshotError(w, fmt.Errorf("decode picture: %w", err))
+			return
+		}
+		small := shrinkToWidth(img, maxWidth)
+		if small != img || format != "png" {
+			if parsed.Data, err = encodePicture(small, format, quality); err != nil {
+				writeScreenshotError(w, err)
+				return
+			}
+		}
+		if small != img {
+			width, height = small.Bounds().Dx(), small.Bounds().Dy()
+			scale = float64(img.Bounds().Dx()) / float64(width)
+		}
+	}
+	setShotScale(scale)
 	mime := "image/png"
 	if format == "jpeg" {
 		mime = "image/jpeg"
@@ -71,6 +115,55 @@ func screenshotHandler(w http.ResponseWriter, r *http.Request) {
 		"height":      height,
 		"data_base64": parsed.Data,
 	})
+}
+
+// minShotWidth keeps max_width from asking for a picture nobody can read.
+const minShotWidth = 100
+
+// shotScale is how many page pixels one pixel of the last screenshot covers.
+// An agent reads click points off that picture.
+var (
+	shotScaleMu sync.Mutex
+	shotScale   = 1.0
+)
+
+func setShotScale(scale float64) {
+	shotScaleMu.Lock()
+	shotScale = scale
+	shotScaleMu.Unlock()
+}
+
+// pointOnPage turns a point of the last screenshot into one of the page area:
+// the middle of the page pixels that the picture's pixel stands for.
+func pointOnPage(x, y int) (int, int) {
+	shotScaleMu.Lock()
+	scale := shotScale
+	shotScaleMu.Unlock()
+	at := func(v int) int { return int(math.Floor((float64(v) + 0.5) * scale)) }
+	return at(x), at(y)
+}
+
+// shrinkToWidth returns img itself when it is not wider than maxWidth.
+func shrinkToWidth(img image.Image, maxWidth int) image.Image {
+	b := img.Bounds()
+	if maxWidth <= 0 || b.Dx() <= maxWidth {
+		return img
+	}
+	height := max(int(math.Round(float64(b.Dy())*float64(maxWidth)/float64(b.Dx()))), 1)
+	small := image.NewRGBA(image.Rect(0, 0, maxWidth, height))
+	xdraw.CatmullRom.Scale(small, small.Bounds(), img, b, xdraw.Src, nil)
+	return small
+}
+
+func encodePicture(img image.Image, format string, quality int) ([]byte, error) {
+	var buf bytes.Buffer
+	var err error
+	if format == "jpeg" {
+		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality})
+	} else {
+		err = (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, img)
+	}
+	return buf.Bytes(), err
 }
 
 func writeScreenshotError(w http.ResponseWriter, err error) {

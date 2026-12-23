@@ -180,3 +180,31 @@ func TestTypedFieldShows(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotLeavesOutRepeatedText(t *testing.T) {
+	resetSnapshotRefs(t)
+	nodes, err := compactAXTree(json.RawMessage(`{"nodes":[
+		{"nodeId":"1","backendDOMNodeId":1,"role":{"value":"RootWebArea"},"name":{"value":"Shop news"}},
+		{"nodeId":"2","parentId":"1","backendDOMNodeId":2,"role":{"value":"link"},"name":{"value":"Read the docs"}},
+		{"nodeId":"3","parentId":"2","backendDOMNodeId":3,"role":{"value":"generic"}},
+		{"nodeId":"4","parentId":"3","backendDOMNodeId":4,"role":{"value":"StaticText"},"name":{"value":"docs "}},
+		{"nodeId":"5","parentId":"1","backendDOMNodeId":5,"role":{"value":"StaticText"},"name":{"value":"news"}},
+		{"nodeId":"6","parentId":"1","backendDOMNodeId":6,"role":{"value":"button"},"name":{"value":"Close"}},
+		{"nodeId":"7","parentId":"6","backendDOMNodeId":7,"role":{"value":"StaticText"},"name":{"value":"3 unread"}},
+		{"nodeId":"8","parentId":"1","backendDOMNodeId":8,"role":{"value":"textbox"},"name":{"value":"Search"},"value":{"value":"red shoes"}},
+		{"nodeId":"9","parentId":"8","backendDOMNodeId":9,"role":{"value":"StaticText"},"name":{"value":"red shoes"}},
+		{"nodeId":"10","parentId":"1","backendDOMNodeId":10,"role":{"value":"ListMarker"},"name":{"value":"• "}},
+		{"nodeId":"11","parentId":"1","backendDOMNodeId":11,"role":{"value":"ListMarker"},"name":{"value":"2. "}},
+		{"nodeId":"12","parentId":"1","backendDOMNodeId":12,"role":{"value":"StaticText"},"name":{"value":" "}}]}`), "doc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, n := range nodes {
+		got = append(got, n.Role+" "+strings.TrimSpace(n.Name))
+	}
+	want := "RootWebArea Shop news|link Read the docs|StaticText news|button Close|StaticText 3 unread|textbox Search|ListMarker 2."
+	if strings.Join(got, "|") != want {
+		t.Errorf("got  %s\nwant %s", strings.Join(got, "|"), want)
+	}
+}

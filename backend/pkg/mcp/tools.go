@@ -131,7 +131,7 @@ type getLinksParams struct {
 type clickParams struct {
 	SessionID string `json:"session_id"`
 	Ref       string `json:"ref,omitempty" jsonschema:"Element ref from a snapshot"`
-	X         *int   `json:"x,omitempty" jsonschema:"With y and no ref: a point in the page area, in pixels as on a screenshot. For maps and canvases, which have no refs"`
+	X         *int   `json:"x,omitempty" jsonschema:"With y and no ref: a point in the page area, in pixels as on your last screenshot without full_page. For maps and canvases, which have no refs"`
 	Y         *int   `json:"y,omitempty"`
 }
 
@@ -148,7 +148,12 @@ type screenshotParams struct {
 	Quality   int    `json:"quality,omitempty" jsonschema:"JPEG quality 1-100 (default 85)"`
 	FullPage  bool   `json:"full_page,omitempty" jsonschema:"Capture the whole page instead of the visible part, as up to 5 images from top to bottom"`
 	Offset    int    `json:"offset,omitempty" jsonschema:"With full_page: start at this many pixels from the top of the page, to get the next part of a long page"`
+	FullSize  bool   `json:"full_size,omitempty" jsonschema:"Keep a wide page at its real size instead of shrinking the picture to 1280 pixels wide. Costs more tokens; use it only when small text is unreadable"`
 }
+
+// screenshotMaxWidth is the width that pictures for an agent are shrunk to: text
+// stays readable, and a 1920x1080 page costs less than half the tokens.
+const screenshotMaxWidth = "1280"
 
 type resourceGraphParams struct {
 	SessionID  string `json:"session_id" jsonschema:"Isola session UUID"`
@@ -489,6 +494,9 @@ func (s *Service) toolScreenshot(ctx context.Context, _ *mcp.CallToolRequest, p 
 	if p.Quality > 0 {
 		q.Set("quality", fmt.Sprintf("%d", p.Quality))
 	}
+	if !p.FullSize {
+		q.Set("max_width", screenshotMaxWidth)
+	}
 	path := "/screenshot"
 	if enc := q.Encode(); enc != "" {
 		path += "?" + enc
@@ -818,7 +826,7 @@ func registerTools(server *mcp.Server, svc *Service) {
 	}, svc.toolSnapshot)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "screenshot",
-		Description: "PNG or JPEG of the active tab. Costly in tokens: prefer snapshot unless the visual layout matters. full_page=true captures the page from top to bottom without scrolling it yourself, in up to 5 images; a longer page ends with the offset of the next part.",
+		Description: "PNG or JPEG of the active tab. Costly in tokens: prefer snapshot or read_page unless the visual layout matters. full_page=true captures the page from top to bottom without scrolling it yourself, in up to 5 images; a longer page ends with the offset of the next part.",
 		Annotations: readOnly,
 	}, svc.toolScreenshot)
 	mcp.AddTool(server, &mcp.Tool{
