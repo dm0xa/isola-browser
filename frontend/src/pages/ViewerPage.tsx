@@ -19,7 +19,7 @@ import { getArchiveKey } from '../lib/captureApi';
 import { useIsolaMonitorEvents } from './viewer/useIsolaMonitorEvents';
 import { ViewerToolbar } from './viewer/ViewerToolbar';
 import { ViewerStreamShell } from './viewer/ViewerStreamShell';
-import { AgentBanner } from './viewer/AgentControl';
+import { AgentBanner, AgentNote } from './viewer/AgentControl';
 import { useInvitedAgent } from '../hooks/useInvitedAgent';
 import { ViewerDebugOverlay } from './viewer/ViewerDebugOverlay';
 import { buildDebugInfo, copyTextToClipboard, formatDebugInfo } from './viewer/debugInfo';
@@ -1109,6 +1109,7 @@ export default function ViewerPage() {
         handleEndSession={handleEndSession}
         onRecoverRenderer={() => isola.recoverRenderer()}
       />
+      {canInvite && <AgentNote />}
       {canInvite && <AgentBanner agent={agent} tabCount={isola.browserTabs.length} />}
       {canInvite && <div ref={setAgentBar} className="order-2 shrink-0" />}
       <ViewerStreamShell

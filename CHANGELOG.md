@@ -58,6 +58,14 @@ screenshots from the viewer and full-page screenshots fail.
 - MCP agents are told to leave `mode` out of `create_session`, so ordinary browsing
   uses the default mode. `restricted` is for when you ask for it, or when a
   task needs a person to sign in or pay, a named secret or `allowed_sites`.
+- **Agents spend fewer tokens on a page.** `snapshot` leaves out text that
+  repeats the element around it, blank text and list bullets. `screenshot` shrinks
+  pictures wider than 1280 pixels to that width; `full_size: true` keeps the real size.
+  Points for `click` and `hover` are read off the last screenshot, shrunk or not.
+  Needs the new sandbox image.
+- When MCP is on, the viewer tells AI agents that open it in an ordinary browser to
+  join through MCP instead of working from screenshots. The note is not shown on
+  screen; screen readers read it.
 - Screenshots of a session nobody is watching no longer wait for its
   once-a-second drawing: 2 to 5 seconds before, usually well under one now.
 

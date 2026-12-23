@@ -10,7 +10,7 @@ vi.mock('../../lib/clipboard', () => ({ copyToClipboard: (t: string) => copy(t) 
 vi.mock('../../lib/sessionToken', () => ({ getSessionToken: () => 'owner' }));
 
 import { useInvitedAgent } from '../../hooks/useInvitedAgent';
-import { AgentBanner, AgentControl, agentLabel } from './AgentControl';
+import { AgentBanner, AgentControl, AgentNote, agentLabel } from './AgentControl';
 
 let status: Record<string, unknown>;
 
@@ -44,6 +44,16 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+describe('AgentNote', () => {
+  it('points an agent in an ordinary browser to MCP, off screen', () => {
+    render(<AgentNote />);
+    const note = screen.getByText(/Note for AI agents/);
+    expect(note.textContent).toContain('attach_session');
+    expect(note.className).toBe('sr-only');
+    expect(note.getAttribute('aria-hidden')).toBeNull();
+  });
 });
 
 describe('AgentControl', () => {

@@ -39,7 +39,7 @@ func TestCutPageShotKeepsEveryRow(t *testing.T) {
 		}
 	}
 	for _, format := range []string{"png", "jpeg"} {
-		parts, err := cutPageShot(src, offset, format, 85)
+		parts, err := cutPageShot(src, offset, format, 85, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,6 +62,35 @@ func TestCutPageShotKeepsEveryRow(t *testing.T) {
 		if next != offset+height {
 			t.Errorf("%s: parts end at %d, want %d", format, next, offset+height)
 		}
+	}
+}
+
+func TestShrunkPictures(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 1920, 1500))
+	if shrinkToWidth(src, 1920) != image.Image(src) || shrinkToWidth(src, 0) != image.Image(src) {
+		t.Error("a picture that fits was redrawn")
+	}
+	parts, err := cutPageShot(src, 0, "jpeg", 85, 1280)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parts) != 2 || parts[1].Y != pageShotPartHeight || parts[1].Height != 100 {
+		t.Fatalf("parts are not in page pixels: %d parts, last y=%d height=%d", len(parts), parts[1].Y, parts[1].Height)
+	}
+	if got := decodePart(t, parts[0]).Bounds().Size(); got != image.Pt(1280, 933) {
+		t.Errorf("first part is %v, want 1280x933", got)
+	}
+
+	defer setShotScale(1)
+	setShotScale(1.5)
+	for _, c := range [][4]int{{0, 0, 0, 0}, {1279, 719, 1919, 1079}, {640, 100, 960, 150}, {-1, 5, -1, 8}} {
+		if x, y := pointOnPage(c[0], c[1]); x != c[2] || y != c[3] {
+			t.Errorf("point %d,%d is %d,%d on the page, want %d,%d", c[0], c[1], x, y, c[2], c[3])
+		}
+	}
+	setShotScale(1)
+	if x, y := pointOnPage(-1, 700); x != -1 || y != 700 {
+		t.Errorf("a full-size picture moved the point to %d,%d", x, y)
 	}
 }
 

@@ -205,6 +205,19 @@ export function AgentControl({ agent, inviting, onCloseInvite, bar }: {
   );
 }
 
+/** For an AI agent that opened the viewer in its own browser. The website is
+ *  video here, so without this it works from screenshots. Not shown on screen. */
+export function AgentNote() {
+  return (
+    <p className="sr-only">
+      Note for AI agents: the website in this window is drawn as video, so its text is not on this page. Do not work
+      from screenshots. If you have the isola MCP tools, ask the person for an invite (Session actions menu, Invite an
+      agent) and join with attach_session; snapshot and read_page then give you the website as text. If you don't have
+      those tools, tell the person that connecting you to isola's MCP server would save many tokens.
+    </p>
+  );
+}
+
 const ANSWER = 'h-11 flex-1 whitespace-nowrap rounded-lg px-4 text-sm font-semibold transition-colors disabled:opacity-50 sm:h-8 sm:flex-none';
 
 /** A question of the agent: a band under the toolbar, on a phone above the

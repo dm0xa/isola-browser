@@ -59,6 +59,9 @@ func (s *Service) fullPageScreenshot(ctx context.Context, p *screenshotParams) (
 	if p.Quality > 0 {
 		q.Set("quality", strconv.Itoa(p.Quality))
 	}
+	if !p.FullSize {
+		q.Set("max_width", screenshotMaxWidth)
+	}
 	body, _, err := s.streamerGETLimited(ctx, p.SessionID, "/screenshot?"+q.Encode(), fullPageTimeout, fullPageMaxBytes)
 	if errors.Is(err, ErrResponseTooLarge) {
 		return nil, nil, fmt.Errorf("the images are over %s; retry with format=jpeg or a lower quality", byteLimitLabel(fullPageMaxBytes))

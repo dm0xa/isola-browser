@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"image"
 	"image/draw"
-	"image/jpeg"
 	"image/png"
 	"log"
 	"net/http"
@@ -90,7 +89,7 @@ func (e pageOffsetError) Error() string {
 }
 
 // fullPageScreenshot answers GET /screenshot?full_page=1&offset=N.
-func fullPageScreenshot(w http.ResponseWriter, r *http.Request, format string, quality int) {
+func fullPageScreenshot(w http.ResponseWriter, r *http.Request, format string, quality, maxWidth int) {
 	offset := 0
 	if v := strings.TrimSpace(r.URL.Query().Get("offset")); v != "" {
 		n, err := strconv.Atoi(v)
@@ -105,7 +104,7 @@ func fullPageScreenshot(w http.ResponseWriter, r *http.Request, format string, q
 	if r.Context().Err() != nil { // the caller gave up while waiting its turn
 		return
 	}
-	shot, err := capturePage(offset, format, quality)
+	shot, err := capturePage(offset, format, quality, maxWidth)
 	if err != nil {
 		var past pageOffsetError
 		if errors.As(err, &past) {
@@ -119,7 +118,7 @@ func fullPageScreenshot(w http.ResponseWriter, r *http.Request, format string, q
 	_ = json.NewEncoder(w).Encode(shot)
 }
 
-func capturePage(offset int, format string, quality int) (*pageShot, error) {
+func capturePage(offset int, format string, quality, maxWidth int) (*pageShot, error) {
 	grab, err := grabPage(offset, pageShotPartHeight*pageShotMaxParts)
 	if err != nil {
 		return nil, err
@@ -128,7 +127,7 @@ func capturePage(offset int, format string, quality int) (*pageShot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decode page picture: %w", err)
 	}
-	parts, err := cutPageShot(img, offset, format, quality)
+	parts, err := cutPageShot(img, offset, format, quality, maxWidth)
 	if err != nil {
 		return nil, err
 	}
@@ -293,27 +292,22 @@ func pageSize(client *CDPClient) (width, height int, err error) {
 }
 
 // cutPageShot encodes the picture in parts of pageShotPartHeight, top to bottom.
-// offset is where the picture starts on the page.
-func cutPageShot(img image.Image, offset int, format string, quality int) ([]pageShotPart, error) {
+// offset is where the picture starts on the page. Y and Height stay in page
+// pixels when maxWidth makes the pictures smaller.
+func cutPageShot(img image.Image, offset int, format string, quality, maxWidth int) ([]pageShotPart, error) {
 	b := img.Bounds()
 	var parts []pageShotPart
 	for top := b.Min.Y; top < b.Max.Y; top += pageShotPartHeight {
 		rect := image.Rect(b.Min.X, top, b.Max.X, min(top+pageShotPartHeight, b.Max.Y))
 		part := image.NewRGBA(image.Rect(0, 0, rect.Dx(), rect.Dy()))
 		draw.Draw(part, part.Bounds(), img, rect.Min, draw.Src)
-		var buf bytes.Buffer
-		var err error
-		if format == "jpeg" {
-			err = jpeg.Encode(&buf, part, &jpeg.Options{Quality: quality})
-		} else {
-			err = (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, part)
-		}
+		data, err := encodePicture(shrinkToWidth(part, maxWidth), format, quality)
 		if err != nil {
 			return nil, err
 		}
 		parts = append(parts, pageShotPart{
 			Y: offset + top - b.Min.Y, Height: rect.Dy(),
-			DataBase64: base64.StdEncoding.EncodeToString(buf.Bytes()),
+			DataBase64: base64.StdEncoding.EncodeToString(data),
 		})
 	}
 	return parts, nil
