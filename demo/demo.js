@@ -11,6 +11,7 @@
  *   landing page        frontend/src/pages/LandingPage.tsx
  *   launch phases       frontend/src/components/LoadingOverlay.tsx
  *   tab strip           frontend/src/hooks/useIsolaStream.ts (rebuildTabBar)
+ *   tab list            frontend/src/hooks/isola/tabList.ts
  *   session clock       frontend/src/components/SessionTimeControl.tsx
  *   session actions     frontend/src/pages/viewer/ViewerToolbar.tsx
  */
@@ -22,20 +23,20 @@
   const DEMO_HOST = 'example.com';
   const TOUR_STEPS = [
     {
-      target: '#toolbar-left',
+      target: '#isola-tabs',
       tight: true,
-      title: 'Session identity',
-      body: 'Every launch gets a short session id and a stream-quality indicator. The demo chip marks this one as simulated — no container was started.',
+      title: 'Tabs',
+      body: 'Tabs sit on the top row, like in any browser. This demo has one example.com tab and new tabs are disabled.',
+    },
+    {
+      target: '#isola-tabbar',
+      title: 'Address row',
+      body: 'Back, forward, reload and the address bar. Session status, such as Tor, shows at the right end. The URL is fixed in this demo.',
     },
     {
       target: '#session-clock',
       title: 'Session clock',
-      body: 'Ten minutes by default. +5m extends up to 30 minutes; at the cap the extend control disappears.',
-    },
-    {
-      target: '#isola-tabbar',
-      title: 'Browser chrome',
-      body: 'One pinned example.com tab with back, reload and an address bar. The URL is fixed and new tabs are disabled in this demo.',
+      body: 'Ten minutes by default. +5 min extends up to 30 minutes; at the cap the extend control disappears.',
     },
     {
       target: '#example-page',
@@ -48,12 +49,40 @@
       extraTargets: ['#session-menu'],
       menu: true,
       title: 'Session actions',
-      body: 'Audio, the session menu and End. Only fullscreen and restart work here; the real menu also captures network traffic, records and docks downloaded resources, injects cookies, headers and storage (Custom data) and shares the session. End destroys the container.',
+      body: 'Audio, the session menu and End. Only fullscreen, audio and restart respond here. The real menu also invites an AI agent, copies a share link, opens the network panel, records files and sets cookies and headers. Its last line shows the session id and connection. End asks once more, then destroys the container.',
     },
   ];
   const SESSION_SECONDS = 10 * 60; // session.default_min
   const EXTEND_SECONDS = 5 * 60; // session.extend_min
   const MAX_SECONDS = 30 * 60; // session.max_min
+  // Picture sizes and language/zone choices offered on the start page.
+  const SIZES = [
+    { value: '1920x1080', label: '1080p' },
+    { value: '1280x720', label: '720p' },
+  ];
+  // Copied from frontend/src/lib/identityProfiles.ts: locale, name, time zone.
+  const IDENTITIES = [
+    ['sv-SE', 'Swedish', 'Europe/Stockholm'],
+    ['nb-NO', 'Norwegian', 'Europe/Oslo'],
+    ['da-DK', 'Danish', 'Europe/Copenhagen'],
+    ['fi-FI', 'Finnish', 'Europe/Helsinki'],
+    ['en-GB', 'English (UK)', 'Europe/London'],
+    ['de-DE', 'German', 'Europe/Berlin'],
+    ['fr-FR', 'French', 'Europe/Paris'],
+    ['nl-NL', 'Dutch', 'Europe/Amsterdam'],
+    ['es-ES', 'Spanish', 'Europe/Madrid'],
+    ['it-IT', 'Italian', 'Europe/Rome'],
+    ['pl-PL', 'Polish', 'Europe/Warsaw'],
+    ['pt-BR', 'Portuguese (Brazil)', 'America/Sao_Paulo'],
+    ['en-US', 'English (US)', 'America/New_York'],
+    ['ru-RU', 'Russian', 'Europe/Moscow'],
+    ['tr-TR', 'Turkish', 'Europe/Istanbul'],
+    ['ja-JP', 'Japanese', 'Asia/Tokyo'],
+    ['ko-KR', 'Korean', 'Asia/Seoul'],
+    ['zh-CN', 'Chinese (Simplified)', 'Asia/Shanghai'],
+    ['hi-IN', 'Hindi', 'Asia/Kolkata'],
+    ['en-AU', 'English (Australia)', 'Australia/Sydney'],
+  ];
   const PHASE_DELAYS_MS = [650, 700, 850, 350];
 
   const $ = (id) => document.getElementById(id);
@@ -72,29 +101,40 @@
     themeToggle: $('theme-toggle'),
     typed: $('typed'),
     cursor: $('cursor'),
-    settingsBtn: $('settings-btn'),
-    settingsMenu: $('settings-menu'),
-    settingsWrap: $('settings-wrap'),
-    myScreenValue: $('my-screen-value'),
+    landingMessage: $('landing-message'),
+    sizeBtn: $('size-btn'),
+    sizeLabel: $('size-label'),
+    sizeRow: $('size-row'),
+    languageBtn: $('language-btn'),
+    languageLabel: $('language-label'),
+    languageRow: $('language-row'),
+    localeSelect: $('locale-select'),
+    zoneSelect: $('zone-select'),
     torToggle: $('tor-toggle'),
-    torIcon: $('tor-icon'),
-    torLabel: $('tor-label'),
+    torGlow: $('tor-glow'),
+    torFooter: $('tor-footer'),
+    torChip: $('tor-chip'),
     sessionId: $('session-id'),
+    viewerHeader: $('viewer-header'),
+    tabs: $('isola-tabs'),
     tabbar: $('isola-tabbar'),
     timeLeft: $('time-left'),
     clockIcon: $('clock-icon'),
     extendBtn: $('extend-btn'),
     extendDivider: $('extend-divider'),
     audioBtn: $('audio-btn'),
-    audioOn: $('audio-on'),
-    audioOff: $('audio-off'),
+    audioItem: $('audio-item'),
+    audioIcon: $('audio-icon'),
+    audioLabel: $('audio-label'),
     menuBtn: $('menu-btn'),
     sessionMenu: $('session-menu'),
     fullscreenItem: $('fullscreen-item'),
     fullscreenLabel: $('fullscreen-label'),
     fullscreenIcon: $('fullscreen-icon'),
     restartItem: $('restart-item'),
+    exitFullscreenBtn: $('exit-fullscreen-btn'),
     endBtn: $('end-btn'),
+    endLabel: $('end-label'),
     viewerHome: $('viewer-home'),
     examplePage: $('example-page'),
     tourHelp: $('tour-help'),
@@ -137,14 +177,18 @@
   const SUN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-5 h-5"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>`;
   const MOON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-5 h-5"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
 
-  const TOR_OFF_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="w-4 h-4"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="1"/><circle cx="12" cy="12" r="2.5" fill="none" stroke="currentColor" stroke-width="0.8"/></svg>`;
-  const TOR_ON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="w-4 h-4"><circle cx="12" cy="12" r="9" fill="currentColor" opacity="0.15"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="12" cy="12" r="2.5" fill="currentColor" opacity="0.6"/></svg>`;
-
-  const BACK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><polyline points="12 19 5 12 12 5"/></svg>`;
-  const RELOAD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg>`;
+  const icon = (paths, size) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+  const PLUS_PATHS = '<path d="M12 5v14M5 12h14"/>';
+  const BACK_PATHS = '<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>';
+  const FORWARD_PATHS = '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>';
+  const RELOAD_PATHS = '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/>';
+  const CHEVRON_PATHS = '<path d="m6 9 6 6 6-6"/>';
+  const MUTED_PATHS = '<path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z"/> <path d="m16.5 14.5 5-5"/> <path d="m16.5 9.5 5 5"/>';
+  const SOUND_PATHS = '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/> <path d="M16 9a5 5 0 0 1 0 6"/> <path d="M19.364 18.364a9 9 0 0 0 0-12.728"/>';
+  const MAXIMIZE_PATHS = '<path d="M15 3h6v6"/> <path d="m21 3-7 7"/> <path d="m3 21 7-7"/> <path d="M9 21H3v-6"/>';
+  const MINIMIZE_PATHS = '<path d="m14 10 7-7"/> <path d="M20 10h-6V4"/> <path d="m3 21 7-7"/> <path d="M4 14h6v6"/>';
   const CHECK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
-  const MAXIMIZE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/></svg>`;
-  const MINIMIZE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/></svg>`;
 
   function randomHex(len) {
     const bytes = new Uint8Array(Math.ceil(len / 2));
@@ -211,44 +255,88 @@
   }
 
   function initSettings() {
-    el.myScreenValue.textContent = `${Math.round(window.screen.width * window.devicePixelRatio)}x${Math.round(
-      window.screen.height * window.devicePixelRatio,
-    )}`;
-
-    const setMenuOpen = (open) => {
-      el.settingsMenu.toggleAttribute('data-hidden', !open);
-      el.settingsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    // One setting unfolds at a time, below the line.
+    const rows = [
+      [el.sizeBtn, el.sizeRow],
+      [el.languageBtn, el.languageRow],
+    ];
+    const renderLanguage = () => {
+      const profile = IDENTITIES.find(([locale]) => locale === el.localeSelect.value);
+      const city = el.zoneSelect.value.split('/').pop().replace(/_/g, ' ');
+      const language = profile ? profile[1] : 'Random language';
+      el.languageLabel.textContent = city ? `${language}, ${city}` : language;
+      const open = !el.languageRow.hasAttribute('data-hidden');
+      el.languageBtn.classList.toggle('is-on', open || !!profile || !!city);
     };
-
-    el.settingsBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      setMenuOpen(el.settingsMenu.hasAttribute('data-hidden'));
-    });
-
-    document.addEventListener('mousedown', (e) => {
-      if (!el.settingsWrap.contains(e.target)) setMenuOpen(false);
-    });
-
-    for (const item of el.settingsMenu.querySelectorAll('[data-resolution]')) {
-      item.addEventListener('click', () => {
-        state.resolution = item.dataset.resolution;
-        for (const other of el.settingsMenu.querySelectorAll('[data-resolution]')) {
-          other.classList.toggle('is-active', other === item);
+    for (const [button, row] of rows) {
+      button.addEventListener('click', () => {
+        const opening = row.hasAttribute('data-hidden');
+        for (const [otherButton, otherRow] of rows) {
+          const open = opening && otherRow === row;
+          otherRow.toggleAttribute('data-hidden', !open);
+          otherButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+          otherButton.classList.toggle('is-on', open);
         }
+        renderLanguage();
       });
     }
 
-    const renderTor = () => {
-      el.torIcon.innerHTML = state.torEnabled ? TOR_ON_SVG : TOR_OFF_SVG;
-      el.torLabel.textContent = state.torEnabled ? 'Enabled' : 'Disabled';
-      el.torLabel.classList.toggle('tor-on', state.torEnabled);
-      el.torToggle.setAttribute('aria-pressed', state.torEnabled ? 'true' : 'false');
+    const screenSize = `${Math.round(window.screen.width * window.devicePixelRatio)}x${Math.round(
+      window.screen.height * window.devicePixelRatio,
+    )}`;
+    const sizes = SIZES.some((s) => s.value === screenSize)
+      ? SIZES
+      : [...SIZES, { value: screenSize, label: 'This screen' }];
+    const renderSize = () => {
+      el.sizeLabel.textContent = sizes.find((s) => s.value === state.resolution).label;
+      for (const option of el.sizeRow.children) {
+        const checked = option.dataset.resolution === state.resolution;
+        option.setAttribute('aria-checked', checked ? 'true' : 'false');
+        option.classList.toggle('is-on', checked);
+      }
     };
-    renderTor();
+    for (const size of sizes) {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'setting';
+      option.dataset.resolution = size.value;
+      option.setAttribute('role', 'radio');
+      option.title = size.value.replace('x', ' × ');
+      const label = document.createElement('span');
+      label.textContent = size.label;
+      option.appendChild(label);
+      option.addEventListener('click', () => {
+        state.resolution = size.value;
+        renderSize();
+      });
+      el.sizeRow.appendChild(option);
+    }
+    renderSize();
+
+    for (const [locale, name, zone] of IDENTITIES) {
+      el.localeSelect.add(new Option(`${locale} — ${name}`, locale));
+      el.zoneSelect.add(new Option(zone, zone));
+    }
+    el.localeSelect.addEventListener('change', renderLanguage);
+    el.zoneSelect.addEventListener('change', renderLanguage);
+    renderLanguage();
+
     el.torToggle.addEventListener('click', () => {
       state.torEnabled = !state.torEnabled;
-      renderTor();
+      const on = state.torEnabled;
+      el.torToggle.textContent = on ? 'Tor on' : 'Tor off';
+      el.torToggle.title = on ? 'New sessions route through Tor' : 'Route new sessions through Tor';
+      el.torToggle.setAttribute('aria-checked', on ? 'true' : 'false');
+      el.torToggle.classList.toggle('tor-on', on);
+      el.torGlow.classList.toggle('is-on', on);
+      el.torFooter.classList.toggle('is-on', on);
+      el.torFooter.setAttribute('aria-hidden', on ? 'false' : 'true');
     });
+  }
+
+  function showLandingMessage(message) {
+    el.landingMessage.textContent = message;
+    el.landingMessage.toggleAttribute('data-hidden', !message);
   }
 
   function isEditKey(event) {
@@ -324,7 +412,7 @@
     state.launchToken += 1;
     const token = state.launchToken;
 
-    el.settingsMenu.setAttribute('data-hidden', '');
+    showLandingMessage('');
     el.landing.setAttribute('data-hidden', '');
     el.viewer.setAttribute('data-hidden', '');
     el.sessionMenu.setAttribute('data-hidden', '');
@@ -349,60 +437,111 @@
     setTimeout(() => el.examplePage.classList.remove('is-reloading'), 160);
   }
 
-  function tabButton(html, extraClass, title, onActivate) {
-    const button = document.createElement('div');
-    button.className = `isola-tabbar-btn${extraClass ? ` ${extraClass}` : ''}`;
-    button.setAttribute('role', 'button');
-    button.setAttribute('tabindex', '0');
-    button.title = title;
-    button.innerHTML = html;
-    button.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      onActivate();
-    });
-    button.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        onActivate();
-      }
-    });
+  function iconButton(label, paths, extraClass, onActivate) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `isola-tabbar-btn ${extraClass}`;
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.innerHTML = icon(paths, 16);
+    button.addEventListener('click', onActivate);
     return button;
   }
 
+  const refuseNewTab = () => showToast('New tabs are disabled in the demo.');
+
+  function closeTabList(restoreFocus = false) {
+    const list = $('tab-list');
+    if (!list) return;
+    list.remove();
+    const count = el.tabs.querySelector('.isola-tab-count');
+    if (!count) return;
+    count.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) count.focus();
+  }
+
+  // Phone layout: the tabs live behind a count button (tabList.ts).
+  function toggleTabList(anchor) {
+    if ($('tab-list')) {
+      closeTabList();
+      return;
+    }
+    const list = document.createElement('div');
+    list.id = 'tab-list';
+    list.setAttribute('role', 'menu');
+    list.setAttribute('aria-label', 'Open tabs');
+
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.setAttribute('role', 'menuitemradio');
+    tab.setAttribute('aria-checked', 'true');
+    tab.textContent = DEMO_HOST;
+    tab.addEventListener('click', () => closeTabList(true));
+
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.dataset.newTab = '';
+    add.setAttribute('role', 'menuitem');
+    add.textContent = 'New tab';
+    add.addEventListener('click', () => {
+      closeTabList(true);
+      refuseNewTab();
+    });
+
+    list.append(tab, add);
+    el.viewer.appendChild(list);
+    const box = anchor.getBoundingClientRect();
+    list.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - list.offsetWidth - 8))}px`;
+    list.style.top = `${box.bottom + 4}px`;
+    anchor.setAttribute('aria-expanded', 'true');
+    tab.focus();
+  }
+
+  function initTabList() {
+    document.addEventListener('mousedown', (e) => {
+      const list = $('tab-list');
+      if (!list || list.contains(e.target) || e.target.closest('.isola-tab-count')) return;
+      closeTabList();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeTabList(true);
+    });
+    window.addEventListener('resize', () => closeTabList());
+  }
+
   function renderTabbar() {
+    closeTabList();
+    el.tabs.textContent = '';
     el.tabbar.textContent = '';
 
+    const count = iconButton('1 tab open, show all', CHEVRON_PATHS, 'isola-tab-count', () => toggleTabList(count));
+    count.prepend('1');
+    count.setAttribute('aria-haspopup', 'menu');
+    count.setAttribute('aria-expanded', 'false');
+
     const chip = document.createElement('div');
-    chip.className = 'isola-tab active';
-    chip.setAttribute('role', 'tab');
-    chip.setAttribute('aria-selected', 'true');
+    chip.className = 'isola-tab';
     chip.title = DEMO_URL;
 
     const label = document.createElement('span');
     label.className = 'isola-tab-label';
     label.textContent = DEMO_HOST;
 
+    // Chrome keeps the last tab open and the demo has exactly one, so the
+    // close mark is only drawn.
     const close = document.createElement('span');
     close.className = 'isola-tab-close';
     close.textContent = '✕';
-    close.title = 'Close tab';
-    // Chrome keeps the last tab open; the demo has exactly one.
-    close.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-    });
+    close.setAttribute('aria-hidden', 'true');
 
     chip.append(label, close);
-    el.tabbar.appendChild(chip);
+    el.tabs.append(count, chip, iconButton('New tab', PLUS_PATHS, 'isola-tabbar-plus', refuseNewTab));
 
-    el.tabbar.appendChild(
-      tabButton('+', 'isola-tabbar-plus', 'New tabs are disabled in the demo', () =>
-        showToast('New tabs are disabled in the demo.'),
-      ),
+    el.tabbar.append(
+      iconButton('Back', BACK_PATHS, 'isola-tabbar-back', () => {}),
+      iconButton('Forward', FORWARD_PATHS, 'isola-tabbar-forward', () => {}),
+      iconButton('Reload page', RELOAD_PATHS, 'isola-tabbar-reload', reloadPage),
     );
-    el.tabbar.appendChild(tabButton(BACK_SVG, 'isola-tabbar-back', 'Back', () => {}));
-    el.tabbar.appendChild(tabButton(RELOAD_SVG, 'isola-tabbar-reload', 'Reload page', reloadPage));
 
     const input = document.createElement('input');
     input.type = 'text';
@@ -410,7 +549,7 @@
     input.placeholder = 'Search or enter address';
     input.autocomplete = 'off';
     input.spellcheck = false;
-    input.setAttribute('aria-label', 'Address');
+    input.setAttribute('aria-label', 'Search or enter address');
     input.readOnly = true;
     input.title = 'The URL is fixed in the demo';
     input.setAttribute('aria-readonly', 'true');
@@ -460,15 +599,16 @@
       updateClock();
       if (state.remaining === 0) {
         stopClock();
-        // Production redirects to the new-session page when the clock expires.
+        // Like the real viewer: back to the start page, which says why.
         endSession();
+        showLandingMessage('Session time ran out');
       }
     }, 1000);
   }
 
   function resetExtendButton() {
     clearTimeout(state.extendTimer);
-    el.extendBtn.innerHTML = '<span>+5m</span>';
+    el.extendBtn.innerHTML = '<span class="whitespace-nowrap">+5 min</span>';
     el.extendBtn.classList.remove('is-added');
   }
 
@@ -488,15 +628,26 @@
 
   function initAudio() {
     let muted = true;
-    el.audioBtn.addEventListener('click', () => {
-      muted = !muted;
-      el.audioOff.toggleAttribute('data-hidden', !muted);
-      el.audioOn.toggleAttribute('data-hidden', muted);
-      el.audioBtn.classList.toggle('is-on', !muted);
+    const render = () => {
       const label = muted ? 'Unmute audio' : 'Mute audio';
+      const paths = muted ? MUTED_PATHS : SOUND_PATHS;
+      el.audioBtn.innerHTML = icon(paths, 16);
+      el.audioBtn.classList.toggle('is-on', !muted);
       el.audioBtn.title = label;
       el.audioBtn.setAttribute('aria-label', label);
       el.audioBtn.setAttribute('aria-pressed', muted ? 'false' : 'true');
+      el.audioIcon.innerHTML = icon(paths, 15);
+      el.audioLabel.textContent = label;
+    };
+    const toggle = () => {
+      muted = !muted;
+      render();
+    };
+    el.audioBtn.addEventListener('click', toggle);
+    // On a phone the button moves into the session menu.
+    el.audioItem.addEventListener('click', () => {
+      setSessionMenuOpen(false);
+      toggle();
     });
   }
 
@@ -510,7 +661,7 @@
     setSessionMenuOpen(false);
     try {
       if (!document.fullscreenElement) {
-        await el.viewer.requestFullscreen();
+        await document.documentElement.requestFullscreen();
       } else {
         await document.exitFullscreen();
       }
@@ -522,13 +673,40 @@
   function renderFullscreenState() {
     const fullscreen = !!document.fullscreenElement;
     el.fullscreenLabel.textContent = fullscreen ? 'Exit fullscreen' : 'Enter fullscreen';
-    el.fullscreenIcon.innerHTML = fullscreen ? MINIMIZE_SVG : MAXIMIZE_SVG;
+    el.fullscreenIcon.innerHTML = icon(fullscreen ? MINIMIZE_PATHS : MAXIMIZE_PATHS, 15);
+    el.exitFullscreenBtn.toggleAttribute('data-hidden', !fullscreen);
+    el.viewerHeader.classList.toggle('is-fullscreen', fullscreen);
+  }
+
+  function menuRows() {
+    return Array.from(el.sessionMenu.querySelectorAll('button:not(:disabled)')).filter(
+      (row) => row.getClientRects().length > 0,
+    );
+  }
+
+  // Escape closes the menu and returns focus to ⋮; the arrows walk its rows.
+  function onMenuKeydown(event) {
+    if (state.tourActive || el.sessionMenu.hasAttribute('data-hidden')) return;
+    if (event.key === 'Escape') {
+      setSessionMenuOpen(false);
+      el.menuBtn.focus();
+      return;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    const rows = menuRows();
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    const index = rows.indexOf(document.activeElement);
+    rows[index < 0 ? 0 : (index + step + rows.length) % rows.length].focus();
   }
 
   function initSessionMenu() {
+    document.addEventListener('keydown', onMenuKeydown);
     el.menuBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      setSessionMenuOpen(el.sessionMenu.hasAttribute('data-hidden'));
+      const opening = el.sessionMenu.hasAttribute('data-hidden');
+      setSessionMenuOpen(opening);
+      if (opening) menuRows()[0].focus();
     });
     document.addEventListener('mousedown', (e) => {
       if (state.tourActive) return;
@@ -536,6 +714,8 @@
     });
 
     el.fullscreenItem.addEventListener('click', () => void toggleFullscreen());
+
+    el.exitFullscreenBtn.addEventListener('click', () => void toggleFullscreen());
 
     el.restartItem.addEventListener('click', () => {
       void restartSession();
@@ -574,6 +754,7 @@
     state.endArmed = false;
     clearTimeout(state.endDisarmTimer);
     el.endBtn.classList.remove('is-armed');
+    el.endLabel.setAttribute('data-hidden', '');
     el.endBtn.title = 'End session';
     el.endBtn.setAttribute('aria-label', 'End session');
   }
@@ -583,6 +764,8 @@
     stopClock();
     resetExtendButton();
     setSessionMenuOpen(false);
+    closeTabList();
+    el.tabs.textContent = '';
     el.tabbar.textContent = '';
     endTour(false);
     hideTourIntro();
@@ -601,6 +784,7 @@
       if (!state.endArmed) {
         state.endArmed = true;
         el.endBtn.classList.add('is-armed');
+        el.endLabel.removeAttribute('data-hidden');
         el.endBtn.title = 'Click again to end session';
         el.endBtn.setAttribute('aria-label', 'Click again to end session');
         clearTimeout(state.endDisarmTimer);
@@ -642,8 +826,8 @@
     }, 700);
   }
 
-  // A flex-1 toolbar group is wider than its content; the tour highlights the
-  // union of its children instead of the empty space.
+  // The tab strip is wider than its tabs; the tour highlights the union of its
+  // children instead of the empty space.
   function targetRect(target, tight) {
     if (!tight) return target.getBoundingClientRect();
     const children = Array.from(target.children).filter((child) => child.getClientRects().length > 0);
@@ -834,6 +1018,7 @@
   function openViewer() {
     state.sessionId = randomHex(8);
     el.sessionId.textContent = state.sessionId;
+    el.torChip.toggleAttribute('data-hidden', !state.torEnabled);
 
     state.remaining = SESSION_SECONDS;
     state.extendMaxed = false;
@@ -861,6 +1046,7 @@
     initExtend();
     initAudio();
     initSessionMenu();
+    initTabList();
     initEndButton();
     initViewerHome();
     initTour();

@@ -34,7 +34,7 @@
       <!-- ── Landing (mirrors frontend/src/pages/LandingPage.tsx) ─────────── -->
       <section
         id="landing"
-        class="relative flex flex-col items-center justify-center min-h-screen px-6 app-surface transition-colors"
+        class="relative flex flex-col items-center justify-center min-h-screen px-6 pt-[136px] sm:pt-[68px] app-surface transition-colors"
       >
         <div class="absolute top-6 right-6 flex gap-4 text-sm">
           <button
@@ -48,11 +48,12 @@
 
         <div class="text-center mb-2">
           <div class="flex items-center select-none" style="width: 320px; margin: 0 auto">
-            <div class="shrink-0 pointer-events-none" style="width: 96px">
+            <div class="relative shrink-0 pointer-events-none" style="width: 96px">
+              <span id="tor-glow" aria-hidden="true" class="tor-fade absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full bg-purple-500/20 dark:bg-purple-500/30 blur-lg"></span>
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 viewBox="0 0 512 512"
-                class="isola-logo w-24 h-24 mt-3"
+                class="isola-logo relative w-24 h-24 mt-3"
                 draggable="false"
                 aria-hidden="true"
               >
@@ -88,14 +89,16 @@
           </div>
         </div>
 
-        <form id="launch-form" class="w-full max-w-lg mt-12" novalidate>
+        <form id="launch-form" class="relative w-full max-w-lg mt-12" novalidate>
+          <!-- Messages sit above the address line, out of the flow, so nothing moves. -->
+          <p id="landing-message" data-hidden role="alert" class="absolute inset-x-0 bottom-full mb-2 text-center text-sm text-red-600 dark:text-red-400"></p>
           <div
             class="flex items-end gap-3 border-b border-zinc-400 dark:border-gray-700 focus-within:border-zinc-600 dark:focus-within:border-gray-400 transition-colors pb-2"
           >
             <input
               id="url-input"
               type="text"
-              placeholder="Enter URL..."
+              placeholder="Search or enter address"
               value="example.com"
               readonly
               aria-readonly="true"
@@ -104,58 +107,45 @@
               autocapitalize="off"
               spellcheck="false"
               aria-label="URL to open in the sandbox"
-              class="flex-1 bg-transparent text-zinc-800 dark:text-[#aea2a2] text-sm placeholder-zinc-500 dark:placeholder-white/50 focus:outline-none py-1"
+              class="flex-1 min-w-0 bg-transparent text-zinc-800 dark:text-[#aea2a2] text-base sm:text-sm placeholder-zinc-500 dark:placeholder-white/50 focus:outline-none py-1"
             />
-            <div class="relative" id="settings-wrap">
-              <button
-                id="settings-btn"
-                type="button"
-                class="text-gray-400 hover:text-gray-700 dark:text-gray-500 dark:hover:text-white transition-colors pb-0.5"
-                title="Settings"
-                aria-label="Launch settings"
-                aria-haspopup="menu"
-                aria-expanded="false"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4">
-                  <circle cx="12" cy="12" r="3" />
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                </svg>
-              </button>
-
-              <div
-                id="settings-menu"
-                data-hidden
-                role="menu"
-                class="absolute bottom-full left-0 mb-1 bg-zinc-200 dark:bg-gray-800 border border-zinc-400 dark:border-gray-700 rounded-lg py-1 shadow-xl z-50 min-w-[140px]"
-              >
-                <div class="px-3 py-1 text-[10px] text-gray-500 dark:text-gray-600 uppercase tracking-wider">Resolution</div>
-                <button type="button" class="menu-item is-active" data-resolution="1920x1080">1080p</button>
-                <button type="button" class="menu-item" data-resolution="1280x720">720p</button>
-                <button type="button" class="menu-item flex items-center justify-between gap-3" data-resolution="current" title="Match your display size">
-                  <span>Current</span>
-                  <span id="my-screen-value" class="tabular-nums opacity-60"></span>
-                </button>
-                <div class="mx-2 my-1 border-t border-zinc-400 dark:border-gray-700"></div>
-                <div class="px-3 py-1 text-[10px] text-zinc-600 dark:text-gray-600 uppercase tracking-wider">Tor</div>
-                <button type="button" id="tor-toggle" class="menu-item" aria-pressed="false">
-                  <span class="flex items-center gap-2">
-                    <span id="tor-icon" class="inline-flex"></span>
-                    <span id="tor-label">Disabled</span>
-                  </span>
-                </button>
-              </div>
-            </div>
-
             <button
               id="open-btn"
               type="submit"
-              class="text-sm text-zinc-700 hover:text-zinc-900 dark:text-[#aea2a2] dark:hover:text-white disabled:opacity-40 transition-colors pb-1"
+              class="text-sm text-zinc-700 hover:text-zinc-900 dark:text-[#aea2a2] dark:hover:text-white disabled:opacity-40 transition-colors px-2 py-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500"
             >
               Open →
             </button>
           </div>
 
-          <p class="mt-6 text-[11px] leading-relaxed text-zinc-500 dark:text-gray-600 text-center max-w-md mx-auto">
+          <!-- Reserves the unfolded row (and the page pads its top by as much), so
+               opening a setting moves nothing. -->
+          <div class="min-h-[136px] pt-1 sm:min-h-[68px]">
+            <div role="group" aria-label="Settings for the next session" class="flex items-center gap-6 sm:gap-7">
+              <button id="size-btn" type="button" class="setting" aria-expanded="false" aria-controls="size-row" title="Picture size">
+                <span id="size-label">1080p</span>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="setting-chevron"><path d="m6 9 6 6 6-6" /></svg>
+              </button>
+              <button id="language-btn" type="button" class="setting min-w-0" aria-expanded="false" aria-controls="language-row" title="The language and time zone that pages see">
+                <span id="language-label" class="truncate">Random language</span>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="setting-chevron"><path d="m6 9 6 6 6-6" /></svg>
+              </button>
+              <button id="tor-toggle" type="button" class="setting" role="switch" aria-checked="false" aria-label="Tor" title="Route new sessions through Tor">Tor off</button>
+            </div>
+            <div id="size-row" data-hidden role="radiogroup" aria-label="Picture size" class="flex flex-wrap items-center gap-x-4 sm:gap-x-5"></div>
+            <div id="language-row" data-hidden class="flex flex-col gap-x-7 text-sm text-zinc-600 sm:flex-row sm:text-xs dark:text-gray-400">
+              <label class="flex items-center gap-2">
+                <span class="max-sm:w-20">Language</span>
+                <select id="locale-select" class="identity-select"><option value="">Random</option></select>
+              </label>
+              <label class="flex items-center gap-2">
+                <span class="max-sm:w-20">Time zone</span>
+                <select id="zone-select" class="identity-select"><option value="">Random</option></select>
+              </label>
+            </div>
+          </div>
+
+          <p class="mt-4 text-[11px] leading-relaxed text-zinc-500 dark:text-gray-600 text-center max-w-md mx-auto">
             Interactive interface demo — <span class="text-zinc-600 dark:text-gray-500">Open</span> simulates a session and
             draws a static example.com page; no container is started.
             <span class="mt-1 block">
@@ -174,6 +164,10 @@
           <span class="flex items-center gap-2 mr-auto">
             <span class="inline-block w-1.5 h-1.5 rounded-full bg-cyan-500" title="Demo mode — no backend"></span>
             <span>demo</span>
+            <span id="tor-footer" aria-hidden="true" class="tor-fade flex items-center gap-1.5 whitespace-nowrap tracking-normal text-purple-500/90 dark:text-purple-400/80" title="New sessions route through Tor">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /></svg>
+              Tor
+            </span>
           </span>
           <span class="hidden sm:block flex-1 text-center">interface demo · simulated session</span>
           <a
@@ -193,47 +187,148 @@
 
       <!-- ── Viewer (mirrors ViewerPage + ViewerToolbar) ──────────────────── -->
       <section id="viewer" data-hidden class="flex flex-col h-full app-surface relative">
-        <div class="flex items-center px-4 py-1 chrome-surface shrink-0 relative z-50">
-          <div id="toolbar-left" class="flex items-center gap-2 min-w-0 flex-1">
-            <button
-              id="viewer-home"
-              type="button"
-              class="text-zinc-500 dark:text-gray-400 hover:text-zinc-900 dark:hover:text-white transition-colors shrink-0"
-              title="Home — end the demo session"
-              aria-label="Home — end the demo session"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="isola-logo w-9 h-9 mt-1" aria-hidden="true">
-                <g transform="translate(256, 270)">
-                  <g class="logo-mini-base">
-                    <path d="M 0 50 L 110 0 L 0 -50 L -110 0 Z" fill="#1a2024" />
-                    <path d="M -110 0 L 0 50 L 0 85 L -110 35 Z" fill="#0f1418" />
-                    <path d="M 110 0 L 0 50 L 0 85 L 110 35 Z" fill="#0a0e10" />
-                  </g>
-                  <g class="logo-mini-ring">
-                    <path d="M 0 -20 L 100 -65 L 0 -110 L -100 -65 Z" fill="none" stroke="#00e5ff" stroke-width="10" stroke-linejoin="miter" />
-                    <path d="M -100 -65 L 0 -20 L 0 5 L -100 -40 Z" fill="none" stroke="#00e5ff" stroke-width="10" stroke-linejoin="miter" />
-                    <path d="M 100 -65 L 0 -20 L 0 5 L 100 -40 Z" fill="none" stroke="#00e5ff" stroke-width="10" stroke-linejoin="miter" />
-                  </g>
-                  <g class="logo-mini-top">
-                    <path d="M 0 -85 L 85 -125 L 0 -165 L -85 -125 Z" fill="#ffffff" />
-                    <path d="M -85 -125 L 0 -85 L 0 -65 L -85 -105 Z" fill="#e0e0e0" />
-                    <path d="M 85 -125 L 0 -85 L 0 -65 L 85 -105 Z" fill="#cccccc" />
-                  </g>
+        <div id="viewer-header" class="relative z-50 shrink-0">
+          <!-- Row 1: tabs, clock, session actions -->
+          <div class="viewer-row strip-surface flex h-12 items-center gap-1 pl-3 pr-1 sm:h-10 sm:gap-2 sm:pr-3">
+            <button id="viewer-home" type="button" class="order-1 shrink-0" title="Home — end the demo session" aria-label="Home — end the demo session">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="block w-8 h-8 mt-1" aria-hidden="true">
+              <g transform="translate(256, 270)">
+                <g>
+                  <path d="M 0 50 L 110 0 L 0 -50 L -110 0 Z" fill="#1a2024" />
+                  <path d="M -110 0 L 0 50 L 0 85 L -110 35 Z" fill="#0f1418" />
+                  <path d="M 110 0 L 0 50 L 0 85 L 110 35 Z" fill="#0a0e10" />
                 </g>
-              </svg>
+                <g>
+                  <path d="M 0 -20 L 100 -65 L 0 -110 L -100 -65 Z" fill="none" stroke="#00e5ff" stroke-width="10" stroke-linejoin="miter" />
+                  <path d="M -100 -65 L 0 -20 L 0 5 L -100 -40 Z" fill="none" stroke="#00e5ff" stroke-width="10" stroke-linejoin="miter" />
+                  <path d="M 100 -65 L 0 -20 L 0 5 L 100 -40 Z" fill="none" stroke="#00e5ff" stroke-width="10" stroke-linejoin="miter" />
+                </g>
+                <g>
+                  <path d="M 0 -85 L 85 -125 L 0 -165 L -85 -125 Z" fill="#ffffff" />
+                  <path d="M -85 -125 L 0 -85 L 0 -65 L -85 -105 Z" fill="#e0e0e0" />
+                  <path d="M 85 -125 L 0 -85 L 0 -65 L 85 -105 Z" fill="#cccccc" />
+                </g>
+              </g>
+            </svg>
             </button>
-            <div class="flex items-center gap-2 min-w-0">
-              <span id="session-id" class="hidden sm:inline text-xs text-zinc-600 dark:text-gray-500 font-mono"></span>
+            <div id="tab-slot" class="order-3 h-full min-w-0 flex-1">
+              <div id="isola-tabs"></div>
+            </div>
+            <div id="toolbar-actions" class="order-5 flex shrink-0 items-center gap-1">
+            <div id="session-clock" class="flex shrink-0 items-center">
+              <div class="inline-flex h-7 items-center text-xs rounded-md bg-zinc-200/80 ring-1 ring-inset ring-zinc-300/80 dark:bg-gray-800 dark:ring-gray-700">
+                <span class="flex items-center gap-1.5 px-2 font-mono tabular-nums">
+                  <svg id="clock-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="clock-icon" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
+                  </svg>
+                  <span id="time-left" class="clock-readout">10:00</span>
+                </span>
+                <span id="extend-divider" aria-hidden="true" class="h-3.5 w-px shrink-0 bg-zinc-300 dark:bg-gray-600"></span>
+                <button
+                  id="extend-btn"
+                  type="button"
+                  class="flex h-full items-center gap-1 rounded-r-[5px] px-2 font-mono tabular-nums transition-colors focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 extend-btn"
+                  title="Extend session by 5 minutes"
+                  aria-label="Extend session by 5 minutes"
+                >
+                  <span class="whitespace-nowrap">+5 min</span>
+                </button>
+              </div>
+            </div>
+              <button id="audio-btn" type="button" class="hidden sm:block p-1.5 rounded transition-colors audio-btn" title="Unmute audio" aria-label="Unmute audio" aria-pressed="false"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z" /> <path d="m16.5 14.5 5-5" /> <path d="m16.5 9.5 5 5" /></svg></button>
+
+              <div class="relative">
+                <button
+                  id="menu-btn"
+                  type="button"
+                  title="Session actions"
+                  aria-label="Session actions"
+                  aria-haspopup="menu"
+                  aria-expanded="false"
+                  class="block p-1.5 max-sm:p-3 rounded transition-colors text-zinc-600 dark:text-gray-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-400/40 dark:hover:bg-gray-800"
+                ><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1" /> <circle cx="12" cy="5" r="1" /> <circle cx="12" cy="19" r="1" /></svg></button>
+                <div
+                  id="session-menu"
+                  data-hidden
+                  role="menu"
+                  class="absolute right-0 top-full z-50 mt-1 max-h-[calc(100dvh-4rem)] w-64 overflow-y-auto rounded-xl border border-zinc-200 dark:border-gray-700 bg-white dark:bg-gray-900 py-1 shadow-2xl text-[13px]"
+                >
+                  <button id="fullscreen-item" type="button" role="menuitem" class="menu-row">
+                    <span id="fullscreen-icon" class="menu-row-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6" /> <path d="m21 3-7 7" /> <path d="m3 21 7-7" /> <path d="M9 21H3v-6" /></svg></span>
+                    <span id="fullscreen-label" class="flex-1 truncate">Enter fullscreen</span>
+                  </button>
+                  <button id="audio-item" type="button" role="menuitem" class="menu-row sm:hidden">
+                    <span id="audio-icon" class="menu-row-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z" /> <path d="m16.5 14.5 5-5" /> <path d="m16.5 9.5 5 5" /></svg></span>
+                    <span id="audio-label" class="flex-1 truncate">Unmute audio</span>
+                  </button>
+                  <button id="restart-item" type="button" role="menuitem" class="menu-row">
+                    <span id="restart-icon" class="menu-row-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /></svg></span>
+                    <span id="restart-label" class="flex-1 truncate">Restart session</span>
+                  </button>
+                  <div role="presentation" class="px-3 pb-1 pt-2.5 text-[11px] font-medium text-zinc-500 dark:text-gray-400">Work with others</div>
+                  <button type="button" role="menuitem" disabled title="Disabled in the demo" class="menu-row">
+                    <span class="menu-row-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8" /> <rect width="16" height="12" x="4" y="8" rx="2" /> <path d="M2 14h2" /> <path d="M20 14h2" /> <path d="M15 13v2" /> <path d="M9 13v2" /></svg></span>
+                    <span class="flex-1 truncate">Invite an agent…</span>
+                  </button>
+                  <button type="button" role="menuitem" disabled title="Disabled in the demo" class="menu-row">
+                    <span class="menu-row-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3" /> <circle cx="6" cy="12" r="3" /> <circle cx="18" cy="19" r="3" /> <line x1="8.59" x2="15.42" y1="13.51" y2="17.49" /> <line x1="15.41" x2="8.59" y1="6.51" y2="10.49" /></svg></span>
+                    <span class="flex-1 truncate">Copy share link</span>
+                  </button>
+                  <div role="presentation" class="px-3 pb-1 pt-2.5 text-[11px] font-medium text-zinc-500 dark:text-gray-400">Inspect the page</div>
+                  <div class="flex items-center">
+                  <button type="button" role="menuitem" disabled title="Disabled in the demo" class="menu-row">
+                    <span class="menu-row-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" /></svg></span>
+                    <span class="flex-1 truncate">Network panel</span>
+                  </button>
+                    <span class="mr-1.5 flex h-7 w-7 shrink-0 items-center justify-center text-zinc-400 opacity-40 dark:text-gray-500" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6" /> <path d="M10 14 21 3" /> <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg></span>
+                  </div>
+                  <button type="button" role="menuitem" disabled title="Disabled in the demo" class="menu-row">
+                    <span class="menu-row-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /></svg></span>
+                    <span class="flex-1 truncate">Record files</span>
+                  </button>
+                  <div class="flex items-center">
+                  <button type="button" role="menuitem" disabled title="Disabled in the demo" class="menu-row">
+                    <span class="menu-row-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3" /> <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <path d="m7 10 5 5 5-5" /></svg></span>
+                    <span class="flex-1 truncate">Saved files</span>
+                  </button>
+                    <span class="mr-1.5 flex h-7 w-7 shrink-0 items-center justify-center text-zinc-400 opacity-40 dark:text-gray-500" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6" /> <path d="M10 14 21 3" /> <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg></span>
+                  </div>
+                  <button type="button" role="menuitem" disabled title="Disabled in the demo" class="menu-row">
+                    <span class="menu-row-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 17h.01" /> <path d="M11.496 2c.324-.016.558.292.529.615a4 4 0 0 0 4.235 4.368.713.713 0 0 1 .758.757 4 4 0 0 0 4.366 4.237c.323-.03.63.204.614.527a10 10 0 0 1-2.915 6.566A1 1 0 1 1 4.93 4.918 10 10 0 0 1 11.496 2" /> <path d="M12 12h.01" /> <path d="M16 16h.01" /> <path d="M16 3h.01" /> <path d="M21 4h.01" /> <path d="M21 8h.01" /> <path d="M7 14h.01" /> <path d="M9 8h.01" /></svg></span>
+                    <span class="flex-1 truncate">Cookies and headers…</span>
+                  </button>
+                  <button type="button" role="menuitem" disabled title="Disabled in the demo" class="menu-row">
+                    <span class="menu-row-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20v-9" /> <path d="M14 7a4 4 0 0 1 4 4v3a6 6 0 0 1-12 0v-3a4 4 0 0 1 4-4z" /> <path d="M14.12 3.88 16 2" /> <path d="M21 21a4 4 0 0 0-3.81-4" /> <path d="M21 5a4 4 0 0 1-3.55 3.97" /> <path d="M22 13h-4" /> <path d="M3 21a4 4 0 0 1 3.81-4" /> <path d="M3 5a4 4 0 0 0 3.55 3.97" /> <path d="M6 13H2" /> <path d="m8 2 1.88 1.88" /> <path d="M9 7.13V6a3 3 0 1 1 6 0v1.13" /></svg></span>
+                    <span class="flex-1 truncate">Debug overlay</span>
+                  </button>
+                  <div class="mt-1 border-t border-zinc-200 px-3 py-2 text-[11px] tabular-nums text-zinc-600 dark:border-gray-700 dark:text-gray-400">
+                    Session <span id="session-id" class="font-mono"></span>, connection good, 12 ms
+                  </div>
+                </div>
+              </div>
+
+              <button id="exit-fullscreen-btn" data-hidden type="button" title="Exit fullscreen" aria-label="Exit fullscreen" class="p-1.5 rounded transition-colors text-zinc-600 dark:text-gray-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-400/40 dark:hover:bg-gray-800"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 10 7-7" /> <path d="M20 10h-6V4" /> <path d="m3 21 7-7" /> <path d="M4 14h6v6" /></svg></button>
+
+              <button id="end-btn" type="button" class="relative p-1.5 max-sm:p-3 rounded transition-colors end-btn" title="End session" aria-label="End session">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /> <path d="m6 6 12 12" /></svg>
+                <!-- Overlaid, so arming moves nothing under the pointer. -->
+                <span id="end-label" data-hidden class="absolute right-full inset-y-0 flex items-center whitespace-nowrap rounded-l pl-2.5 pr-1 text-xs font-medium">End session?</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Row 2: address bar and status chips -->
+          <div class="viewer-row chrome-surface flex min-h-[44px] flex-wrap items-center gap-x-2 gap-y-1 px-1 pb-1.5 pt-1 sm:flex-nowrap sm:px-3 sm:py-1">
+            <div id="nav-slot" class="min-w-[60%] flex-1 sm:min-w-0">
+              <div id="isola-tabbar"></div>
+            </div>
+            <div class="order-4 flex shrink-0 items-center gap-2">
+              <span id="tor-chip" data-hidden class="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-mono uppercase tracking-wider text-purple-700 ring-1 ring-inset ring-purple-500/40 bg-purple-500/10 dark:text-purple-300" title="In isola this session's traffic would go through Tor. The demo sends none."><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /></svg>Tor</span>
               <span
                 class="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-mono uppercase tracking-wider text-cyan-700 bg-cyan-500/10 ring-1 ring-inset ring-cyan-500/30 dark:text-cyan-300"
                 title="Simulated demo: the page below is a static drawing of example.com, not streamed from a container."
                 >demo</span
               >
-              <span class="hidden shrink-0 items-center text-emerald-500 sm:flex" title="Stream quality: good · RTT 12 ms" aria-label="Stream quality: good">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M2 20h.01" /><path d="M7 20v-4" /><path d="M12 20v-8" /><path d="M17 20V8" /><path d="M22 4v16" />
-                </svg>
-              </span>
               <button
                 id="tour-help"
                 type="button"
@@ -245,161 +340,10 @@
               </button>
             </div>
           </div>
-
-          <div id="session-clock" class="flex shrink-0 items-center">
-            <div class="inline-flex h-7 items-center text-xs rounded-md bg-zinc-200/80 ring-1 ring-inset ring-zinc-300/80 dark:bg-gray-800 dark:ring-gray-700">
-              <span class="flex items-center gap-1.5 px-2 font-mono tabular-nums">
-                <svg id="clock-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="clock-icon" aria-hidden="true">
-                  <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
-                </svg>
-                <span id="time-left" class="clock-readout">10:00</span>
-              </span>
-              <span id="extend-divider" aria-hidden="true" class="h-3.5 w-px shrink-0 bg-zinc-300 dark:bg-gray-600"></span>
-              <button
-                id="extend-btn"
-                type="button"
-                class="flex h-full items-center gap-1 rounded-r-[5px] px-2 font-mono tabular-nums transition-colors focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 extend-btn"
-                title="Extend session by 5 minutes"
-                aria-label="Extend session by 5 minutes"
-              >
-                <span>+5m</span>
-              </button>
-            </div>
-          </div>
-
-          <div id="toolbar-actions" class="flex items-center gap-3 min-w-0 flex-1 justify-end">
-            <button id="audio-btn" type="button" class="p-1.5 rounded transition-colors audio-btn" title="Unmute audio" aria-label="Unmute audio" aria-pressed="false">
-              <svg id="audio-off" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                <line x1="22" x2="16" y1="9" y2="15" /><line x1="16" x2="22" y1="9" y2="15" />
-              </svg>
-              <svg id="audio-on" data-hidden xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-              </svg>
-            </button>
-
-            <div class="relative">
-              <button
-                id="menu-btn"
-                type="button"
-                title="Session actions"
-                aria-label="Session actions"
-                aria-haspopup="menu"
-                aria-expanded="false"
-                class="p-1.5 rounded transition-colors text-zinc-500 dark:text-gray-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-300 dark:hover:bg-gray-800"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="1" /><circle cx="12" cy="5" r="1" /><circle cx="12" cy="19" r="1" />
-                </svg>
-              </button>
-              <div
-                id="session-menu"
-                data-hidden
-                role="menu"
-                class="absolute right-0 top-full z-50 mt-1 w-52 overflow-hidden rounded-xl border border-zinc-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 py-1 shadow-2xl backdrop-blur text-[13px]"
-              >
-                <button id="fullscreen-item" type="button" role="menuitem" class="flex w-full items-center gap-3 px-3 py-2 text-left text-zinc-500 dark:text-gray-400 hover:bg-zinc-100 dark:hover:bg-gray-800 transition-colors">
-                  <span id="fullscreen-icon" class="flex h-5 w-5 shrink-0 items-center justify-center text-zinc-400 dark:text-gray-500">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" /><line x1="21" x2="14" y1="3" y2="10" /><line x1="3" x2="10" y1="21" y2="14" />
-                    </svg>
-                  </span>
-                  <span id="fullscreen-label" class="flex-1 truncate">Enter fullscreen</span>
-                </button>
-                <button type="button" role="menuitem" disabled title="Disabled in the demo" class="flex w-full items-center gap-3 px-3 py-2 text-left text-zinc-500 dark:text-gray-400 disabled:cursor-not-allowed disabled:opacity-40">
-                  <span class="flex h-5 w-5 shrink-0 items-center justify-center text-zinc-400 dark:text-gray-500">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="m8 2 1.88 1.88" /><path d="M14.12 3.88 16 2" /><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1" /><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6" /><path d="M12 20v-9" /><path d="M6.53 9C4.6 8.8 3 7.1 3 5" /><path d="M6 13H2" /><path d="M6.53 17c-1.93.2-3.53 1.9-3.53 4" /><path d="M20 5c0 2.1-1.6 3.8-3.53 4" /><path d="M22 13h-4" /><path d="M20 21c0-2.1-1.6-3.8-3.53-4" />
-                    </svg>
-                  </span>
-                  <span class="flex-1 truncate">Show debug overlay</span>
-                </button>
-                <div class="flex items-center">
-                  <button type="button" role="menuitem" disabled title="Disabled in the demo" class="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left text-zinc-500 dark:text-gray-400 disabled:cursor-not-allowed disabled:opacity-40">
-                    <span class="flex h-5 w-5 shrink-0 items-center justify-center text-zinc-400 dark:text-gray-500">
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
-                      </svg>
-                    </span>
-                    <span class="flex-1 truncate">Show network panel</span>
-                  </button>
-                  <span class="mr-1.5 flex h-7 w-7 shrink-0 items-center justify-center text-zinc-400 opacity-40 dark:text-gray-500" aria-hidden="true">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                    </svg>
-                  </span>
-                </div>
-                <button type="button" role="menuitem" disabled title="Disabled in the demo" class="flex w-full items-center gap-3 px-3 py-2 text-left text-zinc-500 dark:text-gray-400 disabled:cursor-not-allowed disabled:opacity-40">
-                  <span class="flex h-5 w-5 shrink-0 items-center justify-center text-zinc-400 dark:text-gray-500">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <circle cx="12" cy="12" r="10" />
-                    </svg>
-                  </span>
-                  <span class="flex-1 truncate">Record resources</span>
-                </button>
-                <div class="flex items-center">
-                  <button type="button" role="menuitem" disabled title="Disabled in the demo" class="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left text-zinc-500 dark:text-gray-400 disabled:cursor-not-allowed disabled:opacity-40">
-                    <span class="flex h-5 w-5 shrink-0 items-center justify-center text-zinc-400 dark:text-gray-500">
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="3" y2="15" />
-                      </svg>
-                    </span>
-                    <span class="flex-1 truncate">Saved files</span>
-                  </button>
-                  <span class="mr-1.5 flex h-7 w-7 shrink-0 items-center justify-center text-zinc-400 opacity-40 dark:text-gray-500" aria-hidden="true">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                    </svg>
-                  </span>
-                </div>
-                <button type="button" role="menuitem" disabled title="Disabled in the demo" class="flex w-full items-center gap-3 px-3 py-2 text-left text-zinc-500 dark:text-gray-400 disabled:cursor-not-allowed disabled:opacity-40">
-                  <span class="flex h-5 w-5 shrink-0 items-center justify-center text-zinc-400 dark:text-gray-500">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5" /><path d="M8.5 8.5v.01" /><path d="M16 15.5v.01" /><path d="M12 12v.01" /><path d="M11 17v.01" /><path d="M7 14v.01" />
-                    </svg>
-                  </span>
-                  <span class="flex-1 truncate">Custom data…</span>
-                </button>
-                <div role="menuitem" aria-disabled="true" class="flex w-full cursor-default select-none items-center gap-3 px-3 py-2 text-left text-zinc-500 dark:text-gray-400">
-                  <span class="flex h-5 w-5 shrink-0 items-center justify-center text-zinc-400 dark:text-gray-500">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="m12 14 4-4" /><path d="M3.34 19a10 10 0 1 1 17.32 0" />
-                    </svg>
-                  </span>
-                  <span class="flex-1 truncate">Quality (Auto)</span>
-                </div>
-                <button type="button" role="menuitem" disabled title="Disabled in the demo" class="flex w-full items-center gap-3 px-3 py-2 text-left text-zinc-500 dark:text-gray-400 disabled:cursor-not-allowed disabled:opacity-40">
-                  <span class="flex h-5 w-5 shrink-0 items-center justify-center text-zinc-400 dark:text-gray-500">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><line x1="8.59" x2="15.42" y1="13.51" y2="17.49" /><line x1="15.41" x2="8.59" y1="6.51" y2="10.49" />
-                    </svg>
-                  </span>
-                  <span class="flex-1 truncate">Share session link</span>
-                </button>
-                <div class="my-1 h-px bg-zinc-200/70 dark:bg-gray-700/70"></div>
-                <button id="restart-item" type="button" role="menuitem" class="flex w-full items-center gap-3 px-3 py-2 text-left text-zinc-500 dark:text-gray-400 hover:bg-zinc-100 dark:hover:bg-gray-800 transition-colors">
-                  <span class="flex h-5 w-5 shrink-0 items-center justify-center text-zinc-400 dark:text-gray-500">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" />
-                    </svg>
-                  </span>
-                  <span class="flex-1 truncate">Restart session</span>
-                </button>
-              </div>
-            </div>
-
-            <button id="end-btn" type="button" class="p-1.5 rounded transition-colors end-btn" title="End session" aria-label="End session">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M18 6 6 18" /><path d="m6 6 12 12" />
-              </svg>
-            </button>
-          </div>
         </div>
 
         <div class="flex-1 relative min-h-0 overflow-hidden stream-pane">
-          <div id="isola-tabbar" class="isola-tabbar" aria-label="Browser tabs"></div>
-          <div id="stream" class="absolute left-0 right-0 bottom-0 stream-pane" style="top: 36px">
+          <div id="stream" class="absolute inset-0 stream-pane">
             <div id="example-page" class="example-page">
               <div class="example-page-body">
                 <svg class="example-book" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

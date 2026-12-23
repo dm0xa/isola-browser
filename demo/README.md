@@ -11,7 +11,7 @@ booted, nothing is streamed, and the page itself is never requested. The demo
 says so in the footer and in the `demo` chip in the viewer toolbar.
 
 The demo is deliberately pinned to `example.com`: the address field is
-read-only, and the `+` button explains that new tabs are disabled.
+read-only, and the **New tab** button explains that new tabs are disabled.
 
 ```
 demo/
@@ -39,10 +39,10 @@ For this repository that is `https://dm0xa.github.io/isola-browser/`.
 
 | Real | Simulated |
 | :--- | :--- |
-| Landing layout, wordmark and typing animation, address box, settings menu | The launch itself (phase timings, session id, session clock) |
-| Viewer toolbar, tab strip, address bar, clock, end/restart controls, full session menu | The "remote" browser: a static drawing of the IANA `example.com` page |
+| Landing layout, wordmark and typing animation, address box, settings line | The launch itself (phase timings, session id, session clock) |
+| Viewer top bar (tabs row, address row), clock, end/restart controls, full session menu, phone and fullscreen layouts | The "remote" browser: a static drawing of the IANA `example.com` page |
 | Reload (a local repaint) and the tab-strip chrome | New tabs and URL editing, disabled with a short notice |
-| Theme toggle (same `isola_theme` storage key as the app) | Tor and resolution settings (stored, but no effect) |
+| Theme toggle (same `isola_theme` storage key as the app) | Picture size, language, time zone and Tor settings (no effect beyond the labels and the Tor marks) |
 
 Consequences worth knowing:
 
@@ -51,12 +51,13 @@ Consequences worth knowing:
   the drawn `example.com`.
 - **The page content is hand-drawn**, copied from the IANA example page (the
   book icon and six languages). It makes no request for `example.com` itself.
-- **The session menu is drawn in full; Enter fullscreen and Restart session
-  work.** Debug overlay, network panel, record/saved resources, Custom data,
-  quality and share are disabled. In the real viewer Custom data docks as a
-  slide-in panel on the right, not a popup.
-- **The +5m control disappears** at the 30:00 cap (and when the clock reaches
-  0), mirroring the real viewer's extend availability.
+- **The session menu is drawn in full; Enter fullscreen, Restart session and,
+  on a phone, the audio row work.** Invite an agent, Copy share link, Network
+  panel, Record files, Saved files, Cookies and headers, and Debug overlay are
+  disabled.
+- **The +5 min control disappears** at the 30:00 cap, mirroring the real viewer's
+  extend availability. When the clock reaches 0 the start page says that the
+  session time ran out.
 - **It needs network access** for the Tailwind Play CDN. The page content,
   fonts and logo are local.
 - **Fullscreen** uses the browser's Fullscreen API; `Esc` exits, as in the app.
@@ -64,11 +65,10 @@ Consequences worth knowing:
 ## Tour
 
 Each viewer launch shows a small, non-blocking card offering a 30-second tour;
-it disappears as soon as you use the demo. The `?` button in the toolbar starts
+it disappears as soon as you use the demo. The `?` button in the address row starts
 or replays it at any time.
 
-The tour has five steps — session identity, clock, browser chrome, page area,
-session actions. It uses a scrim highlight on desktop and switches to a bottom
+The tour has five steps — tabs, address row, clock, page area, session actions. It uses a scrim highlight on desktop and switches to a bottom
 sheet on narrow screens. `Esc` closes it, `←`/`→` move between steps, and focus
 stays inside the tour while it is open.
 
@@ -82,7 +82,9 @@ changes should be mirrored here:
 | Landing | `frontend/src/pages/LandingPage.tsx` |
 | Launch overlay | `frontend/src/components/LoadingOverlay.tsx` |
 | Logo and animations | `frontend/src/components/IsolaLogo.tsx` |
-| Tab strip and address bar | `frontend/src/hooks/useIsolaStream.ts` (`rebuildTabBar`, `TABBAR_PALETTE`) |
+| Tabs and address row | `frontend/src/hooks/useIsolaStream.ts` (`rebuildTabBar`, `TABBAR_PALETTE`), `frontend/src/hooks/isola/tabList.ts` |
+| Languages and time zones | `frontend/src/lib/identityProfiles.ts` |
+| Session menu | `frontend/src/pages/viewer/ViewerToolbar.tsx`, `frontend/src/pages/viewer/ViewerMenuItem.tsx` |
 | Toolbar and clock | `frontend/src/pages/viewer/ViewerToolbar.tsx`, `frontend/src/components/SessionTimeControl.tsx` |
 
 This is a marketing/demo artifact; it is not tested by CI and carries no

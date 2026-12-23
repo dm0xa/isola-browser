@@ -42,22 +42,24 @@ body {
 :root {
   color-scheme: light;
   --app-bg: #e4e4e7;          /* zinc-200 — landing + viewer root */
-  --chrome-bg: #f4f4f5;       /* zinc-100 — viewer toolbar */
+  --chrome-bg: #f4f4f5;       /* zinc-100 — address row, active tab */
   --stream-bg: #f4f4f5;       /* --vnc-container-bg (light) */
   --vnc-container-bg: #f4f4f5;
 
   /* TABBAR_PALETTE.light */
-  --tabbar-bg: rgba(244, 244, 245, 0.92);
-  --tabbar-text: #18181b;
-  --tab-chip-bg: #d4d4d8;
-  --tab-chip-text: #09090b;
-  --tab-btn-bg: rgba(24, 24, 27, 0.07);
-  --tab-btn-bg-hover: rgba(24, 24, 27, 0.14);
-  --tab-btn-text: #3f3f46;
-  --tab-btn-text-hover: #09090b;
-  --tab-input-bg: #ffffff;
-  --tab-input-border: #d4d4d8;
-  --tab-input-text: #18181b;
+  --strip-bg: #dcdce1;
+  --tab-text: #52525b;
+  --tab-text-active: #09090b;
+  --tab-hover-bg: #d4d4d8;
+  --tab-close-hover: rgba(24, 24, 27, 0.14);
+  --tab-field-bg: #ffffff;
+  --tab-field-border: #c3c3cc;
+  --tab-field-text: #18181b;
+  --tab-menu-bg: #ffffff;
+  --tab-menu-border: #e4e4e7;
+  --tab-menu-text: #18181b;
+  --tab-menu-hover: #f4f4f5;
+  --tab-menu-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
 }
 
 html.dark {
@@ -68,21 +70,24 @@ html.dark {
   --vnc-container-bg: #030712;
 
   /* TABBAR_PALETTE.dark */
-  --tabbar-bg: rgba(17, 24, 39, 0.88);
-  --tabbar-text: #e5e7eb;
-  --tab-chip-bg: #374151;
-  --tab-chip-text: #ffffff;
-  --tab-btn-bg: rgba(255, 255, 255, 0.08);
-  --tab-btn-bg-hover: rgba(255, 255, 255, 0.16);
-  --tab-btn-text: #e5e7eb;
-  --tab-btn-text-hover: #ffffff;
-  --tab-input-bg: #111827;
-  --tab-input-border: #4b5563;
-  --tab-input-text: #e5e7eb;
+  --strip-bg: #080d17;
+  --tab-text: #a3adbb;
+  --tab-text-active: #ffffff;
+  --tab-hover-bg: #253043;
+  --tab-close-hover: rgba(255, 255, 255, 0.16);
+  --tab-field-bg: #080d17;
+  --tab-field-border: #2f3b4e;
+  --tab-field-text: #e5e7eb;
+  --tab-menu-bg: #1f2937;
+  --tab-menu-border: #374151;
+  --tab-menu-text: #e5e7eb;
+  --tab-menu-hover: #374151;
+  --tab-menu-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
 .app-surface { background: var(--app-bg); }
 .chrome-surface { background: var(--chrome-bg); }
+.strip-surface { background: var(--strip-bg); }
 .stream-pane { background: var(--stream-bg); }
 
 /* ── Logo ────────────────────────────────────────────────────────────────── */
@@ -116,28 +121,6 @@ html.dark {
   80% { transform: translate(2px, -7px); }
   100% { transform: translate(0, 0); }
 }
-@keyframes logo-mini-base {
-  0% { transform: translate(0, 0); }
-  25% { transform: translate(14px, 19px); }
-  50% { transform: translate(22px, 8px); }
-  75% { transform: translate(6px, -4px); }
-  100% { transform: translate(0, 0); }
-}
-@keyframes logo-mini-ring {
-  0% { transform: translate(0, 0); }
-  25% { transform: translate(-17px, -13px); }
-  50% { transform: translate(-24px, 4px); }
-  75% { transform: translate(-7px, 12px); }
-  100% { transform: translate(0, 0); }
-}
-@keyframes logo-mini-top {
-  0% { transform: translate(0, 0); }
-  30% { transform: translate(11px, -25px); }
-  55% { transform: translate(-7px, -32px); }
-  80% { transform: translate(4px, -12px); }
-  100% { transform: translate(0, 0); }
-}
-
 .isola-logo {
   overflow: visible;
   animation: logo-glow-light 3s ease-in-out infinite;
@@ -155,9 +138,6 @@ html.dark .isola-logo.isola-logo--loader {
 .logo-float-base { animation: logo-float-base 6s ease-in-out infinite; }
 .logo-float-ring { animation: logo-float-ring 8s ease-in-out infinite; }
 .logo-float-top { animation: logo-float-top 7s ease-in-out infinite; }
-.logo-mini-base { animation: logo-mini-base 6s ease-in-out infinite; }
-.logo-mini-ring { animation: logo-mini-ring 8s ease-in-out infinite; }
-.logo-mini-top { animation: logo-mini-top 7s ease-in-out infinite; }
 
 /* ── Launch overlay (LoadingOverlay.tsx) ─────────────────────────────────── */
 
@@ -206,109 +186,175 @@ html.dark .loader-logo-top-right { fill: #cccccc; }
 
 .loader-phase-done { color: #0891b2; }
 .loader-phase-dot { background: #0891b2; box-shadow: 0 0 6px rgba(8, 145, 178, 0.5); }
-.loader-phase-pending { color: #d4d4d8; }
+.loader-phase-pending { color: #6b6b74; }
 .loader-phase-active { color: #0e7490; }
-.loader-phase-done-text { color: #52525b; }
-.loader-phase-progress { color: #71717a; }
-.loader-bottom-hint { color: #a1a1aa; }
+.loader-phase-done-text { color: #3f3f46; }
+.loader-phase-progress { color: #52525b; }
+.loader-bottom-hint { color: #6b6b74; }
 
 html.dark .loader-phase-done { color: #00e5ff; }
 html.dark .loader-phase-dot { background: #00e5ff; box-shadow: 0 0 8px rgba(0, 229, 255, 0.7); }
-html.dark .loader-phase-pending { color: #374151; }
+html.dark .loader-phase-pending { color: #7d8590; }
 html.dark .loader-phase-active { color: #67e8f9; }
-html.dark .loader-phase-done-text { color: #9ca3af; }
-html.dark .loader-phase-progress { color: #6b7280; }
-html.dark .loader-bottom-hint { color: #4b5563; }
+html.dark .loader-phase-done-text { color: #c9d1d9; }
+html.dark .loader-phase-progress { color: #9ca3af; }
+html.dark .loader-bottom-hint { color: #7d8590; }
 
-/* ── isola tab strip (#isola-tabbar in useIsolaStream.ts) ────────────────── */
+/* ── Tabs and address row (rebuildTabBar in useIsolaStream.ts) ───────────── */
 
-.isola-tabbar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 20;
+#isola-tabs {
   display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 36px;
-  padding: 4px 6px;
-  background: var(--tabbar-bg);
-  color: var(--tabbar-text);
-  font-family: system-ui, sans-serif;
-  font-size: 12px;
+  align-items: flex-end;
+  height: 100%;
+  min-width: 0;
+  color: var(--tab-text);
+  font: 13px system-ui, sans-serif;
   user-select: none;
 }
-
 .isola-tab {
   display: flex;
+  flex: 0 1 220px;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  max-width: 180px;
-  cursor: pointer;
-  background: transparent;
-  color: var(--tabbar-text);
-  transition: background 120ms ease, color 120ms ease;
-}
-.isola-tab.active {
-  background: var(--tab-chip-bg);
-  color: var(--tab-chip-text);
-}
-.isola-tab:not(.active):hover {
-  background: var(--tab-btn-bg);
+  gap: 2px;
+  box-sizing: border-box;
+  min-width: 160px;
+  max-width: 220px;
+  height: 34px;
+  padding: 0 6px 0 12px;
+  border-radius: 8px 8px 0 0;
+  background: var(--chrome-bg);
+  color: var(--tab-text-active);
 }
 .isola-tab-label {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .isola-tab-close {
-  opacity: 0.6;
-  padding: 0 2px;
+  display: grid;
+  flex: 0 0 16px;
+  place-items: center;
+  height: 16px;
   border-radius: 4px;
+  line-height: 1;
+  opacity: 0.55;
   transition: opacity 120ms ease, background 120ms ease;
 }
 .isola-tab-close:hover {
   opacity: 1;
-  background: var(--tab-btn-bg-hover);
+  background: var(--tab-close-hover);
 }
 
-.isola-tabbar-btn {
+#isola-tabbar {
   display: flex;
   align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.isola-tabbar-btn {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
   justify-content: center;
-  padding: 3px 7px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 14px;
-  color: var(--tab-btn-text);
-  background: var(--tab-btn-bg);
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--tab-text);
   transition: background 120ms ease, color 120ms ease;
 }
 .isola-tabbar-btn:hover {
-  background: var(--tab-btn-bg-hover);
-  color: var(--tab-btn-text-hover);
+  background: var(--tab-hover-bg);
+  color: var(--tab-text-active);
 }
-.isola-tabbar-plus { padding: 3px 9px; }
-.isola-tabbar-back { margin-left: 6px; }
-.isola-tabbar-reload { margin-left: 2px; }
-
+/* Lists every tab. The demo has one, so only the phone layout shows it. */
+.isola-tab-count {
+  display: none;
+  gap: 3px;
+  width: auto;
+  min-width: 44px;
+  height: 40px;
+  padding: 0 6px 0 9px;
+  font: 600 12px system-ui, sans-serif;
+}
 .isola-url {
-  flex: 1;
-  min-width: 120px;
-  margin-left: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--tab-input-border);
-  background: var(--tab-input-bg);
-  color: var(--tab-input-text);
-  font: inherit;
+  flex: 1 1 0;
+  box-sizing: border-box;
+  width: 0;
+  min-width: 80px;
+  height: 30px;
+  margin-left: 4px;
+  padding: 0 12px;
+  border: 1px solid var(--tab-field-border);
+  border-radius: 8px;
   outline: none;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  background: var(--tab-field-bg);
+  color: var(--tab-field-text);
+  font: 13px system-ui, sans-serif;
 }
-.isola-url::placeholder { color: var(--tab-btn-text); opacity: 0.7; }
+.isola-tabbar-btn:focus-visible,
+.isola-url:focus-visible,
+.isola-tab:focus-visible {
+  outline: 2px solid #06b6d4;
+  outline-offset: -2px;
+}
+
+/* The list behind the tab-count button (tabList.ts). */
+#tab-list {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 16px));
+  padding: 6px;
+  border: 1px solid var(--tab-menu-border);
+  border-radius: 12px;
+  background: var(--tab-menu-bg);
+  box-shadow: var(--tab-menu-shadow);
+  color: var(--tab-menu-text);
+  font: 13px system-ui, sans-serif;
+}
+#tab-list button {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+#tab-list button:hover,
+#tab-list [aria-checked='true'] { background: var(--tab-menu-hover); }
+#tab-list [aria-checked='true'] { font-weight: 600; }
+#tab-list [data-new-tab] {
+  margin-top: 6px;
+  border-top: 1px solid var(--tab-menu-border);
+  border-radius: 0 0 8px 8px;
+}
+
+@media (max-width: 639px) {
+  .isola-tab,
+  .isola-tabbar-plus,
+  .isola-tabbar-forward { display: none; }
+  .isola-tab-count { display: flex; }
+  #isola-tabs { align-items: center; }
+  #isola-tabbar .isola-tabbar-btn { width: 40px; height: 40px; }
+  .isola-url { height: 36px; font-size: 16px; }
+}
+
+/* Fullscreen folds both rows into one line, address first. */
+@media (min-width: 640px) {
+  #viewer-header.is-fullscreen {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 12px;
+    background: var(--strip-bg);
+  }
+  #viewer-header.is-fullscreen .viewer-row { display: contents; }
+  #viewer-header.is-fullscreen #nav-slot { order: 2; flex: 0 1 28rem; }
+  #viewer-header.is-fullscreen #tab-slot { align-self: flex-end; }
+}
 
 /* ── Static example.com page ─────────────────────────────────────────────── */
 /* Drawn from the IANA example page: the demo makes no request for it. */
@@ -347,21 +393,49 @@ html.dark .example-page {
 }
 html.dark .example-book { color: #9ca3af; }
 
-#viewer:fullscreen {
-  width: 100%;
-  height: 100%;
+html:fullscreen,
+html:fullscreen body,
+::backdrop {
   background: var(--app-bg);
 }
 
 /* Open state of the session-actions (3-dots) button. */
 #menu-btn.is-open {
-  background: #d4d4d8;
+  background: rgba(161, 161, 170, 0.4);
   color: #18181b;
 }
 html.dark #menu-btn.is-open {
   background: #1f2937;
   color: #ffffff;
 }
+
+/* Session menu rows (ViewerMenuItem.tsx). */
+.menu-row {
+  display: flex;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  text-align: left;
+  color: #27272a;
+  transition: background 120ms ease;
+}
+.menu-row:hover:not(:disabled) { background: #f4f4f5; }
+.menu-row:disabled { cursor: not-allowed; opacity: 0.4; }
+.menu-row-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: #52525b;
+}
+html.dark .menu-row { color: #e5e7eb; }
+html.dark .menu-row:hover:not(:disabled) { background: #1f2937; }
+html.dark .menu-row-icon { color: #d1d5db; }
 
 /* The tour shows the actions menu as it looks in the real product. */
 #session-menu.is-tour-enabled button[disabled],
@@ -400,40 +474,67 @@ html.dark .extend-btn.is-added { color: #6ee7b7; }
 
 .end-btn { color: #dc2626; }
 .end-btn:hover { background: rgba(239, 68, 68, 0.1); }
-.end-btn.is-armed { background: #dc2626; color: #ffffff; }
-.end-btn.is-armed:hover { background: #ef4444; }
 html.dark .end-btn { color: #f87171; }
+.end-btn.is-armed,
+html.dark .end-btn.is-armed,
+#end-label { background: #dc2626; color: #ffffff; }
+.end-btn.is-armed { border-radius: 0 4px 4px 0 !important; }
 
-.audio-btn { color: #71717a; }
-.audio-btn:hover { background: #d4d4d8; }
+.audio-btn { color: #52525b; }
+.audio-btn:hover { background: rgba(161, 161, 170, 0.4); }
 .audio-btn.is-on { color: #0891b2; }
 html.dark .audio-btn { color: #9ca3af; }
 html.dark .audio-btn:hover { background: #1f2937; }
 html.dark .audio-btn.is-on { color: #22d3ee; }
 
-/* Settings gear menu rows (LandingPage.tsx menuItemClass). */
-.menu-item {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 6px 12px;
-  font-size: 12px;
+/* Settings line under the address (LandingPage.tsx): quiet text, no boxes. */
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  border-radius: 4px;
+  white-space: nowrap;
+  font-size: 14px;
   color: #52525b;
-  transition: color 120ms ease, background 120ms ease;
+  transition: color 120ms ease;
 }
-.menu-item:hover {
+.setting:hover,
+.setting.is-on { color: #18181b; }
+.setting.tor-on { color: #7e22ce; }
+html.dark .setting { color: #9ca3af; }
+html.dark .setting:hover,
+html.dark .setting.is-on { color: #ffffff; }
+html.dark .setting.tor-on { color: #c084fc; }
+.setting-chevron { flex-shrink: 0; opacity: 0.7; transition: transform 150ms ease; }
+.setting[aria-expanded='true'] .setting-chevron { transform: rotate(180deg); }
+.setting[role='radio'] span { padding: 2px 0; border-bottom: 1px solid transparent; }
+.setting[aria-checked='true'] span { border-bottom-color: currentColor; }
+.identity-select {
+  width: 176px;
+  min-width: 0;
+  height: 44px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: transparent;
   color: #27272a;
-  background: #d4d4d8;
 }
-.menu-item.is-active {
-  color: #27272a;
-  background: #d4d4d8;
+html.dark .identity-select { color: #d6cfcf; }
+.identity-select option { background: #ffffff; }
+html.dark .identity-select option { background: #111827; }
+.setting:focus,
+.identity-select:focus { outline: none; }
+.setting:focus-visible,
+.identity-select:focus-visible { box-shadow: 0 0 0 2px #71717a; }
+@media (min-width: 640px) {
+  .setting { height: 32px; font-size: 12px; }
+  .identity-select { width: 144px; height: 32px; }
 }
-html.dark .menu-item { color: #6b7280; }
-html.dark .menu-item:hover { color: #ffffff; background: rgba(55, 65, 81, 0.5); }
-html.dark .menu-item.is-active { color: #ffffff; background: #374151; }
 
-.tor-on { color: #a855f7; }
+/* Tor marks (glow behind the logo, footer chip) fade in and out. */
+.tor-fade { opacity: 0; transition: opacity 700ms ease-out; }
+.tor-fade.is-on { opacity: 1; }
 
 /* Cursor blink uses a class (not opacity utilities) so it survives any CDN
    hiccup and cannot collide with Tailwind's opacity scale. */
@@ -502,10 +603,8 @@ html.dark #tour-tip {
   .logo-float-base,
   .logo-float-ring,
   .logo-float-top,
-  .logo-mini-base,
-  .logo-mini-ring,
-  .logo-mini-top,
   .clock-icon.is-pulsing,
+  .tor-fade,
   #tour-highlight {
     animation: none !important;
     transition: none !important;
