@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bot, Share2, X, Check, RotateCw, Bug, Maximize2, Minimize2, MoreVertical,
-  Activity, SignalHigh, SignalLow, SignalMedium, ExternalLink, AlertTriangle, Circle, Download, Cookie, Eye,
+  Activity, SignalLow, SignalMedium, ExternalLink, AlertTriangle, Circle, Download, Cookie, Eye, Volume2, VolumeX,
 } from 'lucide-react';
 import { AudioToggleButton } from '../../components/AudioToggleButton';
 import { IsolaLogo } from '../../components/IsolaLogo';
@@ -10,12 +10,14 @@ import SessionTimeControl from '../../components/SessionTimeControl';
 import type { useIsolaStream } from '../../hooks/useIsolaStream';
 import type { ToolbarButton } from '../../plugins/types';
 import type { CaptureStatus, CaptureStopResult } from '../../lib/captureApi';
+import { getIsolaTabs } from '../../lib/config';
 import { formatBytes, formatDuration } from '../../lib/captureFormat';
 import type { CaptureState } from '../../hooks/useCaptureRecording';
 import type { InvitedAgent } from '../../hooks/useInvitedAgent';
 import { AgentControl } from './AgentControl';
-import { MenuDivider, ViewerMenuItem } from './ViewerMenuItem';
+import { MenuDivider, MenuHeading, ViewerMenuItem } from './ViewerMenuItem';
 import { useArmedClick } from './useArmedClick';
+import { useNarrow } from './useNarrow';
 import { useRecordingElapsed } from './useRecordingElapsed';
 import { sessionParamsTooltip, type SessionParams } from '../../lib/sessionParams';
 
@@ -42,7 +44,11 @@ export type ViewerToolbarProps = {
   viewOnly: boolean;
   onExtend: () => Promise<boolean>;
   isFullscreen: boolean;
+  /** Filled by the stream hook: the tabs, and the address row. */
   tabBarSlotRef: React.RefObject<HTMLDivElement | null>;
+  navSlotRef: React.RefObject<HTMLDivElement | null>;
+  /** Phone layout: the bar under the page that takes the agent's controls. */
+  agentBar?: HTMLElement | null;
   rendererStallVisible: boolean;
   rendererStalledSec: number;
   captureStallVisible: boolean;
@@ -92,7 +98,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
   const {
     hideToolbar, id, showOverlay, statusText, isReconnecting, isConnected, isola, viewerCount,
     remainingSec, isUnlimited, status, torEnabled, torCountry, torExitIp, torExitCountry, sessionParams, extendAvailable, viewOnly, onExtend, isFullscreen,
-    tabBarSlotRef, rendererStallVisible, rendererStalledSec, captureStallVisible, clipboardSynced,
+    tabBarSlotRef, navSlotRef, agentBar, rendererStallVisible, rendererStalledSec, captureStallVisible, clipboardSynced,
     menuOpen, setMenuOpen, audioMuted, toggleAudio, toggleFullscreen, debugEnabled,
     toggleDebug, networkCaptureEnabled, captureEnabled, captureState, captureStatus,
     captureSummary, captureError, onToggleCapture, onToggleCapturePanel, onOpenCaptures, captureHasKey,
@@ -100,6 +106,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
     notice, onDismissNotice, handleShare, agent, toolbarButtons, restarting, sessionTargetUrl, handleRestart, handleEndSession,
     onRecoverRenderer,
   } = props;
+  const narrow = useNarrow();
   // The Tor badge mounts one frame before it becomes visible, so the
   // opacity-0 → 100 transition actually runs instead of snapping in.
   const [torMounted, setTorMounted] = React.useState(false);
@@ -165,112 +172,141 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [menuOpen, setMenuOpen]);
   if (hideToolbar) return null;
-  return (
-        <div className="flex items-center px-4 py-1 bg-zinc-100 dark:bg-gray-900 shrink-0 relative z-50">
-        <div className={`flex items-center gap-2 min-w-0 ${isFullscreen ? 'shrink-0' : 'flex-1'}`}>
-        <Link to="/" className="text-zinc-500 dark:text-gray-400 hover:text-zinc-900 dark:hover:text-white transition-colors shrink-0" title="Home">
-          <IsolaLogo className="w-9 h-9 mt-1" glow={false} />
-        </Link>
-        <div className="flex items-center gap-2">
-          <span
-            className="hidden sm:inline cursor-help font-mono text-xs text-zinc-600 dark:text-gray-500"
-            title={sessionParamsTooltip(id, sessionParams)}
+
+  // Fullscreen folds both rows into one line, address first. `contents` drops
+  // the row boxes, and the order classes below place their children.
+  const oneLine = isFullscreen && !narrow;
+  // Without the address row (a watcher, or tabs switched off) the status chips
+  // move up beside the clock.
+  const hasAddressRow = !viewOnly && getIsolaTabs();
+  const chips = (
+    <>
+      {/* Mounted on the first Tor session so it can fade in instead of
+          popping; stays mounted afterwards so toggling off fades out. */}
+      {torMounted && (
+        <span
+          aria-hidden={!torVisible}
+          className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-mono uppercase tracking-wider text-purple-700 ring-1 ring-inset ring-purple-500/40 bg-purple-500/10 dark:text-purple-300 shrink-0 transition-opacity duration-700 ease-out motion-reduce:transition-none ${
+            torVisible ? 'opacity-100' : 'opacity-0'
+          }`}
+          title={torExitIp
+            ? `This session's traffic exits Tor at ${torExitIp}${torExitCountry ? ` (${torExitCountry.toUpperCase()})` : ''}, as of session start`
+            : `This session's traffic is routed through Tor${torCountry ? ` (exit: ${torCountry})` : ''}`}
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            className="w-2.5 h-2.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden
           >
-            {id?.slice(0, 8)}
-          </span>
-          {/* Mounted on the first Tor session so it can fade in instead of
-              popping; stays mounted afterwards so toggling off fades out. */}
-          {torMounted && (
-            <span
-              aria-hidden={!torVisible}
-              className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-mono uppercase tracking-wider text-purple-700 ring-1 ring-inset ring-purple-500/40 bg-purple-500/10 dark:text-purple-300 shrink-0 transition-opacity duration-700 ease-out motion-reduce:transition-none ${
-                torVisible ? 'opacity-100' : 'opacity-0'
-              }`}
-              title={torExitIp
-                ? `This session's traffic exits Tor at ${torExitIp}${torExitCountry ? ` (${torExitCountry.toUpperCase()})` : ''}, as of session start`
-                : `This session's traffic is routed through Tor${torCountry ? ` (exit: ${torCountry})` : ''}`}
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                className="w-2.5 h-2.5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden
-              >
-                <circle cx="12" cy="12" r="10" />
-                <circle cx="12" cy="12" r="6" />
-                <circle cx="12" cy="12" r="2" />
-              </svg>
-              Tor{torExitCountry || torCountry ? ` · ${torExitCountry || torCountry}` : ''}
-            </span>
-          )}
-          {showOverlay && (
-            <span className="text-xs text-zinc-600 dark:text-gray-500">{statusText}</span>
-          )}
-          {isReconnecting && (
-            <span className="text-xs text-yellow-600 dark:text-yellow-400 font-mono animate-pulse">Reconnecting...</span>
-          )}
-          {isConnected && (
-            <span
-              className={`flex items-center ${
-                isola.metrics.netQuality === 'good'
-                  ? 'text-emerald-500'
-                  : isola.metrics.netQuality === 'bad'
-                  ? 'text-red-500'
-                  : 'text-yellow-500'
-              }`}
-              title={`Stream quality: ${isola.metrics.netQuality}${isola.metrics.rttMs !== null ? ` · RTT ${isola.metrics.rttMs} ms` : ''}`}
-            >
-              {isola.metrics.netQuality === 'good'
-                ? <SignalHigh size={13} />
-                : isola.metrics.netQuality === 'bad'
-                ? <SignalLow size={13} />
-                : <SignalMedium size={13} />}
-            </span>
-          )}
-          {viewerCount > 0 && (
-            <span className="hidden sm:flex items-center gap-1 text-xs text-zinc-500 dark:text-gray-400 font-mono ml-1" title={`${viewerCount} watcher${viewerCount !== 1 ? 's' : ''}`}>
-              <Eye size={12} aria-hidden />
-              {viewerCount}
-            </span>
-          )}
-          {/* Capture status lives in the left cluster so it is visible while
-              the menu is closed. Both states open the review page. */}
-          {captureState === 'recording' && (
-            <button
-              type="button"
-              onClick={onToggleCapturePanel}
-              title="Recording downloaded resources — click to open the saved files"
-              className="flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-mono text-red-700 ring-1 ring-inset ring-red-500/40 bg-red-500/10 hover:bg-red-500/20 dark:text-red-300"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" aria-hidden />
-              REC {formatDuration(recElapsed ?? 0)} · {formatBytes(captureStatus?.bytes ?? 0)}
-            </button>
-          )}
-          {captureState !== 'recording' && savedItems > 0 && (
-            <button
-              type="button"
-              onClick={onToggleCapturePanel}
-              title="Open the saved resources recorded in this session"
-              className="flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-mono text-emerald-700 ring-1 ring-inset ring-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 dark:text-emerald-300"
-            >
-              Saved {savedItems} {savedItems === 1 ? 'file' : 'files'} · {formatBytes(savedBytes)}
-            </button>
-          )}
-          {captureError && (
-            <span
-              title={captureError}
-              className="flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-mono text-red-700 ring-1 ring-inset ring-red-500/40 bg-red-500/10 dark:text-red-300"
-            >
-              <AlertTriangle size={11} aria-hidden />
-              capture failed
-            </span>
-          )}
-        </div>
-        </div>
-        <div className="flex items-center gap-3 shrink-0">
+            <circle cx="12" cy="12" r="10" />
+            <circle cx="12" cy="12" r="6" />
+            <circle cx="12" cy="12" r="2" />
+          </svg>
+          Tor{torExitCountry || torCountry ? ` · ${torExitCountry || torCountry}` : ''}
+        </span>
+      )}
+      {showOverlay && (
+        <span className="text-xs text-zinc-600 dark:text-gray-500">{statusText}</span>
+      )}
+      {isReconnecting && (
+        <span className="text-xs text-yellow-600 dark:text-yellow-400 font-mono animate-pulse">Reconnecting...</span>
+      )}
+      {/* A good connection needs no icon; the menu's last line always tells. */}
+      {isConnected && isola.metrics.netQuality !== 'good' && (
+        <span
+          className={`flex items-center ${
+            isola.metrics.netQuality === 'bad'
+              ? 'text-red-500'
+              : 'text-yellow-500'
+          }`}
+          title={`Stream quality: ${isola.metrics.netQuality}${isola.metrics.rttMs !== null ? ` · RTT ${isola.metrics.rttMs} ms` : ''}`}
+        >
+          {isola.metrics.netQuality === 'bad'
+            ? <SignalLow size={13} />
+            : <SignalMedium size={13} />}
+        </span>
+      )}
+      {viewerCount > 0 && (
+        <span className="hidden sm:flex items-center gap-1 text-xs text-zinc-500 dark:text-gray-400 font-mono ml-1" title={`${viewerCount} watcher${viewerCount !== 1 ? 's' : ''}`}>
+          <Eye size={12} aria-hidden />
+          {viewerCount}
+        </span>
+      )}
+      {captureState === 'recording' && (
+        <button
+          type="button"
+          onClick={onToggleCapturePanel}
+          title="Recording downloaded resources — click to open the saved files"
+          className="flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-mono text-red-700 ring-1 ring-inset ring-red-500/40 bg-red-500/10 hover:bg-red-500/20 dark:text-red-300"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" aria-hidden />
+          REC {formatDuration(recElapsed ?? 0)} · {formatBytes(captureStatus?.bytes ?? 0)}
+        </button>
+      )}
+      {captureState !== 'recording' && savedItems > 0 && (
+        <button
+          type="button"
+          onClick={onToggleCapturePanel}
+          title="Open the saved resources recorded in this session"
+          className="flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-mono text-emerald-700 ring-1 ring-inset ring-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 dark:text-emerald-300"
+        >
+          Saved {savedItems} {savedItems === 1 ? 'file' : 'files'} · {formatBytes(savedBytes)}
+        </button>
+      )}
+      {captureError && (
+        <span
+          title={captureError}
+          className="flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-mono text-red-700 ring-1 ring-inset ring-red-500/40 bg-red-500/10 dark:text-red-300"
+        >
+          <AlertTriangle size={11} aria-hidden />
+          capture failed
+        </span>
+      )}
+      {rendererStallVisible && (
+        <button
+          onClick={() => onRecoverRenderer()}
+          title={
+            rendererStalledSec > 0
+              ? `The sandbox's page renderer stopped producing frames ${rendererStalledSec}s ago, which freezes the picture. Click to replace the renderer and reload the tab.`
+              : 'The sandbox is not answering its own probes for the page renderer. Click to replace the renderer and reload the tab.'
+          }
+          className="flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-mono text-amber-700 ring-1 ring-inset ring-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 dark:text-amber-300 mr-1"
+        >
+          <AlertTriangle size={12} aria-hidden />
+          {rendererStalledSec > 0 ? `renderer stuck ${rendererStalledSec}s` : 'renderer not responding'}
+          <span className="font-sans font-medium">recover</span>
+        </button>
+      )}
+      {captureStallVisible && !rendererStallVisible && (
+        <span
+          title={`The sandbox's compositor is returning empty frames (${isola.metrics.captureEmptyWindow} in the last 10s)${
+            isola.metrics.captureFallback ? ', so frames are being driven from screenshots' : ''
+          }. The page itself is running; the picture recovers on its own.`}
+          className="flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-mono text-amber-700 ring-1 ring-inset ring-amber-500/40 bg-amber-500/10 dark:text-amber-300 mr-1"
+        >
+          <AlertTriangle size={12} aria-hidden />
+          capture stalled{isola.metrics.captureFallback ? ' — recovering' : ''}
+        </span>
+      )}
+      {clipboardSynced && (
+        <span className="hidden sm:inline text-xs text-emerald-600 dark:text-emerald-400 font-mono transition-opacity mr-1">Synced</span>
+      )}
+    </>
+  );
+
+  return (
+    <div className={`relative z-50 shrink-0 ${oneLine ? 'flex h-11 items-center gap-2 bg-[#dcdce1] px-3 dark:bg-[#080d17]' : ''}`}>
+      <div className={oneLine ? 'contents' : 'flex h-12 items-center gap-1 bg-[#dcdce1] pl-3 pr-1 sm:h-10 sm:gap-2 sm:pr-3 dark:bg-[#080d17]'}>
+        <Link to="/" className="order-1 shrink-0" title="Home">
+          <IsolaLogo className="w-8 h-8 mt-1" glow={false} />
+        </Link>
+        <div ref={tabBarSlotRef} className={`order-3 h-full min-w-0 flex-1 ${oneLine ? 'self-end' : ''}`} />
+        <div className="order-5 flex shrink-0 items-center gap-1">
+          {!hasAddressRow && chips}
           <SessionTimeControl
             remainingSec={remainingSec}
             isUnlimited={isUnlimited}
@@ -284,91 +320,17 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
               watch only
             </span>
           )}
-        </div>
-        {/* Fullscreen only: the isola tab strip is re-homed into this slot by
-            the stream hook so the tabs and address bar sit on the same line as
-            the session controls. Hidden (and unused) outside fullscreen. */}
-        <div className={`items-center min-w-0 mx-2 ${isFullscreen ? 'flex flex-1' : 'hidden'}`}>
-          <div ref={tabBarSlotRef} className="w-full min-w-0" />
-        </div>
-        <div className={`flex items-center gap-1 min-w-0 ${isFullscreen ? 'shrink-0' : 'flex-1 justify-end'}`}>
-          {rendererStallVisible && (
-            <button
-              onClick={() => onRecoverRenderer()}
-              title={
-                rendererStalledSec > 0
-                  ? `The sandbox's page renderer stopped producing frames ${rendererStalledSec}s ago, which freezes the picture. Click to replace the renderer and reload the tab.`
-                  : 'The sandbox is not answering its own probes for the page renderer. Click to replace the renderer and reload the tab.'
-              }
-              className="flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-mono text-amber-700 ring-1 ring-inset ring-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 dark:text-amber-300 mr-1"
-            >
-              <AlertTriangle size={12} aria-hidden />
-              {rendererStalledSec > 0 ? `renderer stuck ${rendererStalledSec}s` : 'renderer not responding'}
-              <span className="font-sans font-medium">recover</span>
-            </button>
-          )}
-          {captureStallVisible && !rendererStallVisible && (
-            <span
-              title={`The sandbox's compositor is returning empty frames (${isola.metrics.captureEmptyWindow} in the last 10s)${
-                isola.metrics.captureFallback ? ', so frames are being driven from screenshots' : ''
-              }. The page itself is running; the picture recovers on its own.`}
-              className="flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-mono text-amber-700 ring-1 ring-inset ring-amber-500/40 bg-amber-500/10 dark:text-amber-300 mr-1"
-            >
-              <AlertTriangle size={12} aria-hidden />
-              capture stalled{isola.metrics.captureFallback ? ' — recovering' : ''}
-            </span>
-          )}
-          {notice && (
-            <span
-              role={notice.error ? 'alert' : 'status'}
-              className={`absolute right-4 top-full z-50 mt-2 flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-md px-3 py-1.5 text-xs shadow-lg ring-1 ring-inset bg-white dark:bg-gray-900 ${
-                notice.error
-                  ? 'text-red-700 ring-red-500/40 dark:text-red-300'
-                  : 'text-emerald-700 ring-emerald-500/40 dark:text-emerald-300'
-              }`}
-            >
-              {notice.error
-                ? <AlertTriangle size={13} aria-hidden className="shrink-0" />
-                : !notice.pending && <Check size={13} aria-hidden className="shrink-0" />}
-              <span className={notice.link ? 'whitespace-nowrap' : ''}>{notice.text}</span>
-              {notice.link && (
-                <input
-                  readOnly
-                  aria-label="Share link"
-                  value={notice.link}
-                  onFocus={(e) => e.currentTarget.select()}
-                  className="w-56 min-w-0 rounded border border-zinc-300 bg-transparent px-1.5 py-0.5 font-mono text-zinc-800 dark:border-gray-700 dark:text-gray-200"
-                />
-              )}
-              {notice.error && (
-                <button
-                  type="button"
-                  onClick={onDismissNotice}
-                  aria-label="Dismiss message"
-                  className="-mr-1 shrink-0 rounded p-0.5 transition-colors hover:bg-red-500/15"
-                >
-                  <X size={13} aria-hidden />
-                </button>
-              )}
-            </span>
-          )}
-          {clipboardSynced && (
-            <span className="hidden sm:inline text-xs text-emerald-600 dark:text-emerald-400 font-mono transition-opacity mr-1">Synced</span>
+          {!narrow && (
+            <AudioToggleButton
+              muted={audioMuted}
+              onToggle={() => { void toggleAudio(); }}
+              disabled={!isConnected}
+            />
           )}
 
-          {agent && isConnected && <AgentControl agent={agent} inviting={inviting} onCloseInvite={closeInvite} />}
-
-          <AudioToggleButton
-            muted={audioMuted}
-            onToggle={() => { void toggleAudio(); }}
-            disabled={!isConnected}
-          />
-
-          {/* Secondary session actions behind a 3-dots menu. The
-              time-critical actions are pinned out instead: End stays as its
-              own button here, and Extend lives inside the session-time
-              control above so the owner can add time before the clock runs
-              out. */}
+          {/* Secondary session actions behind a 3-dots menu. The time-critical
+              ones are pinned out: End is its own button, and Extend lives in
+              the session clock. */}
           <div className="relative">
             <button
               ref={menuTriggerRef}
@@ -377,10 +339,10 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
               aria-label="Session actions"
               aria-haspopup="menu"
               aria-expanded={menuOpen}
-              className={`p-1.5 rounded transition-colors ${
+              className={`p-1.5 max-sm:p-3 rounded transition-colors ${
                 menuOpen
-                  ? 'bg-zinc-300 dark:bg-gray-800 text-zinc-900 dark:text-white'
-                  : 'text-zinc-500 dark:text-gray-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-300 dark:hover:bg-gray-800'
+                  ? 'bg-zinc-400/40 dark:bg-gray-800 text-zinc-900 dark:text-white'
+                  : 'text-zinc-600 dark:text-gray-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-400/40 dark:hover:bg-gray-800'
               }`}
             >
               <MoreVertical size={16} />
@@ -395,23 +357,50 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                 <div
                   ref={menuPanelRef}
                   role="menu"
-                  className="absolute right-0 top-full z-50 mt-1 w-52 overflow-hidden rounded-xl border border-zinc-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 py-1 shadow-2xl backdrop-blur-sm text-[13px]"
+                  className="absolute right-0 top-full z-50 mt-1 max-h-[calc(100dvh-4rem)] w-64 overflow-y-auto rounded-xl border border-zinc-200 dark:border-gray-700 bg-white dark:bg-gray-900 py-1 shadow-2xl text-[13px]"
                 >
                   {isConnected && (
                     <ViewerMenuItem
                       icon={document.fullscreenElement ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
                       label={document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen'}
-                      dimmed
                       onClick={() => { setMenuOpen(false); toggleFullscreen(); }}
                     />
                   )}
-                  <ViewerMenuItem
-                    icon={<Bug size={15} />}
-                    label="Debug overlay"
-                    dimmed
-                    toggled={debugEnabled}
-                    onClick={() => { setMenuOpen(false); toggleDebug(); }}
-                  />
+                  {narrow && isConnected && (
+                    <ViewerMenuItem
+                      icon={audioMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                      label={audioMuted ? 'Unmute audio' : 'Mute audio'}
+                      onClick={() => { setMenuOpen(false); toggleAudio(); }}
+                    />
+                  )}
+                  {!viewOnly && (
+                    <ViewerMenuItem
+                      icon={<RotateCw size={15} className={restarting ? 'animate-spin' : ''} />}
+                      label={restarting ? 'Restarting session…' : 'Restart session'}
+                      disabled={restarting || !sessionTargetUrl}
+                      onClick={() => { setMenuOpen(false); void handleRestart(); }}
+                    />
+                  )}
+                  {!viewOnly && <MenuHeading>Work with others</MenuHeading>}
+                  {agent && (
+                    <ViewerMenuItem
+                      icon={<Bot size={15} />}
+                      label="Invite an agent…"
+                      disabled={!isConnected || agent.status.state !== 'none'}
+                      title={!isConnected
+                        ? 'Available once the stream connects'
+                        : agent.status.state !== 'none' ? 'One agent at a time' : undefined}
+                      onClick={() => { setMenuOpen(false); agent.clearError(); setInviting(true); }}
+                    />
+                  )}
+                  {!viewOnly && (
+                    <ViewerMenuItem
+                      icon={<Share2 size={15} />}
+                      label="Copy share link"
+                      onClick={() => { setMenuOpen(false); void handleShare(); }}
+                    />
+                  )}
+                  <MenuHeading>Inspect the page</MenuHeading>
                   {/* Network panel toggle — only shown when the sandbox was
                       launched with CDP network/console capture enabled (every
                       isola session). Default is OFF; user must explicitly
@@ -424,8 +413,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                         <ViewerMenuItem
                           icon={<Activity size={15} />}
                           label="Network panel"
-                          dimmed
-                          toggled={netPanel !== 'off'}
+                              toggled={netPanel !== 'off'}
                           onClick={() => {
                             setMenuOpen(false);
                             setNetPanel(netPanel === 'off' ? 'bottom' : 'off');
@@ -446,7 +434,6 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                       </button>
                     </div>
                   )}
-                  <MenuDivider />
                   {/* Resource capture: downloads every response body the
                       sandbox fetches into a host-side archive, reviewable
                       after the session is gone. Disabled (not hidden) when the
@@ -455,8 +442,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                   {!viewOnly && (
                     <ViewerMenuItem
                       icon={<Circle size={15} className={captureState === 'recording' ? 'fill-red-500 text-red-500' : captureState === 'stopped' ? 'fill-emerald-500 text-emerald-500' : ''} />}
-                      label={captureState === 'recording' ? 'Stop recording' : captureState === 'stopped' ? 'Recording saved' : 'Record resources'}
-                      dimmed
+                      label={captureState === 'recording' ? 'Stop recording' : captureState === 'stopped' ? 'Recording saved' : 'Record files'}
                       toggled={captureState === 'recording'}
                       title={!captureEnabled ? 'Resource capture is off on this deployment' : !isConnected ? 'Available once the stream connects' : undefined}
                       disabled={
@@ -479,9 +465,8 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                         <ViewerMenuItem
                           icon={<Download size={15} />}
                           label="Saved files"
-                          dimmed
-                          toggled={capturePanel !== 'off'}
-                          title={!captureHasKey ? 'Record resources first to save files here' : 'Show the saved files beside the stream'}
+                              toggled={capturePanel !== 'off'}
+                          title={!captureHasKey ? 'Record files first to save them here' : 'Show the saved files beside the stream'}
                           disabled={!captureEnabled || !captureHasKey}
                           onClick={() => { setMenuOpen(false); onToggleCapturePanel(); }}
                         />
@@ -498,69 +483,40 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
                       </button>
                     </div>
                   )}
-                  <MenuDivider />
                   {/* Live custom data: cookies, request headers and web
                       storage pushed into the running page. Owner-only —
                       a view-only share link has no session token. */}
                   {!viewOnly && (
                     <ViewerMenuItem
                       icon={<Cookie size={15} />}
-                      label="Send custom data…"
-                      dimmed
+                      label="Cookies and headers…"
                       disabled={!isConnected}
                       title={isConnected ? undefined : 'Available once the stream connects'}
                       onClick={() => { setMenuOpen(false); onOpenSessionData(); }}
                     />
                   )}
-                  {agent && (
-                    <ViewerMenuItem
-                      icon={<Bot size={15} />}
-                      label="Invite an agent…"
-                      dimmed
-                      disabled={!isConnected || agent.status.state !== 'none'}
-                      title={!isConnected
-                        ? 'Available once the stream connects'
-                        : agent.status.state !== 'none' ? 'One agent at a time' : undefined}
-                      onClick={() => { setMenuOpen(false); agent.clearError(); setInviting(true); }}
-                    />
-                  )}
-                  {!viewOnly && (
-                    <ViewerMenuItem
-                      icon={<Share2 size={15} />}
-                      label="Copy share link"
-                      dimmed
-                      onClick={() => { setMenuOpen(false); void handleShare(); }}
-                    />
-                  )}
+                  <ViewerMenuItem
+                    icon={<Bug size={15} />}
+                    label="Debug overlay"
+                    toggled={debugEnabled}
+                    onClick={() => { setMenuOpen(false); toggleDebug(); }}
+                  />
                   {/* Dynamic plugin toolbar buttons (kept in the menu, same order as before) */}
-                  {toolbarButtons.length > 0 && (
-                    <MenuDivider />
-                  )}
+                  {toolbarButtons.length > 0 && <MenuDivider />}
                   {toolbarButtons.map((btn) => (
                     <div key={btn.id} className="px-1 py-0.5">
                       <btn.component sessionId={id!} viewOnly={viewOnly} />
                     </div>
                   ))}
-                  {!viewOnly && (
-                    <>
-                      <MenuDivider />
-                      <ViewerMenuItem
-                        icon={<RotateCw size={15} className={restarting ? 'animate-spin' : ''} />}
-                        label={restarting ? 'Restarting session…' : 'Restart session'}
-                        dimmed
-                        disabled={restarting || !sessionTargetUrl}
-                        onClick={() => { setMenuOpen(false); void handleRestart(); }}
-                      />
-                    </>
-                  )}
-                  {/* Stream status: adaptive quality is Auto-only, so it is
-                      a read-out, not a row. */}
-                  {isConnected && (
-                    <div className="mt-1 border-t border-zinc-200/70 dark:border-gray-700/70 px-3 py-1.5 text-[11px] tabular-nums text-zinc-500 dark:text-gray-500">
-                      Auto quality · {isola.metrics.netQuality}
-                      {isola.metrics.rttMs !== null ? ` · RTT ${isola.metrics.rttMs} ms` : ''}
-                    </div>
-                  )}
+                  {/* Session and stream read-out; hover shows how it was launched. */}
+                  <div
+                    className="mt-1 cursor-help border-t border-zinc-200 px-3 py-2 text-[11px] tabular-nums text-zinc-600 dark:border-gray-700 dark:text-gray-400"
+                    title={sessionParamsTooltip(id, sessionParams)}
+                  >
+                    Session <span className="font-mono">{id?.slice(0, 8)}</span>
+                    {isConnected && <>, connection {isola.metrics.netQuality}</>}
+                    {isConnected && isola.metrics.rttMs !== null && <>, {isola.metrics.rttMs} ms</>}
+                  </div>
                 </div>
               </>
             )}
@@ -573,7 +529,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
               onClick={toggleFullscreen}
               title="Exit fullscreen"
               aria-label="Exit fullscreen"
-              className="p-1.5 rounded text-zinc-500 dark:text-gray-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-300 dark:hover:bg-gray-800 transition-colors"
+              className="p-1.5 rounded text-zinc-600 dark:text-gray-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-400/40 dark:hover:bg-gray-800 transition-colors"
             >
               <Minimize2 size={16} />
             </button>
@@ -588,7 +544,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
               onClick={onEndClick}
               title={endArmed ? 'Click again to end session' : 'End session'}
               aria-label={endArmed ? 'Click again to end session' : 'End session'}
-              className={`relative p-1.5 transition-colors ${
+              className={`relative p-1.5 max-sm:p-3 transition-colors ${
                 endArmed
                   ? 'rounded-r bg-red-600 text-white'
                   : 'rounded text-red-600 dark:text-red-400 hover:bg-red-500/10'
@@ -605,5 +561,55 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
           )}
         </div>
       </div>
+
+      {/* The slots stay mounted: the stream hook fills them imperatively. */}
+      <div
+        className={oneLine
+          ? 'contents'
+          : hasAddressRow
+          ? 'flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 bg-zinc-100 px-1 pb-1.5 pt-1 sm:flex-nowrap sm:px-3 sm:py-1 dark:bg-gray-900'
+          : 'hidden'}
+      >
+        <div ref={navSlotRef} className={oneLine ? 'order-2 min-w-0 shrink basis-[28rem]' : 'min-w-[60%] flex-1 sm:min-w-0'} />
+        <div className="order-4 flex shrink-0 flex-wrap items-center gap-2 empty:hidden">
+          {hasAddressRow && chips}
+          {agent && isConnected && <AgentControl agent={agent} inviting={inviting} onCloseInvite={closeInvite} bar={narrow ? agentBar : null} />}
+        </div>
+      </div>
+      {notice && (
+        <span
+          role={notice.error ? 'alert' : 'status'}
+          className={`absolute right-4 top-full z-50 mt-2 flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-md px-3 py-1.5 text-xs shadow-lg ring-1 ring-inset bg-white dark:bg-gray-900 ${
+            notice.error
+              ? 'text-red-700 ring-red-500/40 dark:text-red-300'
+              : 'text-emerald-700 ring-emerald-500/40 dark:text-emerald-300'
+          }`}
+        >
+          {notice.error
+            ? <AlertTriangle size={13} aria-hidden className="shrink-0" />
+            : !notice.pending && <Check size={13} aria-hidden className="shrink-0" />}
+          <span className={notice.link ? 'whitespace-nowrap' : ''}>{notice.text}</span>
+          {notice.link && (
+            <input
+              readOnly
+              aria-label="Share link"
+              value={notice.link}
+              onFocus={(e) => e.currentTarget.select()}
+              className="w-56 min-w-0 rounded border border-zinc-300 bg-transparent px-1.5 py-0.5 font-mono text-zinc-800 dark:border-gray-700 dark:text-gray-200"
+            />
+          )}
+          {notice.error && (
+            <button
+              type="button"
+              onClick={onDismissNotice}
+              aria-label="Dismiss message"
+              className="-mr-1 shrink-0 rounded p-0.5 transition-colors hover:bg-red-500/15"
+            >
+              <X size={13} aria-hidden />
+            </button>
+          )}
+        </span>
+      )}
+    </div>
   );
 }

@@ -81,10 +81,13 @@ export function resolveIdentity(
   return { locale: profile.locale, timezone: profile.timezone };
 }
 
-/** One line for the collapsed Advanced row. */
+/** The choice in a few words, for the settings line on the start page. */
 export function identitySummary(localeChoice: string, zoneChoice: string): string {
   const locale = localeChoice.trim();
   const zone = zoneChoice.trim();
-  if (!locale && !zone) return 'Random on launch';
-  return `${locale || 'random'} · ${zone || 'random zone'}`;
+  const language = locale
+    ? IDENTITY_PROFILES.find((p) => p.locale === locale)?.name ?? locale
+    : 'Random language';
+  const city = zone.split('/').pop()?.replace(/_/g, ' ');
+  return city ? `${language}, ${city}` : language;
 }

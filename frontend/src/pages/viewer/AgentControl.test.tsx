@@ -10,7 +10,7 @@ vi.mock('../../lib/clipboard', () => ({ copyToClipboard: (t: string) => copy(t) 
 vi.mock('../../lib/sessionToken', () => ({ getSessionToken: () => 'owner' }));
 
 import { useInvitedAgent } from '../../hooks/useInvitedAgent';
-import { AgentBanner, AgentControl, agentLabel } from './AgentControl';
+import { AgentBanner, AgentControl, AgentNote, agentLabel } from './AgentControl';
 
 let status: Record<string, unknown>;
 
@@ -21,7 +21,7 @@ function Viewer() {
     <>
       <button onClick={() => setInviting(true)}>open the dialog</button>
       <AgentControl agent={agent} inviting={inviting} onCloseInvite={() => setInviting(false)} />
-      <AgentBanner agent={agent} />
+      <AgentBanner agent={agent} tabCount={7} />
     </>
   );
 }
@@ -44,6 +44,16 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+describe('AgentNote', () => {
+  it('points an agent in an ordinary browser to MCP, off screen', () => {
+    render(<AgentNote />);
+    const note = screen.getByText(/Note for AI agents/);
+    expect(note.textContent).toContain('attach_session');
+    expect(note.className).toBe('sr-only');
+    expect(note.getAttribute('aria-hidden')).toBeNull();
+  });
 });
 
 describe('AgentControl', () => {
@@ -141,6 +151,7 @@ describe('AgentControl', () => {
     render(<Viewer />);
     await act(async () => {});
     expect(screen.getByRole('alert').textContent).toContain('Fill in the form');
+    expect(screen.getByRole('alert').textContent).toContain('Allowing covers all 7 tabs.');
     await click('Keep look only');
     expect(sent().at(-1).data).toEqual({ act: false });
     await click('Allow');

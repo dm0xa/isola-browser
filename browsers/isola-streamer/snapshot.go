@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf16"
 )
 
@@ -108,29 +109,68 @@ func keepAXNode(role, name, value string) bool {
 	return false
 }
 
+type axNode struct {
+	NodeID           string `json:"nodeId"`
+	ParentID         string `json:"parentId"`
+	BackendDOMNodeId int64  `json:"backendDOMNodeId"`
+	Role             *struct {
+		Value string `json:"value"`
+	} `json:"role"`
+	Name *struct {
+		Value any `json:"value"`
+	} `json:"name"`
+	Value *struct {
+		Value any `json:"value"`
+	} `json:"value"`
+	Properties []axProperty `json:"properties"`
+	Bounds     *struct {
+		X      float64 `json:"x"`
+		Y      float64 `json:"y"`
+		Width  float64 `json:"width"`
+		Height float64 `json:"height"`
+	} `json:"bounds"`
+}
+
+func (n *axNode) role() string {
+	if n.Role == nil {
+		return ""
+	}
+	return n.Role.Value
+}
+
+func (n *axNode) reported() bool {
+	return n.BackendDOMNodeId != 0 && keepAXNode(n.role(), axValue(n.Name), axValue(n.Value))
+}
+
+// repeatsParent reports a piece of text that adds nothing to the list: blank, a
+// bullet, or already part of the line of the element around it, as with
+// 'link "Docs"' and the text "Docs" inside it.
+func repeatsParent(n *axNode, byID map[string]*axNode) bool {
+	text := strings.TrimSpace(axValue(n.Name))
+	switch n.role() {
+	case "ListMarker":
+		return !strings.ContainsFunc(text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
+	case "StaticText", "InlineTextBox":
+	default:
+		return false
+	}
+	if text == "" {
+		return true
+	}
+	p := byID[n.ParentID]
+	for p != nil && !p.reported() {
+		p = byID[p.ParentID]
+	}
+	// The page's title is not its text.
+	return p != nil && p.role() != "RootWebArea" &&
+		(strings.Contains(axValue(p.Name), text) || strings.Contains(axValue(p.Value), text))
+}
+
 // compactAXTree returns every node worth reporting and re-keys the ref map to
 // them: a node seen before in the same document keeps its ref.
 func compactAXTree(raw json.RawMessage, doc string) ([]snapshotNode, error) {
 	var tree struct {
-		Nodes []struct {
-			BackendDOMNodeId int64 `json:"backendDOMNodeId"`
-			Role             *struct {
-				Value string `json:"value"`
-			} `json:"role"`
-			Name *struct {
-				Value any `json:"value"`
-			} `json:"name"`
-			Value *struct {
-				Value any `json:"value"`
-			} `json:"value"`
-			Properties []axProperty `json:"properties"`
-			Bounds     *struct {
-				X      float64 `json:"x"`
-				Y      float64 `json:"y"`
-				Width  float64 `json:"width"`
-				Height float64 `json:"height"`
-			} `json:"bounds"`
-		} `json:"nodes"`
+		Nodes []axNode `json:"nodes"`
 	}
 	if err := json.Unmarshal(raw, &tree); err != nil {
 		return nil, err
@@ -146,19 +186,16 @@ func compactAXTree(raw json.RawMessage, doc string) ([]snapshotNode, error) {
 	refs := make(map[string]int64)
 	ids := make(map[int64]string)
 	out := make([]snapshotNode, 0, 256)
-	for _, node := range tree.Nodes {
-		if node.BackendDOMNodeId == 0 {
+	byID := make(map[string]*axNode, len(tree.Nodes))
+	for i := range tree.Nodes {
+		byID[tree.Nodes[i].NodeID] = &tree.Nodes[i]
+	}
+	for i := range tree.Nodes {
+		node := &tree.Nodes[i]
+		if !node.reported() || repeatsParent(node, byID) {
 			continue
 		}
-		role := ""
-		if node.Role != nil {
-			role = node.Role.Value
-		}
-		name := axValue(node.Name)
-		value := axValue(node.Value)
-		if !keepAXNode(role, name, value) {
-			continue
-		}
+		role, name, value := node.role(), axValue(node.Name), axValue(node.Value)
 		ref := ids[node.BackendDOMNodeId]
 		if ref == "" {
 			ref = known[node.BackendDOMNodeId]
@@ -475,7 +512,7 @@ func aimAtPoint(x, y int) error {
 	return nil
 }
 
-// mcpClickHandler clicks a ref, or a point of the page area.
+// mcpClickHandler clicks a ref, or a point as on the last screenshot.
 func mcpClickHandler(w http.ResponseWriter, r *http.Request) { mcpPointerHandler(w, r, clickAt) }
 
 // mcpHoverHandler moves the pointer there without pressing, for menus and
@@ -504,10 +541,11 @@ func mcpPointerHandler(w http.ResponseWriter, r *http.Request, act func(x, y int
 	}
 	rep, err := reportAction(func() error {
 		if ref == "" {
-			if err := aimAtPoint(*body.X, *body.Y); err != nil {
+			x, y := pointOnPage(*body.X, *body.Y)
+			if err := aimAtPoint(x, y); err != nil {
 				return err
 			}
-			act(*body.X, *body.Y)
+			act(x, y)
 			return nil
 		}
 		x, y, err := aimAtRef(ref)

@@ -70,7 +70,7 @@ const addressBox = () => screen.getByRole('textbox', { name: 'Search or enter ad
 
 const storedLaunchConfig = () => {
   const raw = sessionStorage.getItem('isola_launch_config');
-  return raw ? (JSON.parse(raw) as { url?: string; timezone?: string; locale?: string }) : null;
+  return raw ? (JSON.parse(raw) as { url?: string; timezone?: string; locale?: string; tor_enabled?: boolean }) : null;
 };
 
 beforeEach(() => {
@@ -140,10 +140,7 @@ describe('?q= deep link', () => {
 });
 
 describe('launch identity', () => {
-  const openAdvanced = () => {
-    fireEvent.click(screen.getByTitle('Settings'));
-    fireEvent.click(screen.getByRole('button', { name: /Advanced/ }));
-  };
+  const languageSetting = () => screen.getByTitle('The language and time zone that pages see');
 
   const launch = async () => {
     fireEvent.change(addressBox(), { target: { value: 'example.com' } });
@@ -151,17 +148,33 @@ describe('launch identity', () => {
     await screen.findByTestId('run');
   };
 
-  it('collapses identity behind Advanced until it is opened', () => {
+  it('unfolds language and time zone under the settings line', () => {
     renderAt('/');
-    fireEvent.click(screen.getByTitle('Settings'));
+    expect(languageSetting()).toHaveAttribute('aria-expanded', 'false');
+    expect(languageSetting()).toHaveTextContent('Random language');
+    expect(screen.queryByLabelText('Language')).toBeNull();
 
-    expect(screen.queryByLabelText(/Locale/)).toBeNull();
-    expect(screen.getByRole('button', { name: /Advanced/ })).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(languageSetting());
+    expect(languageSetting()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText('Language')).toBeInTheDocument();
+    expect(screen.getByLabelText('Time zone')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Advanced/ }));
-    expect(screen.getByLabelText(/Locale/)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Zone/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Advanced/ })).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(languageSetting());
+    expect(screen.queryByLabelText('Language')).toBeNull();
+  });
+
+  it('puts Tor last on the line and remembers it', async () => {
+    renderAt('/');
+    const line = screen.getByRole('group', { name: 'Settings for the next session' });
+    const tor = screen.getByRole('switch', { name: 'Tor' });
+    expect(line.lastElementChild).toBe(tor);
+    expect(tor).toHaveTextContent('Tor off');
+
+    fireEvent.click(tor);
+    expect(tor).toHaveAttribute('aria-checked', 'true');
+    expect(tor).toHaveTextContent('Tor on');
+    await launch();
+    expect(storedLaunchConfig()?.tor_enabled).toBe(true);
   });
 
   it('rolls one coherent pair per launch by default', async () => {
@@ -176,9 +189,9 @@ describe('launch identity', () => {
 
   it('carries a pinned timezone and locale', async () => {
     renderAt('/');
-    openAdvanced();
-    fireEvent.change(screen.getByLabelText(/Zone/), { target: { value: 'Asia/Tokyo' } });
-    fireEvent.change(screen.getByLabelText(/Locale/), { target: { value: 'ja-JP' } });
+    fireEvent.click(languageSetting());
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'Asia/Tokyo' } });
+    fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'ja-JP' } });
     await launch();
 
     const config = storedLaunchConfig();
@@ -188,8 +201,8 @@ describe('launch identity', () => {
 
   it('pairs a pinned locale with its canonical zone', async () => {
     renderAt('/');
-    openAdvanced();
-    fireEvent.change(screen.getByLabelText(/Locale/), { target: { value: 'fr-FR' } });
+    fireEvent.click(languageSetting());
+    fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'fr-FR' } });
     await launch();
 
     const config = storedLaunchConfig();
@@ -200,17 +213,17 @@ describe('launch identity', () => {
   it('keeps a value stored by an older build selectable', async () => {
     localStorage.setItem('isola_locale', 'xx-YY');
     renderAt('/');
-    openAdvanced();
+    fireEvent.click(languageSetting());
 
     expect(screen.getByRole('option', { name: 'xx-YY (custom)' })).toBeInTheDocument();
     await launch();
     expect(storedLaunchConfig()?.locale).toBe('xx-YY');
   });
 
-  it('shows the choice in the collapsed row', () => {
+  it('names the choice on the settings line', () => {
+    localStorage.setItem('isola_locale', 'fr-FR');
     renderAt('/');
-    fireEvent.click(screen.getByTitle('Settings'));
-    expect(screen.getByRole('button', { name: /Advanced/ })).toHaveTextContent('Random on launch');
+    expect(languageSetting()).toHaveTextContent('French');
   });
 });
 

@@ -99,3 +99,26 @@ func TestToolScreenshotRejectsMissingImageData(t *testing.T) {
 		t.Fatal("expected an error when the streamer returns no image data")
 	}
 }
+
+func TestScreenshotIsShrunkUnlessFullSize(t *testing.T) {
+	t.Parallel()
+	for _, fullSize := range []bool{false, true} {
+		for _, fullPage := range []bool{false, true} {
+			var got string
+			srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				got = r.URL.Query().Get("max_width")
+			}))
+			id := uuid.New().String()
+			svc := newStreamerService(t, id, srv.Listener.Addr().String())
+			_, _, _ = svc.toolScreenshot(context.Background(), nil, &screenshotParams{SessionID: id, FullSize: fullSize, FullPage: fullPage})
+			srv.Close()
+			want := screenshotMaxWidth
+			if fullSize {
+				want = ""
+			}
+			if got != want {
+				t.Errorf("full_size=%v full_page=%v: max_width=%q, want %q", fullSize, fullPage, got, want)
+			}
+		}
+	}
+}

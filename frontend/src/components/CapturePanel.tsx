@@ -4,10 +4,10 @@
 // overlays behave alike — they share the dock size (and its localStorage keys)
 // because only one can be open at a time.
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { ExternalLink, PanelBottom, PanelRight, Pin, X } from 'lucide-react';
 
 import type { CaptureArchive, CaptureStatus } from '../lib/captureApi';
 import { formatBytes, groupCaptureFiles } from '../lib/captureFormat';
-import { useTheme } from '../lib/ThemeContext';
 import { CaptureArchiveView } from './CaptureArchiveView';
 import {
   clampBottom,
@@ -18,8 +18,8 @@ import {
   LS_SIDE_WIDTH,
   type PanelLayout,
 } from './IsolaNetworkPanel';
-
-const FLOAT_INSET = 12;
+import { PanelButton } from './PanelButton';
+import { useDock, usePinned, type DockInsets } from './useDock';
 
 export type CapturePanelProps = {
   /** Archive id (the session id on this deployment). */
@@ -31,10 +31,11 @@ export type CapturePanelProps = {
   onClose: () => void;
   /** Offer the "open in a new browser tab" action. */
   onPopOut?: () => void;
+  /** Told how much room the docked panel takes, so the picture can make way. */
+  onDock?: (insets: DockInsets) => void;
 };
 
-export function CapturePanel({ archiveId, status, layout, onLayout, onClose, onPopOut }: CapturePanelProps) {
-  const { theme } = useTheme();
+export function CapturePanel({ archiveId, status, layout, onLayout, onClose, onPopOut, onDock }: CapturePanelProps) {
   const recording = !!status?.recording;
   const [fileCount, setFileCount] = useState(0);
   const [fileBytes, setFileBytes] = useState(0);
@@ -76,6 +77,7 @@ export function CapturePanel({ archiveId, status, layout, onLayout, onClose, onP
     e.preventDefault();
     e.stopPropagation();
     draggingRef.current = true;
+    setDragging(true);
     startRectRef.current = {
       width: sideWidth,
       height: bottomHeight,
@@ -101,6 +103,7 @@ export function CapturePanel({ archiveId, status, layout, onLayout, onClose, onP
     const onUp = () => {
       if (draggingRef.current) {
         draggingRef.current = false;
+        setDragging(false);
         startRectRef.current = null;
         document.body.style.userSelect = '';
         document.body.style.cursor = '';
@@ -123,11 +126,12 @@ export function CapturePanel({ archiveId, status, layout, onLayout, onClose, onP
     );
   }, []);
 
-  const panelBg = theme === 'light' ? 'rgba(255, 255, 255, 0.97)' : 'rgba(17, 24, 39, 0.97)';
+  const [pinned, togglePinned] = usePinned();
+  const [dragging, setDragging] = useState(false);
+  useDock(pinned ? layout : null, layout === 'bottom' ? bottomHeight : sideWidth, onDock, dragging);
   const panelStyle: CSSProperties = layout === 'bottom'
-    ? { left: FLOAT_INSET, right: FLOAT_INSET, bottom: FLOAT_INSET, height: `${bottomHeight}px` }
-    // Clear the 36px isola browser chrome (tab strip) plus the float margin.
-    : { top: FLOAT_INSET + 32, right: FLOAT_INSET, bottom: FLOAT_INSET, width: `${sideWidth}px` };
+    ? { left: 0, right: 0, bottom: 0, height: `${bottomHeight}px` }
+    : { top: 0, right: 0, bottom: 0, width: `${sideWidth}px` };
 
   // Live counters come from the capture status; once stopped the archive is the
   // source of truth (its deduped rows and unique bytes), so a reopened panel
@@ -139,8 +143,8 @@ export function CapturePanel({ archiveId, status, layout, onLayout, onClose, onP
 
   return (
     <div
-      className="absolute z-30 flex flex-col overflow-hidden rounded-xl border border-cyan-500/30 bg-white font-mono text-xs text-zinc-800 shadow-2xl dark:border-cyan-500/20 dark:bg-slate-950 dark:text-gray-200"
-      style={{ ...panelStyle, backgroundColor: panelBg }}
+      className={`absolute z-30 flex flex-col overflow-hidden border-zinc-300 bg-white text-xs text-zinc-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200 ${layout === 'bottom' ? 'border-t' : 'border-l'}${!pinned ? ' shadow-2xl [&:not(:hover):not(:has(:focus-visible))]:opacity-85' : ''}`}
+      style={panelStyle}
     >
       {layout === 'bottom' && (
         <div
@@ -156,14 +160,14 @@ export function CapturePanel({ archiveId, status, layout, onLayout, onClose, onP
         <div
           onMouseDown={onResizeStart}
           onDoubleClick={() => setSideWidth(DEFAULT_SIDE_WIDTH)}
-          className="absolute left-0 top-0 bottom-0 z-40 w-1.5 cursor-ew-resize hover:bg-cyan-500/20 transition-colors"
+          className="absolute left-0 top-0 bottom-0 z-40 flex w-1.5 cursor-ew-resize hover:bg-cyan-500/20 transition-colors"
           title="Drag to resize · double-click to reset"
         >
           <div className="pointer-events-none my-auto ml-px h-10 w-0.5 rounded-full bg-zinc-400 dark:bg-gray-600" />
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-zinc-300 px-2 py-1.5 dark:border-gray-700">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-zinc-300 bg-zinc-100 px-2 py-1 dark:border-gray-700 dark:bg-gray-900">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-bold text-zinc-900 dark:text-gray-100">Resources</span>
           <span
@@ -176,31 +180,13 @@ export function CapturePanel({ archiveId, status, layout, onLayout, onClose, onP
         </div>
         <div className="ml-auto flex items-center gap-2">
           {onPopOut && (
-            <button
-              type="button"
-              onClick={onPopOut}
-              className="whitespace-nowrap rounded px-1.5 py-0.5 text-cyan-600 hover:bg-zinc-200 hover:text-cyan-700 dark:text-cyan-400 dark:hover:bg-gray-700 dark:hover:text-cyan-200"
-              title="Open saved resources in a new browser tab"
-            >
-              ↗ new tab
-            </button>
+            <PanelButton label="Open saved resources in a new browser tab" onClick={onPopOut}><ExternalLink size={15} aria-hidden /></PanelButton>
           )}
-          <button
-            type="button"
-            onClick={() => onLayout(layout === 'bottom' ? 'side' : 'bottom')}
-            className="whitespace-nowrap rounded px-1.5 py-0.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100"
-            title={layout === 'bottom' ? 'Move panel to the side' : 'Move panel to the bottom'}
-          >
-            {layout === 'bottom' ? '⇥ side' : '⤓ bottom'}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="whitespace-nowrap rounded px-1.5 py-0.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100"
-            title="Close panel"
-          >
-            ✕
-          </button>
+          <PanelButton label="Pin panel beside the page" pressed={pinned} onClick={togglePinned}><Pin size={15} aria-hidden /></PanelButton>
+          <PanelButton label={layout === 'bottom' ? 'Move panel to the side' : 'Move panel to the bottom'} onClick={() => onLayout(layout === 'bottom' ? 'side' : 'bottom')}>
+            {layout === 'bottom' ? <PanelRight size={15} aria-hidden /> : <PanelBottom size={15} aria-hidden />}
+          </PanelButton>
+          <PanelButton label="Close panel" onClick={onClose}><X size={15} aria-hidden /></PanelButton>
         </div>
       </div>
 

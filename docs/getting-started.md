@@ -93,8 +93,8 @@ docker compose logs -f
 ## Your first session
 
 1. On the landing page, enter a URL and start a session. isola creates a container, starts the browser and connects the stream.
-2. The gear icon next to **Open →** has resolution, browser and **Tor** settings. When Tor is on, a purple `Tor` chip shows in the footer next to the backend status dot, and a purple glow shows behind the logo. The setting is remembered for the next launch.
-3. The viewer shows the live page and a toolbar with **End**, **extend**, resolution, audio and share link controls. With [MCP](automation.md) on, **Invite an agent** in the **⋮** menu lets an AI agent [join the session](automation.md#inviting-an-agent-into-your-session). A session started through Tor has a `Tor · <country>` badge after its short id, showing the exit relay the circuit actually uses (hover for the IP).
+2. The line under the address has the settings for the next session: picture size, the language and time zone pages see, and **Tor**. Click the size or the language to see the choices; click **Tor off** to switch it on. When Tor is on, a purple `Tor` chip shows in the footer next to the backend status dot, and a purple glow shows behind the logo. The settings are remembered for the next launch.
+3. The viewer shows the live page under two rows. The top row has the tabs, the time left with **+5 min**, sound, the **⋮** menu and **✕**, which ends the session after a second click. When the tabs do not fit, a button with their number lists them all. The row below has back, forward, reload and the address. With [MCP](automation.md) on, **Invite an agent** in the **⋮** menu lets an AI agent [join the session](automation.md#inviting-an-agent-into-your-session). A session started through Tor has a `Tor · <country>` badge next to the address, showing the exit relay the circuit actually uses (hover for the IP).
 
    Right-click the page for **Copy**, **Paste**, **Select all** and, on a link, **Open link in new tab**. The two icons below them save a PNG: what is visible now, or the whole page from top to bottom (up to 20,000 pixels). A whole-page picture scrolls the page for a moment and puts it back.
 4. Sessions have a time limit (see [`session` in Configuration](configuration.md#session)). The default is 10 minutes. You can extend it in 5-minute steps up to 30 minutes.
@@ -102,10 +102,10 @@ docker compose logs -f
 
 ### Optional: record a session's downloads
 
-Set `ISOLA_CAPTURE_ENABLED=true`, restart isola, and choose **Record resources** from the viewer's menu. isola saves every response body the sandbox downloads, with its URL, status, MIME type, size, hash and timestamps. Identical bodies are stored once.
+Set `ISOLA_CAPTURE_ENABLED=true`, restart isola, and choose **Record files** from the viewer's menu. isola saves every response body the sandbox downloads, with its URL, status, MIME type, size, hash and timestamps. Identical bodies are stored once.
 
 - While recording, a chip shows `REC mm:ss · X MB`. Stop recording from the same menu, or let it stop when the session ends.
-- **Saved files** opens the Resources panel over the live view. You can dock it at the bottom or side and drag to resize it. **↗ new tab** opens the same archive at `/session/<id>/captures`.
+- **Saved files** opens the Resources panel next to the live view, at the bottom or the side. Drag its edge to resize it, or unpin it to lay it over the page, where it is slightly see-through until you point at it. The new tab icon opens the same archive at `/session/<id>/captures`.
 - Files are grouped by host, or by MIME type in **type** mode. Groups can be collapsed and searched. Each row shows the path under its host, the URL, MIME type, size and save time, plus a version badge when the content at a URL changed.
 - You can download single files or the whole archive as a zip, and preview text and images. HTML is shown as source and never run.
 - Archives are stored under `<ISOLA_DATA_DIR>/captures/<session_id>/` as a folder tree that mirrors the URLs (`files/<host>/<path>…`, with `index.txt` mapping URLs to files). They are kept after the session ends.

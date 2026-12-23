@@ -129,7 +129,7 @@ describe('IsolaNetworkPanel tab filter', () => {
       [net(1, 'https://shop.example.com/a'), net(2, 'https://news.example.com/b')],
     );
 
-    expect(options).toEqual(['all tabs', 'shop.example.com', 'news.example.com']);
+    expect(options).toEqual(['All tabs', 'shop.example.com', 'news.example.com']);
   });
 
   it('lists a newly opened tab before it produces any traffic', () => {
@@ -138,7 +138,7 @@ describe('IsolaNetworkPanel tab filter', () => {
       [net(1, 'https://shop.example.com/a')],
     );
 
-    expect(options).toEqual(['all tabs', 'shop.example.com', 'news.example.com']);
+    expect(options).toEqual(['All tabs', 'shop.example.com', 'news.example.com']);
   });
 
   it('disambiguates two tabs on the same domain', () => {
@@ -147,7 +147,7 @@ describe('IsolaNetworkPanel tab filter', () => {
       [net(1, 'https://shop.example.com/a'), net(2, 'https://shop.example.com/b')],
     );
 
-    expect(options).toEqual(['all tabs', 'shop.example.com (1)', 'shop.example.com (2)']);
+    expect(options).toEqual(['All tabs', 'shop.example.com (1)', 'shop.example.com (2)']);
   });
 });
 
@@ -212,7 +212,7 @@ describe('IsolaNetworkPanel method/status filters', () => {
   // counts the visible rows.
   const rowCount = () => screen.queryAllByText('example.com').length;
 
-  const openFilters = () => fireEvent.click(screen.getByRole('button', { name: /^filters/ }));
+  const openFilters = () => fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
 
   it('keeps filters folded until asked for, and counts the active ones', () => {
     setup([req({ id: 'a', m: 'GET' }), req({ id: 'b', m: 'POST' })]);
@@ -220,23 +220,23 @@ describe('IsolaNetworkPanel method/status filters', () => {
 
     openFilters();
     fireEvent.click(screen.getByTitle('Filter by POST'));
-    fireEvent.click(screen.getByRole('button', { name: /^filters/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
 
     expect(screen.queryByTitle('Filter by POST')).toBeNull();
-    expect(screen.getByRole('button', { name: 'filters (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Filters (1)' })).toBeInTheDocument();
     expect(rowCount()).toBe(1);
   });
 
   it('shows fewer columns docked, and every column on the full page', () => {
-    const columns = () => ['time', 'type', 'sha1', 'source IP'].filter((c) => screen.queryByText(c));
+    const columns = () => ['Time', 'Type', 'sha1', 'source IP'].filter((c) => screen.queryByText(c));
     setup([req({})]);
-    expect(columns()).toEqual(['time', 'type']);
+    expect(columns()).toEqual(['Time', 'Type']);
     cleanup();
     setup([req({})], { layout: 'side' });
     expect(columns()).toEqual([]);
     cleanup();
     setup([req({})], { full: true });
-    expect(columns()).toEqual(['time', 'type', 'sha1', 'source IP']);
+    expect(columns()).toEqual(['Time', 'Type', 'sha1', 'source IP']);
   });
 
   it('narrows rows to the clicked method and restores them when cleared', () => {

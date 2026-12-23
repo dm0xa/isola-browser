@@ -59,9 +59,9 @@ describe('resolveIdentity', () => {
 
 describe('identitySummary', () => {
   it('describes a random launch and pinned choices', () => {
-    expect(identitySummary('', '')).toBe('Random on launch');
-    expect(identitySummary('sv-SE', 'Europe/Stockholm')).toBe('sv-SE · Europe/Stockholm');
-    expect(identitySummary('sv-SE', '')).toBe('sv-SE · random zone');
-    expect(identitySummary('', 'Asia/Tokyo')).toBe('random · Asia/Tokyo');
+    expect(identitySummary('', '')).toBe('Random language');
+    expect(identitySummary('sv-SE', 'Europe/Stockholm')).toBe('Swedish, Stockholm');
+    expect(identitySummary('sv-SE', '')).toBe('Swedish');
+    expect(identitySummary('', 'Asia/Tokyo')).toBe('Random language, Tokyo');
   });
 });

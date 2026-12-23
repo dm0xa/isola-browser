@@ -57,7 +57,7 @@ The sandbox will not browse without Tor. It waits 45 seconds for a Tor connectio
 | `session.timezone` | *(empty)* | `SESSION_TIMEZONE`, `ISOLA_SESSION_TIMEZONE` | IANA timezone the page sees (for example `Europe/Stockholm`) when a session does not set its own. Checked at startup. Empty means UTC. |
 | `session.locale` | *(empty)* | `SESSION_LOCALE`, `ISOLA_SESSION_LOCALE` | BCP-47 locale the page sees (for example `sv-SE`) when a session does not set its own. Sets `navigator.languages`, `Intl` formatting and `Accept-Language`. Checked at startup. The tag is expanded the way Chrome does it: `sv-SE` becomes `sv-SE,sv;q=0.9,en-US;q=0.8,en;q=0.7` (four `navigator.languages` entries) and `en-GB` becomes `en-GB,en;q=0.9`. Empty means `en-US`. |
 
-By default the launcher in the UI picks a random locale and timezone pair that fit together (from `frontend/src/lib/identityProfiles.ts`) and sends both, which overrides the settings above. If you choose one of them under *Advanced*, that half of the pair is fixed; if you choose both, exactly that pair is sent. Warm containers get the chosen values applied over CDP, so the random choice does not force a cold start.
+By default the launcher in the UI picks a random locale and timezone pair that fit together (from `frontend/src/lib/identityProfiles.ts`) and sends both, which overrides the settings above. If you choose one of them on the start page, that half of the pair is fixed; if you choose both, exactly that pair is sent. Warm containers get the chosen values applied over CDP, so the random choice does not force a cold start.
 
 The Compose `.env` sets `RESOLUTION=1280x720`, which overrides the file default of `1920x1080`.
 
@@ -278,7 +278,7 @@ With `size: 2`, one container is used by a session and the other stays idle, so 
 In `.env` (used by Compose):
 
 ```bash
-ISOLA_API_TOKEN="$(openssl rand -hex 32)"
+ISOLA_API_TOKEN="<openssl rand -hex 32>"
 # several: ISOLA_API_TOKEN="token-one,token-two"
 ```
 
@@ -305,7 +305,7 @@ In `.env` (used by Compose):
 
 ```bash
 ISOLA_MCP_ENABLED=true
-ISOLA_MCP_TOKEN="$(openssl rand -hex 32)"
+ISOLA_MCP_TOKEN="<openssl rand -hex 32>"
 # several: ISOLA_MCP_TOKEN="token-one,token-two"
 ```
 

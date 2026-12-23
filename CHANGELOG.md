@@ -38,6 +38,18 @@ screenshots from the viewer and full-page screenshots fail.
 
 ### Changed
 
+- **The viewer has a two-row bar.** Tabs are on top; back, forward, reload and the
+  address are below. Tabs shrink as you open more, and a button with their number
+  lists them all when they do not fit. The **⋮** menu is grouped; **Record
+  resources** is now **Record files** and **Send custom data…** is **Cookies and
+  headers…**. The session id and connection quality are at the bottom of the menu.
+- **Settings are visible on the start page.** Picture size, language and Tor are
+  one line under the address instead of behind the gear icon.
+- **The network and saved files panels are solid and sit next to the page**, which is
+  resized to the room left, keeping its text size. The pin button floats a panel over
+  the page instead; it is slightly see-through until you point at it.
+- When an agent asks to click and type, the notice says that allowing covers all
+  open tabs. On a phone, the agent's controls are at the bottom of the screen.
 - **`attach_session` takes an `invite` code** instead of `session_id` and
   `session_token`. An agent never needs a session token now.
 - A handover link works only in the browser that opened it first. Clients of
@@ -48,6 +60,14 @@ screenshots from the viewer and full-page screenshots fail.
 - MCP agents are told to leave `mode` out of `create_session`, so ordinary browsing
   uses the default mode. `restricted` is for when you ask for it, or when a
   task needs a person to sign in or pay, a named secret or `allowed_sites`.
+- **Agents spend fewer tokens on a page.** `snapshot` leaves out text that
+  repeats the element around it, blank text and list bullets. `screenshot` shrinks
+  pictures wider than 1280 pixels to that width; `full_size: true` keeps the real size.
+  Points for `click` and `hover` are read off the last screenshot, shrunk or not.
+  Needs the new sandbox image.
+- When MCP is on, the viewer tells AI agents that open it in an ordinary browser to
+  join through MCP instead of working from screenshots. The note is not shown on
+  screen; screen readers read it.
 - Screenshots of a session nobody is watching no longer wait for its
   once-a-second drawing: 2 to 5 seconds before, usually well under one now.
 

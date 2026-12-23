@@ -36,7 +36,7 @@ func TestFullPageScreenshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := query.Encode(); got != "format=jpeg&full_page=1&offset=1400" {
+	if got := query.Encode(); got != "format=jpeg&full_page=1&max_width=1280&offset=1400" {
 		t.Errorf("streamer query = %s", got)
 	}
 	if len(res.Content) != 3 {
