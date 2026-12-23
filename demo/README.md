@@ -18,6 +18,8 @@ demo/
 ├── index.html   landing + launch overlay + viewer chrome
 ├── demo.css     palette/keyframes copied from the real app
 ├── demo.js      simulated launch, tab strip, clock, session actions
+├── network.js   simulated network panel, with sample requests
+├── agent.js     simulated agent invite, with a scripted agent
 └── fonts/       Bitcount Prop Single (the landing wordmark)
 ```
 
@@ -51,10 +53,17 @@ Consequences worth knowing:
   the drawn `example.com`.
 - **The page content is hand-drawn**, copied from the IANA example page (the
   book icon and six languages). It makes no request for `example.com` itself.
-- **The session menu is drawn in full; Enter fullscreen, Restart session and,
-  on a phone, the audio row work.** Invite an agent, Copy share link, Network
-  panel, Record files, Saved files, Cookies and headers, and Debug overlay are
-  disabled.
+- **The session menu is drawn in full.** Record files, Saved files, Cookies and
+  headers, and Debug overlay are disabled.
+- **The network panel shows invented traffic**: reserved example domains and
+  TEST-NET addresses, marked "Sample data". It docks, floats, resizes and
+  filters like the real one. The Graph and Recon tabs are disabled.
+- **Copy share link copies the demo's own address.** There is no session to
+  watch.
+- **Invite an agent plays a script.** The copied sentence says that it is a
+  sample, and no agent can join with it. A scripted agent joins after five
+  seconds, asks before it acts if it was invited to look only, and scrolls the
+  page.
 - **The +5 min control disappears** at the 30:00 cap, mirroring the real viewer's
   extend availability. When the clock reaches 0 the start page says that the
   session time ran out.
@@ -84,6 +93,8 @@ changes should be mirrored here:
 | Logo and animations | `frontend/src/components/IsolaLogo.tsx` |
 | Tabs and address row | `frontend/src/hooks/useIsolaStream.ts` (`rebuildTabBar`, `TABBAR_PALETTE`), `frontend/src/hooks/isola/tabList.ts` |
 | Languages and time zones | `frontend/src/lib/identityProfiles.ts` |
+| Network panel | `frontend/src/components/IsolaNetworkPanel.tsx` |
+| Invited agent | `frontend/src/pages/viewer/AgentControl.tsx` |
 | Session menu | `frontend/src/pages/viewer/ViewerToolbar.tsx`, `frontend/src/pages/viewer/ViewerMenuItem.tsx` |
 | Toolbar and clock | `frontend/src/pages/viewer/ViewerToolbar.tsx`, `frontend/src/components/SessionTimeControl.tsx` |
 

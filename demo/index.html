@@ -266,17 +266,17 @@
                     <span id="restart-label" class="flex-1 truncate">Restart session</span>
                   </button>
                   <div role="presentation" class="px-3 pb-1 pt-2.5 text-[11px] font-medium text-zinc-500 dark:text-gray-400">Work with others</div>
-                  <button type="button" role="menuitem" disabled title="Disabled in the demo" class="menu-row">
+                  <button id="invite-item" type="button" role="menuitem" class="menu-row">
                     <span class="menu-row-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8" /> <rect width="16" height="12" x="4" y="8" rx="2" /> <path d="M2 14h2" /> <path d="M20 14h2" /> <path d="M15 13v2" /> <path d="M9 13v2" /></svg></span>
                     <span class="flex-1 truncate">Invite an agent…</span>
                   </button>
-                  <button type="button" role="menuitem" disabled title="Disabled in the demo" class="menu-row">
+                  <button id="share-item" type="button" role="menuitem" class="menu-row">
                     <span class="menu-row-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3" /> <circle cx="6" cy="12" r="3" /> <circle cx="18" cy="19" r="3" /> <line x1="8.59" x2="15.42" y1="13.51" y2="17.49" /> <line x1="15.41" x2="8.59" y1="6.51" y2="10.49" /></svg></span>
                     <span class="flex-1 truncate">Copy share link</span>
                   </button>
                   <div role="presentation" class="px-3 pb-1 pt-2.5 text-[11px] font-medium text-zinc-500 dark:text-gray-400">Inspect the page</div>
                   <div class="flex items-center">
-                  <button type="button" role="menuitem" disabled title="Disabled in the demo" class="menu-row">
+                  <button id="network-item" type="button" role="menuitemcheckbox" aria-checked="false" class="menu-row">
                     <span class="menu-row-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" /></svg></span>
                     <span class="flex-1 truncate">Network panel</span>
                   </button>
@@ -338,11 +338,21 @@
               >
                 ?
               </button>
+              <div id="agent-slot" class="contents"><div id="agent-controls" data-hidden></div></div>
             </div>
           </div>
+
+          <!-- Result of a menu action -->
+          <span id="session-notice" data-hidden role="status" class="absolute right-4 top-full z-50 mt-2 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-2 rounded-md bg-white px-3 py-1.5 text-xs text-emerald-700 shadow-lg ring-1 ring-inset ring-emerald-500/40 dark:bg-gray-900 dark:text-emerald-300"></span>
+          <div id="invite-dialog" data-hidden role="dialog" aria-label="Invite an agent" class="absolute right-4 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-zinc-300 bg-white py-1 text-sm text-zinc-900 shadow-2xl dark:border-gray-700 dark:bg-gray-900 dark:text-white"></div>
         </div>
 
-        <div class="flex-1 relative min-h-0 overflow-hidden stream-pane">
+        <!-- The agent's question: under the toolbar, on a phone above its controls -->
+        <div id="agent-banner" data-hidden role="alert" class="order-1 flex shrink-0 flex-col gap-3 bg-amber-100 px-4 py-3 text-sm text-amber-950 sm:order-none sm:flex-row sm:items-center sm:gap-4 sm:py-2 dark:bg-[#3a2606] dark:text-amber-50"></div>
+        <div id="agent-bar" class="order-2 shrink-0"></div>
+        <div id="agent-notice" data-hidden role="status" class="fixed bottom-20 left-1/2 z-50 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 text-[13px] text-white sm:bottom-6"></div>
+
+        <div id="stream-host" class="flex-1 relative min-h-0 overflow-hidden stream-pane">
           <div id="stream" class="absolute inset-0 stream-pane">
             <div id="example-page" class="example-page">
               <div class="example-page-body">
@@ -508,6 +518,8 @@
       </div>
     </div>
 
+    <script src="./network.js"></script>
+    <script src="./agent.js"></script>
     <script src="./demo.js"></script>
   </body>
 </html>

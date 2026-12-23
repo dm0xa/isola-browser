@@ -14,6 +14,8 @@
  *   tab list            frontend/src/hooks/isola/tabList.ts
  *   session clock       frontend/src/components/SessionTimeControl.tsx
  *   session actions     frontend/src/pages/viewer/ViewerToolbar.tsx
+ *   network panel       network.js, from frontend/src/components/IsolaNetworkPanel.tsx
+ *   invited agent       agent.js, from frontend/src/pages/viewer/AgentControl.tsx
  */
 (() => {
   'use strict';
@@ -49,7 +51,7 @@
       extraTargets: ['#session-menu'],
       menu: true,
       title: 'Session actions',
-      body: 'Audio, the session menu and End. Only fullscreen, audio and restart respond here. The real menu also invites an AI agent, copies a share link, opens the network panel, records files and sets cookies and headers. Its last line shows the session id and connection. End asks once more, then destroys the container.',
+      body: 'Audio, the session menu and End. Here you can try the network panel, the share link and an AI agent invite, all with sample data. The real menu also records files and sets cookies and headers. Its last line shows the session id and connection. End asks once more, then destroys the container.',
     },
   ];
   const SESSION_SECONDS = 10 * 60; // session.default_min
@@ -132,6 +134,13 @@
     fullscreenLabel: $('fullscreen-label'),
     fullscreenIcon: $('fullscreen-icon'),
     restartItem: $('restart-item'),
+    inviteItem: $('invite-item'),
+    shareItem: $('share-item'),
+    networkItem: $('network-item'),
+    sessionNotice: $('session-notice'),
+    agentSlot: $('agent-slot'),
+    agentBar: $('agent-bar'),
+    agentControls: $('agent-controls'),
     exitFullscreenBtn: $('exit-fullscreen-btn'),
     endBtn: $('end-btn'),
     endLabel: $('end-label'),
@@ -167,6 +176,7 @@
     launchToken: 0,
     restarting: false,
     toastTimer: null,
+    noticeTimer: null,
     tourActive: false,
     tourStep: 0,
     tourIntroTimer: null,
@@ -432,6 +442,7 @@
 
   // The demo has one fixed page, so "reload" re-paints it instead of fetching.
   function reloadPage() {
+    network.load();
     el.examplePage.classList.add('is-reloading');
     el.examplePage.scrollTop = 0;
     setTimeout(() => el.examplePage.classList.remove('is-reloading'), 160);
@@ -727,6 +738,8 @@
   async function restartSession() {
     if (state.restarting) return;
     state.restarting = true;
+    agent.remove();
+    network.clear();
     setSessionMenuOpen(false);
 
     el.launchCaption.textContent = 'RESTARTING SESSION';
@@ -762,6 +775,10 @@
   function endSession() {
     disarmEnd();
     stopClock();
+    agent.remove();
+    network.close();
+    network.clear();
+    hideNotice();
     resetExtendButton();
     setSessionMenuOpen(false);
     closeTabList();
@@ -808,6 +825,82 @@
 
   function initViewerHome() {
     el.viewerHome.addEventListener('click', endSession);
+  }
+
+  // ── Network panel, share link, invited agent ─────────────────────────────
+
+  let network;
+  let agent;
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {
+      return false; // refused, or no clipboard on this origin: the caller shows the text
+    }
+  }
+
+  function hideNotice() {
+    clearTimeout(state.noticeTimer);
+    el.sessionNotice.setAttribute('data-hidden', '');
+  }
+
+  // A real share link opens a watch-only view; the demo's opens the demo.
+  async function shareSession() {
+    const link = window.location.href.split('#')[0];
+    const copied = await copyText(link);
+    hideNotice();
+    el.sessionNotice.textContent = copied ? 'Share link copied. In this demo it opens the start page.' : 'Copy this link:';
+    if (!copied) {
+      const field = document.createElement('input');
+      field.readOnly = true;
+      field.value = link;
+      field.setAttribute('aria-label', 'Share link');
+      field.className =
+        'w-56 min-w-0 rounded border border-zinc-300 bg-transparent px-1.5 py-0.5 font-mono text-zinc-800 dark:border-gray-700 dark:text-gray-200';
+      field.addEventListener('focus', () => field.select());
+      el.sessionNotice.appendChild(field);
+    }
+    el.sessionNotice.removeAttribute('data-hidden');
+    state.noticeTimer = setTimeout(hideNotice, copied ? 3500 : 15000);
+  }
+
+  function initSimulations() {
+    network = window.isolaDemoNetwork.createNetworkPanel({
+      host: $('stream-host'),
+      stream: $('stream'),
+      copy: copyText,
+      onToggle: (open) => el.networkItem.setAttribute('aria-checked', open ? 'true' : 'false'),
+    });
+    agent = window.isolaDemoAgent.createAgentDemo({
+      dialog: $('invite-dialog'),
+      controls: el.agentControls,
+      notice: $('agent-notice'),
+      banner: $('agent-banner'),
+      page: el.examplePage,
+      copy: copyText,
+      onChange: (agentState) => {
+        el.inviteItem.disabled = agentState !== 'none';
+        el.inviteItem.title = agentState !== 'none' ? 'One agent at a time' : '';
+      },
+      onDialogClose: () => el.menuBtn.focus(),
+    });
+
+    // On a phone the agent's controls sit in a bar under the page.
+    const phone = window.matchMedia('(max-width: 639px)');
+    const placeControls = () => (phone.matches ? el.agentBar : el.agentSlot).appendChild(el.agentControls);
+    phone.addEventListener('change', placeControls);
+    placeControls();
+
+    const choose = (item, run) =>
+      item.addEventListener('click', () => {
+        setSessionMenuOpen(false);
+        run();
+      });
+    choose(el.networkItem, () => network.toggle());
+    choose(el.shareItem, () => void shareSession());
+    choose(el.inviteItem, () => agent.openDialog());
   }
 
   // ── Interface tour ───────────────────────────────────────────────────────
@@ -967,6 +1060,7 @@
   function startTour() {
     hideTourIntro();
     if (el.viewer.hasAttribute('data-hidden')) return;
+    agent.closeDialog();
 
     setSessionMenuOpen(false);
     el.sessionMenu.classList.remove('is-tour-enabled');
@@ -1003,11 +1097,11 @@
     el.tourSkip.addEventListener('click', () => endTour());
     el.tourClose.addEventListener('click', () => endTour());
 
-    // Using the demo dismisses the card for this session.
+    // Using the demo dismisses the card for this session, or keeps it from
+    // coming up.
     el.viewer.addEventListener(
       'mousedown',
       (event) => {
-        if (el.tourIntro.hasAttribute('data-hidden')) return;
         if (el.tourIntro.contains(event.target)) return;
         hideTourIntro();
       },
@@ -1032,6 +1126,7 @@
     disarmEnd();
 
     renderTabbar();
+    network.load();
     showTourIntro();
   }
 
@@ -1049,6 +1144,7 @@
     initTabList();
     initEndButton();
     initViewerHome();
+    initSimulations();
     initTour();
   }
 
