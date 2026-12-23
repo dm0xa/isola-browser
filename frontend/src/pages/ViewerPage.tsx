@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
-import { useIsolaStream, type IsolaQuality } from '../hooks/useIsolaStream';
+import { onIsolaInsetsChange, useIsolaStream, type IsolaQuality } from '../hooks/useIsolaStream';
 import type { NetEntry, ConsoleEntry, CookieEntry, PanelLayout, PanelTab } from '../components/IsolaNetworkPanel';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { getToolbarButtons, getPluginProviders, usePlugins } from '../plugins/registry';
@@ -68,12 +68,13 @@ export default function ViewerPage() {
     return () => clearTimeout(t);
   }, [notice]);
   const [menuOpen, setMenuOpen] = useState(false);
-  // Lets the toolbar add an exit control and fold the browser chrome (tabs +
-  // address bar) into its own row.
+  // Lets the toolbar add an exit control and fold its two rows into one.
   const { isFullscreen, toggleFullscreen } = useFullscreen();
-  // Slot in the toolbar row that hosts the isola tab strip while fullscreen,
-  // folding the browser chrome into a single line with the session controls.
+  // The toolbar's slots for the browser chrome: the tabs, and the address row.
   const tabBarSlotRef = useRef<HTMLDivElement>(null);
+  const navSlotRef = useRef<HTMLDivElement>(null);
+  // Phone layout: the agent's controls move into this bar under the page.
+  const [agentBar, setAgentBar] = useState<HTMLDivElement | null>(null);
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
@@ -321,12 +322,13 @@ export default function ViewerPage() {
     }
   }, [streamError, isConnected, isFirstFrame, id]);
 
-  // In fullscreen, host the isola tab strip in the toolbar slot so the session
-  // id, tabs, address bar and action buttons all sit on one line. Otherwise
-  // hand it back to the stream container (null = default placement).
-  useEffect(() => {
-    isolaRef.current.setTabBarHost(isFullscreen ? tabBarSlotRef.current : null);
-  }, [isFullscreen]);
+  // The toolbar hosts the tabs and the address row. Without a toolbar the
+  // stream keeps them in a strip over the picture.
+  useLayoutEffect(() => {
+    const tabs = tabBarSlotRef.current;
+    const nav = navSlotRef.current;
+    isolaRef.current.setTabBarHost(tabs && nav ? { tabs, nav } : null);
+  }, [hideToolbar]);
 
   // The right-click menu's screenshot icons; a watcher has no session token.
   useEffect(() => {
@@ -346,8 +348,8 @@ export default function ViewerPage() {
   }, [id, viewOnly, shadow]);
 
   // Match the sandbox viewport to the contain-fitted box: ask the backend to
-  // reshape the sandbox (encoder-replacing, so debounced; skipped while the
-  // panel is docked — its insets don't change the user's window).
+  // reshape the sandbox (encoder-replacing, so debounced). A docked panel takes
+  // its room from that box, so opening, moving or dragging it counts too.
   const resizeBudgetRef = useRef('');
   // The geometry the sandbox is believed to have, so a measurement that would
   // not change it (a few pixels of drag, or the launch size itself) costs
@@ -366,7 +368,6 @@ export default function ViewerPage() {
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const request = () => {
-      if (netPanel !== 'off' || capturePanel !== 'off') return;
       const launch = sessionConfigRef.current.resolution;
       const box = document.querySelector<HTMLVideoElement | HTMLCanvasElement>(
         '#vnc-container video, #vnc-container canvas',
@@ -410,11 +411,13 @@ export default function ViewerPage() {
 
     schedule();
     window.addEventListener('resize', schedule);
+    const offInsets = onIsolaInsetsChange(schedule);
     return () => {
       if (timer) clearTimeout(timer);
       window.removeEventListener('resize', schedule);
+      offInsets();
     };
-  }, [id, viewOnly, shadow, isFullscreen, isConnected, netPanel, capturePanel]);
+  }, [id, viewOnly, shadow, isFullscreen, isConnected]);
 
   const toggleAudio = useCallback(async () => {
     if (!id) return;
@@ -1067,6 +1070,8 @@ export default function ViewerPage() {
         onExtend={extend}
         isFullscreen={isFullscreen}
         tabBarSlotRef={tabBarSlotRef}
+        navSlotRef={navSlotRef}
+        agentBar={agentBar}
         rendererStallVisible={rendererStallVisible}
         rendererStalledSec={rendererStalledSec}
         captureStallVisible={captureStallVisible}
@@ -1105,7 +1110,8 @@ export default function ViewerPage() {
         onRecoverRenderer={() => isola.recoverRenderer()}
       />
       {canInvite && <AgentNote />}
-      {canInvite && <AgentBanner agent={agent} />}
+      {canInvite && <AgentBanner agent={agent} tabCount={isola.browserTabs.length} />}
+      {canInvite && <div ref={setAgentBar} className="order-2 shrink-0" />}
       <ViewerStreamShell
         shellRef={shellRef}
         canvasRef={canvasRef}

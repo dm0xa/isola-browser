@@ -10,7 +10,7 @@ const IsolaNetworkPanel = React.lazy(() =>
   import('../../components/IsolaNetworkPanel').then((m) => ({ default: m.IsolaNetworkPanel })),
 );
 import { ISOLA_LOGO_KEYFRAMES } from '../../components/IsolaLogo';
-import type { useIsolaStream } from '../../hooks/useIsolaStream';
+import { setIsolaInsets, type useIsolaStream } from '../../hooks/useIsolaStream';
 import type { CaptureStatus } from '../../lib/captureApi';
 import type { DocumentHeaders, IntelFetch } from '../../lib/intel';
 
@@ -85,6 +85,7 @@ export const ViewerStreamShell = React.memo(function ViewerStreamShell(props: Vi
                 onLayout={setNetPanel}
                 onClose={() => setNetPanel('off')}
                 onPopOut={openNetworkPopOut}
+                onDock={setIsolaInsets}
                 savedHashes={savedHashes}
                 tabs={browserTabs}
               />
@@ -99,6 +100,7 @@ export const ViewerStreamShell = React.memo(function ViewerStreamShell(props: Vi
             onLayout={setCapturePanel}
             onClose={() => setCapturePanel('off')}
             onPopOut={openCaptures}
+            onDock={setIsolaInsets}
           />
         )}
         {sessionDataSessionId && (

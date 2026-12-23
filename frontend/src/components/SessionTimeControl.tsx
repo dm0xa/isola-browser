@@ -142,7 +142,7 @@ export default function SessionTimeControl({
                 <span>ok</span>
               </>
             ) : (
-              <span>+5m</span>
+              <span className="whitespace-nowrap">+5 min</span>
             )}
           </button>
         </>

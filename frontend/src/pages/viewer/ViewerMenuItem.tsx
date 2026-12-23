@@ -83,3 +83,12 @@ export function ViewerMenuItem({
 export function MenuDivider() {
   return <div role="separator" className="my-1 h-px bg-zinc-200/70 dark:bg-gray-700/70" />;
 }
+
+/** Names the group of rows below it. */
+export function MenuHeading({ children }: { children: ReactNode }) {
+  return (
+    <div role="presentation" className="px-3 pb-1 pt-2.5 text-[11px] font-medium text-zinc-500 dark:text-gray-400">
+      {children}
+    </div>
+  );
+}

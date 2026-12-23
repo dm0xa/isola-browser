@@ -107,7 +107,7 @@ export function SessionDataPanel({
         aria-labelledby="session-data-title"
         className="isola-session-data-panel absolute z-40 flex flex-col overflow-hidden rounded-xl border border-cyan-500/30 bg-white text-xs text-zinc-800 shadow-2xl dark:border-cyan-500/20 dark:bg-slate-950 dark:text-gray-200"
         style={{
-          top: FLOAT_INSET + 32,
+          top: FLOAT_INSET,
           right: FLOAT_INSET,
           bottom: FLOAT_INSET,
           width: 'min(420px, calc(100% - 24px))',

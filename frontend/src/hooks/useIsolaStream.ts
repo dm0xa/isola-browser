@@ -33,6 +33,7 @@ import {
   setupWebCodecsVideoPath,
 } from './isola/webCodecsVideoPath';
 import { buildContextMenu, placeContextMenu, SCREENSHOT_ICON, WHOLE_PAGE_ICON } from './isola/contextMenu';
+import { buildTabList } from './isola/tabList';
 import { isPlaceholderUrl, seedForActiveTab, shouldCarryUrlEdit, shouldSkipTabBarRebuild, tabLabels } from './isola/addressBar';
 import { isSessionTerminated } from './isola/sessionLiveness';
 import type { IsolaStreamMetrics } from './isola/streamMetrics';
@@ -73,6 +74,11 @@ const TABBAR_PALETTE = {
     menuText: '#e5e7eb',
     menuItemHoverBg: '#374151',
     menuShadow: '0 8px 24px rgba(0, 0, 0, 0.4)',
+    rowBg: 'var(--color-gray-900, #101828)',
+    mutedText: '#a3adbb',
+    fieldBg: '#080d17',
+    fieldBorder: '#2f3b4e',
+    hoverBg: '#253043',
   },
   light: {
     barBg: 'rgba(244, 244, 245, 0.92)',
@@ -91,6 +97,11 @@ const TABBAR_PALETTE = {
     menuText: '#18181b',
     menuItemHoverBg: '#f4f4f5',
     menuShadow: '0 8px 24px rgba(0, 0, 0, 0.12)',
+    rowBg: 'var(--color-zinc-100, #f4f4f5)',
+    mutedText: '#52525b',
+    fieldBg: '#ffffff',
+    fieldBorder: '#c3c3cc',
+    hoverBg: '#d4d4d8',
   },
 } as const;
 
@@ -101,11 +112,20 @@ const CAPTURE_LETTERBOX_BG = { dark: '#030712', light: '#e4e4e7' } as const;
 // hidden because the in-container strip is a 36px overlay with no room for one,
 // so the affordance is an edge fade on whichever side still holds tabs.
 const TABBAR_CSS = `
-#isola-tabbar [data-chips]{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none;}
-#isola-tabbar [data-chips]::-webkit-scrollbar{width:0;height:0;}
-#isola-tabbar [data-chips][data-fade="r"]{mask-image:linear-gradient(to right,#000 calc(100% - 16px),transparent);-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 16px),transparent);}
-#isola-tabbar [data-chips][data-fade="l"]{mask-image:linear-gradient(to right,transparent,#000 16px);-webkit-mask-image:linear-gradient(to right,transparent,#000 16px);}
-#isola-tabbar [data-chips][data-fade="lr"]{mask-image:linear-gradient(to right,transparent,#000 16px,#000 calc(100% - 16px),transparent);-webkit-mask-image:linear-gradient(to right,transparent,#000 16px,#000 calc(100% - 16px),transparent);}
+:is(#isola-tabbar,#isola-tabs) [data-chips]{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none;}
+:is(#isola-tabbar,#isola-tabs) [data-chips]::-webkit-scrollbar{width:0;height:0;}
+:is(#isola-tabbar,#isola-tabs) [data-chips][data-fade="r"]{mask-image:linear-gradient(to right,#000 calc(100% - 16px),transparent);-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 16px),transparent);}
+:is(#isola-tabbar,#isola-tabs) [data-chips][data-fade="l"]{mask-image:linear-gradient(to right,transparent,#000 16px);-webkit-mask-image:linear-gradient(to right,transparent,#000 16px);}
+:is(#isola-tabbar,#isola-tabs) [data-chips][data-fade="lr"]{mask-image:linear-gradient(to right,transparent,#000 16px,#000 calc(100% - 16px),transparent);-webkit-mask-image:linear-gradient(to right,transparent,#000 16px,#000 calc(100% - 16px),transparent);}
+#isola-tabs [data-tab-count]{display:none;}
+#isola-tabs[data-overflow] [data-tab-count]{display:flex;}
+:is(#isola-tabbar,#isola-tabs) :is(button,input,[role="tab"]):focus-visible{outline:2px solid #06b6d4;outline-offset:-2px;}
+@media (max-width:639px){
+#isola-tabs [data-chips],#isola-tabs [data-new-tab],#isola-tabbar[data-row] [data-forward]{display:none !important;}
+#isola-tabs [data-tab-count]{display:flex;height:40px !important;min-width:44px;}
+#isola-tabbar[data-row] button{width:40px !important;height:40px !important;}
+#isola-tabbar[data-row] input{height:36px !important;font-size:16px !important;}
+}
 `;
 function ensureTabBarStyles() {
   if (document.getElementById('isola-tabbar-styles')) return;
@@ -130,7 +150,8 @@ const ARRIVAL_WINDOW_MAX_AGE_MS = 2500;
 
 // IsolaStreamMetrics, ABR, MSE/WebCodecs decode helpers → ./isola/*
 
-// Canvas insets for the network panel, applied imperatively via setIsolaInsets().
+// Room a docked panel takes, set by the panel through setIsolaInsets() and
+// cleared when it closes; it survives a reconnect.
 let isolaInsets = { right: 0, bottom: 0 };
 // 36px reserved for the in-container tab strip; set eagerly in doConnect so the first frame never flashes at top=0.
 let isolaTopOffset = 0;
@@ -149,6 +170,13 @@ function setIsolaTopOffset(px: number) {
 export function setIsolaInsets(insets: { right?: number; bottom?: number }) {
   isolaInsets = { ...isolaInsets, ...insets };
   applyInsetsToBoth();
+  insetListeners.forEach((listener) => listener());
+}
+const insetListeners = new Set<() => void>();
+/** Calls back when a docked panel takes or returns room; returns the unsubscribe. */
+export function onIsolaInsetsChange(listener: () => void): () => void {
+  insetListeners.add(listener);
+  return () => { insetListeners.delete(listener); };
 }
 function applyInsets(el: HTMLVideoElement | HTMLCanvasElement) {
   const { right, bottom } = isolaInsets;
@@ -360,6 +388,12 @@ export function frameMetricsPatch(
   };
 }
 
+/** Where the viewer's toolbar puts the browser chrome. */
+export interface TabBarHosts {
+  tabs: HTMLElement;
+  nav: HTMLElement;
+}
+
 export function useIsolaStream(defaultTargetUrl?: string) {
   const { theme } = useTheme();
   // The tab strip is imperative DOM, so it reads the theme through a ref and
@@ -473,8 +507,13 @@ export function useIsolaStream(defaultTargetUrl?: string) {
   // forever in a lifetime average.
   const lossWindowRef = useRef<PacketLossWindow>(createPacketLossWindow());
   const tabbarRef = useRef<HTMLDivElement | null>(null);
-  // Fullscreen host slot for the browser chrome; null restores in-container placement.
-  const tabBarHostRef = useRef<HTMLElement | null>(null);
+  // The tab row, when the viewer's toolbar hosts the browser chrome.
+  const tabsRowRef = useRef<HTMLDivElement | null>(null);
+  const chipsRef = useRef<HTMLElement | null>(null);
+  const chipsObserverRef = useRef<ResizeObserver | null>(null);
+  // The toolbar's slots for the tabs and for the address row; null keeps both in
+  // one strip over the picture (?hide_toolbar=1).
+  const tabBarHostRef = useRef<TabBarHosts | null>(null);
   // URL box gets focus once, when the tab bar first appears after page open.
   const urlAutofocusRef = useRef(false);
   // Seed URL from session config, used before a real tabs broadcast arrives.
@@ -776,6 +815,11 @@ export function useIsolaStream(defaultTargetUrl?: string) {
       tabbarRef.current.remove();
       tabbarRef.current = null;
     }
+    chipsObserverRef.current?.disconnect();
+    chipsObserverRef.current = null;
+    tabsRowRef.current?.remove();
+    tabsRowRef.current = null;
+    chipsRef.current = null;
     if (metricsIntervalRef.current) {
       clearInterval(metricsIntervalRef.current);
       metricsIntervalRef.current = null;
@@ -834,6 +878,32 @@ export function useIsolaStream(defaultTargetUrl?: string) {
   }, []);
 
 
+  // Closes the open menu on a press or scroll elsewhere and on Escape. `anchor`
+  // is the button that opened it: its own click toggles, so it is not "elsewhere".
+  const watchMenu = useCallback((anchor?: HTMLElement) => {
+    const close = (e: Event) => {
+      const at = e.target as Node;
+      if (menuRef.current && !menuRef.current.contains(at) && !anchor?.contains(at)) hideContextMenu();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      hideContextMenu();
+      anchor?.focus();
+    };
+    // use capture + delay so the initiating event doesn't close it
+    setTimeout(() => {
+      window.addEventListener('mousedown', close, true);
+      window.addEventListener('wheel', close, { capture: true, passive: true });
+      window.addEventListener('keydown', onKey, true);
+    }, 0);
+    menuCleanupRef.current = () => {
+      window.removeEventListener('mousedown', close, true);
+      window.removeEventListener('wheel', close, true);
+      window.removeEventListener('keydown', onKey, true);
+      anchor?.setAttribute('aria-expanded', 'false');
+    };
+  }, [hideContextMenu]);
+
   const showContextMenu = useCallback((clientX: number, clientY: number) => {
     const host = wcContainerRef.current;
     if (!host) return;
@@ -857,31 +927,39 @@ export function useIsolaStream(defaultTargetUrl?: string) {
     placeContextMenu(menu, clientX, clientY);
     menuRef.current = menu;
 
-    const close = (e: Event) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        hideContextMenu();
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') hideContextMenu();
-    };
-    // use capture + delay so the initiating contextmenu event doesn't close it
-    setTimeout(() => {
-      window.addEventListener('mousedown', close, true);
-      window.addEventListener('wheel', close, { capture: true, passive: true });
-      window.addEventListener('keydown', onKey, true);
-    }, 0);
-    menuCleanupRef.current = () => {
-      window.removeEventListener('mousedown', close, true);
-      window.removeEventListener('wheel', close, true);
-      window.removeEventListener('keydown', onKey, true);
-    };
-  }, [hideContextMenu, pasteToRemote, sendCtrl]);
+    watchMenu();
+  }, [hideContextMenu, pasteToRemote, sendCtrl, watchMenu]);
+
+  // Every open tab by its full title, below the count button.
+  const toggleTabList = useCallback((anchor: HTMLElement) => {
+    if (menuRef.current) {
+      hideContextMenu();
+      return;
+    }
+    const tabs = lastTabsRef.current;
+    const labels = tabLabels(tabs);
+    const menu = buildTabList(
+      TABBAR_PALETTE[themeRef.current],
+      tabs.map((t) => ({ id: t.id, url: t.url, active: t.active, label: labels.get(t.id) || `Tab ${t.id}` })),
+      {
+        onSwitch: (id) => sendCtrl({ type: 'tab_switch', id }),
+        onClose: (id) => sendCtrl({ type: 'tab_close', id }),
+        onNew: () => sendCtrl({ type: 'tab_new' }),
+        hide: hideContextMenu,
+      },
+    );
+    document.body.appendChild(menu);
+    const box = anchor.getBoundingClientRect();
+    placeContextMenu(menu, box.left, box.bottom + 4);
+    menuRef.current = menu;
+    anchor.setAttribute('aria-expanded', 'true');
+    menu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    watchMenu(anchor);
+  }, [hideContextMenu, sendCtrl, watchMenu]);
 
   const rebuildTabBar = useCallback((tabs: Array<{ id: number; url: string; title: string; active: boolean }>) => {
-    // Fullscreen re-homes the strip into the viewer's toolbar slot.
-    const externalHost = tabBarHostRef.current;
-    const host = externalHost ?? wcContainerRef.current;
+    const hosts = tabBarHostRef.current;
+    const host = hosts?.nav ?? wcContainerRef.current;
     // Operator kill-switch from config.yaml (settings.isola_tabs) — the
     // strip is a UI feature, not part of the wire protocol.
     if (!host || wcViewOnlyRef.current || !getIsolaTabs()) return;
@@ -891,8 +969,8 @@ export function useIsolaStream(defaultTargetUrl?: string) {
     const urlFocused = !!prevUrl && document.activeElement === prevUrl;
     // Only a real edit may block a repaint; an autofocused untouched field must follow warm-claim navigations.
     const urlEdited = urlFocused && !!prevUrl && prevUrl.value !== (prevUrl.dataset.shownUrl ?? '');
-    // A host change (fullscreen toggled) must always repaint so the strip is
-    // re-homed, even while the URL field is focused.
+    // A host change must always repaint so the strip is re-homed, even while
+    // the URL field is focused.
     const hostChanged = !!tabbarRef.current && tabbarRef.current.parentElement !== host;
     const prevTabs = lastTabsRef.current;
     const structureChanged = prevTabs.length !== tabs.length
@@ -915,7 +993,9 @@ export function useIsolaStream(defaultTargetUrl?: string) {
       : null;
     lastTabsRef.current = tabs;
     const pal = TABBAR_PALETTE[themeRef.current];
-    const external = !!externalHost;
+    const external = !!hosts;
+    // A tab opened or closed elsewhere makes an open tab list wrong.
+    if (structureChanged) hideContextMenu();
     let bar = tabbarRef.current;
     if (!bar) {
       bar = document.createElement('div');
@@ -932,7 +1012,7 @@ export function useIsolaStream(defaultTargetUrl?: string) {
       bar.addEventListener('mousedown', (e) => e.stopPropagation());
       bar.addEventListener('contextmenu', (e) => e.stopPropagation());
     }
-    // In-container: absolute 36px overlay. In the toolbar row: plain inline flex child.
+    // In-container: absolute 36px overlay. In the toolbar: the address row.
     if (external) {
       bar.style.position = 'static';
       bar.style.top = '';
@@ -941,10 +1021,12 @@ export function useIsolaStream(defaultTargetUrl?: string) {
       bar.style.height = 'auto';
       bar.style.flex = '1 1 auto';
       bar.style.minWidth = '0';
-      bar.style.gap = '6px';
+      bar.style.gap = '4px';
       bar.style.padding = '0';
       bar.style.background = 'transparent';
+      bar.dataset.row = '';
     } else {
+      delete bar.dataset.row;
       bar.style.position = 'absolute';
       bar.style.top = '0';
       bar.style.left = '0';
@@ -959,15 +1041,37 @@ export function useIsolaStream(defaultTargetUrl?: string) {
     bar.style.color = pal.barText;
     // appendChild re-homes the existing node when the host changed.
     if (bar.parentElement !== host) host.appendChild(bar);
+    let tabsRow = tabsRowRef.current;
+    if (hosts) {
+      if (!tabsRow) {
+        tabsRow = document.createElement('div');
+        tabsRow.id = 'isola-tabs';
+        Object.assign(tabsRow.style, {
+          display: 'flex', alignItems: 'flex-end', height: '100%', minWidth: '0',
+          fontFamily: 'system-ui, sans-serif', fontSize: '13px', userSelect: 'none',
+        });
+        tabsRow.addEventListener('mousedown', (e) => e.stopPropagation());
+        tabsRow.addEventListener('contextmenu', (e) => e.stopPropagation());
+        tabsRowRef.current = tabsRow;
+      }
+      if (tabsRow.parentElement !== hosts.tabs) hosts.tabs.appendChild(tabsRow);
+      tabsRow.style.color = pal.mutedText;
+    } else if (tabsRow) {
+      tabsRow.remove();
+      tabsRow = tabsRowRef.current = null;
+    }
     // In-container strip overlays the top 36px; toolbar-hosted does not.
     setIsolaTopOffset(external ? 0 : 36);
     ensureTabBarStyles();
     // Every broadcast rebuilds the strip (a tab's title alone triggers one), so
     // the chip row's scroll position has to survive the wipe — otherwise the
     // strip snaps back to the first tab while the user is reading the last one.
-    const prevChips = bar.querySelector<HTMLElement>('[data-chips]');
-    const prevScrollLeft = prevChips ? prevChips.scrollLeft : 0;
+    const prevScrollLeft = chipsRef.current?.scrollLeft ?? 0;
+    // A keyboard user on a chip keeps their place through the repaint.
+    const chipFocused = !!chipsRef.current?.contains(document.activeElement);
+    chipsObserverRef.current?.disconnect();
     bar.innerHTML = '';
+    if (tabsRow) tabsRow.innerHTML = '';
 
     // Seed URL only for the tab the session started with, while it still reports a placeholder.
     const activeRaw = tabs.find((t) => t.active);
@@ -989,19 +1093,25 @@ export function useIsolaStream(defaultTargetUrl?: string) {
           ? tabs.map((t) => t.active && isPlaceholderUrl(t.url) ? { ...t, url: seed } : t)
           : tabs)
       : (seed ? [active!] : []);
-    // Chip row: fixed-width chips in a horizontally scrolling row, so a busy
-    // tab set never shrinks a chip below legibility. The address bar is pinned
-    // to the left as a fixed-width sibling; back/reload/`+` and the chips take
-    // the remaining space to its right.
+    // Chip row. In the toolbar the chips share the row evenly down to a legible
+    // minimum, then scroll, with a count button that lists every tab. Over the
+    // picture they keep their own width and scroll.
     const chips = document.createElement('div');
     chips.setAttribute('data-chips', '');
+    chips.setAttribute('role', 'tablist');
+    chips.setAttribute('aria-label', 'Browser tabs');
+    chipsRef.current = chips;
     chips.style.display = 'flex';
     chips.style.alignItems = 'center';
     chips.style.flex = '1 1 auto';
     chips.style.minWidth = '0';
     chips.style.marginLeft = '6px';
     chips.style.justifyContent = 'flex-start';
-    chips.style.gap = external ? '6px' : '2px';
+    chips.style.gap = '2px';
+    if (external) {
+      chips.style.flex = '0 1 auto';
+      chips.style.marginLeft = '0';
+    }
     const labels = tabLabels(tabsDisplay);
     let activeChip: HTMLElement | null = null;
     for (const t of tabsDisplay) {
@@ -1023,6 +1133,17 @@ export function useIsolaStream(defaultTargetUrl?: string) {
       chip.style.background = t.active ? pal.chipActiveBg : 'transparent';
       chip.style.color = t.active ? pal.chipActiveText : pal.barText;
       chip.style.transition = 'background 120ms ease, color 120ms ease';
+      if (external) {
+        chip.style.flex = '0 1 220px';
+        chip.style.minWidth = t.active ? '160px' : '112px';
+        chip.style.maxWidth = '220px';
+        chip.style.height = '34px';
+        chip.style.boxSizing = 'border-box';
+        chip.style.padding = '0 6px 0 12px';
+        chip.style.borderRadius = '8px 8px 0 0';
+        chip.style.background = t.active ? pal.rowBg : 'transparent';
+        chip.style.color = t.active ? pal.chipActiveText : pal.mutedText;
+      }
       chip.title = t.title && t.title !== label ? `${t.title}\n${t.url}` : (t.url || label);
       if (t.active) activeChip = chip;
 
@@ -1098,85 +1219,70 @@ export function useIsolaStream(defaultTargetUrl?: string) {
       // wears chipActiveBg and must not visually react to the pointer.
       chip.onmouseenter = () => {
         x.style.opacity = '0.55';
-        if (!t.active) chip.style.background = pal.buttonBg;
+        if (!t.active) chip.style.background = external ? pal.hoverBg : pal.buttonBg;
       };
       chip.onmouseleave = () => {
         if (!t.active) { chip.style.background = 'transparent'; x.style.opacity = '0'; }
       };
       chips.appendChild(chip);
     }
-    // New-tab button rides at the end of the tab row, right after the last chip.
-    const plus = document.createElement('div');
-    plus.textContent = '+';
-    plus.style.flex = '0 0 auto';
-    plus.style.marginLeft = '2px';
-    plus.style.padding = '3px 9px';
-    plus.style.borderRadius = '6px';
-    plus.style.cursor = 'pointer';
-    plus.style.fontSize = '14px';
-    plus.style.background = pal.buttonBg;
-    plus.style.color = pal.barText;
-    plus.style.transition = 'background 120ms ease, color 120ms ease';
-    plus.onmouseenter = () => { plus.style.background = pal.buttonBgHover; plus.style.color = pal.buttonTextHover; };
-    plus.onmouseleave = () => { plus.style.background = pal.buttonBg; plus.style.color = pal.barText; };
-    plus.onmousedown = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      sendCtrl({ type: 'tab_new' });
+    // Real buttons, so they are reachable with the keyboard; the mousedown guard
+    // keeps a pointer press from blurring the address field or the page.
+    const iconButton = (label: string, paths: string, run: () => void) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.title = label;
+      b.setAttribute('aria-label', label);
+      b.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${external ? 16 : 14}" height="${external ? 16 : 14}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+      const rest = external ? 'transparent' : pal.buttonBg;
+      const restText = external ? pal.mutedText : pal.buttonText;
+      Object.assign(b.style, {
+        flex: '0 0 auto',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: external ? '30px' : '28px',
+        height: external ? '30px' : '22px',
+        padding: '0',
+        border: '0',
+        borderRadius: external ? '8px' : '6px',
+        cursor: 'pointer',
+        color: restText,
+        background: rest,
+        transition: 'background 120ms ease, color 120ms ease',
+      });
+      b.onmouseenter = () => { b.style.background = external ? pal.hoverBg : pal.buttonBgHover; b.style.color = pal.buttonTextHover; };
+      b.onmouseleave = () => { b.style.background = rest; b.style.color = restText; };
+      b.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); };
+      b.onclick = run;
+      return b;
     };
-
-    // mousedown (not click) so the browser's drag/selection flow isn't disturbed.
-    const back = document.createElement('div');
-    back.setAttribute('title', 'Back');
-    back.setAttribute('role', 'button');
-    back.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><polyline points="12 19 5 12 12 5"/></svg>`;
-    back.style.flex = '0 0 auto';
-    back.style.padding = '3px 7px';
-    back.style.marginLeft = '6px';
-    back.style.borderRadius = '6px';
-    back.style.cursor = 'pointer';
-    back.style.fontSize = '14px';
-    back.style.color = pal.buttonText;
-    back.style.background = pal.buttonBg;
-    back.style.display = 'flex';
-    back.style.alignItems = 'center';
-    back.style.justifyContent = 'center';
-    back.style.transition = 'background 120ms ease, color 120ms ease';
-    back.onmouseenter = () => { back.style.background = pal.buttonBgHover; back.style.color = pal.buttonTextHover; };
-    back.onmouseleave = () => { back.style.background = pal.buttonBg; back.style.color = pal.buttonText; };
-    back.onmousedown = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      sendCtrl({ type: 'tab_back' });
-    };
-
-    const reload = document.createElement('div');
-    reload.setAttribute('title', 'Reload page');
-    reload.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg>`;
-    reload.style.flex = '0 0 auto';
-    reload.style.padding = '3px 7px';
-    reload.style.marginLeft = '2px';
-    reload.style.borderRadius = '6px';
-    reload.style.cursor = 'pointer';
-    reload.style.fontSize = '14px';
-    reload.style.color = pal.buttonText;
-    reload.style.background = pal.buttonBg;
-    reload.style.display = 'flex';
-    reload.style.alignItems = 'center';
-    reload.style.justifyContent = 'center';
-    reload.style.transition = 'background 120ms ease, color 120ms ease';
-    reload.onmouseenter = () => { reload.style.background = pal.buttonBgHover; reload.style.color = pal.buttonTextHover; };
-    reload.onmouseleave = () => { reload.style.background = pal.buttonBg; reload.style.color = pal.buttonText; };
-    reload.onmousedown = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const id = active ? active.id : 1;
-      sendCtrl({ type: 'tab_reload', id });
-    };
+    const plus = iconButton('New tab', '<path d="M12 5v14M5 12h14"/>', () => sendCtrl({ type: 'tab_new' }));
+    plus.dataset.newTab = '';
+    const back = iconButton('Back', '<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>', () => sendCtrl({ type: 'tab_back' }));
+    const forward = iconButton('Forward', '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>', () => sendCtrl({ type: 'tab_forward' }));
+    forward.dataset.forward = '';
+    const reload = iconButton('Reload page', '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/>', () => {
+      sendCtrl({ type: 'tab_reload', id: active ? active.id : 1 });
+    });
+    const count = iconButton('Show all tabs', '<path d="m6 9 6 6 6-6"/>', () => toggleTabList(count));
+    count.dataset.tabCount = '';
+    count.title = `${tabsDisplay.length} tabs open`;
+    count.setAttribute('aria-label', `${tabsDisplay.length} tabs open, show all`);
+    count.setAttribute('aria-haspopup', 'menu');
+    count.setAttribute('aria-expanded', 'false');
+    // The stylesheet decides when it shows, so no inline display.
+    count.style.display = '';
+    count.style.width = 'auto';
+    count.style.gap = '3px';
+    count.style.padding = '0 6px 0 9px';
+    count.style.font = '600 12px system-ui, sans-serif';
+    count.prepend(String(tabsDisplay.length));
 
     // URL field for the active tab
     const url = document.createElement('input');
     url.type = 'text';
+    url.setAttribute('aria-label', 'Search or enter address');
     url.placeholder = 'Search or enter address';
     setAddressValue(url, active ? active.url : '');
     // Leading, fixed-width field: it never grows or shrinks, so the tab row
@@ -1192,6 +1298,13 @@ export function useIsolaStream(defaultTargetUrl?: string) {
     url.style.color = pal.inputText;
     url.style.outline = 'none';
     url.style.transition = 'background 120ms ease, border-color 120ms ease, color 120ms ease';
+    if (external) {
+      Object.assign(url.style, {
+        flex: '1 1 0', width: '0', maxWidth: 'none', minWidth: '80px', height: '30px', boxSizing: 'border-box',
+        marginLeft: '4px', padding: '0 12px', borderRadius: '8px', fontSize: '13px',
+        background: pal.fieldBg, borderColor: pal.fieldBorder,
+      });
+    }
     // Keys typed here must never reach the remote as chords — stop them at
     // the capture phase before the window-level handlers see them.
     url.addEventListener('keydown', (e) => e.stopPropagation());
@@ -1243,19 +1356,26 @@ export function useIsolaStream(defaultTargetUrl?: string) {
       }
     });
 
-    // Left-to-right order: address bar (fixed width) → history/reload → tabs
-    // (with `+` at the end of the row), which take the remaining width and
-    // scroll internally.
-    bar.appendChild(url);
-    bar.appendChild(back);
-    bar.appendChild(reload);
-    chips.appendChild(plus);
-    bar.appendChild(chips);
+    if (tabsRow) {
+      bar.append(back, forward, reload, url);
+      for (const b of [count, plus]) {
+        b.style.alignSelf = 'center';
+        b.style.marginLeft = '4px';
+      }
+      tabsRow.append(chips, count, plus);
+    } else {
+      // One strip: address (fixed width), history and reload, then the tabs
+      // with `+` after the last one.
+      back.style.marginLeft = '6px';
+      bar.append(url, back, forward, reload, chips);
+      chips.appendChild(plus);
+    }
 
     // Restore the previous scroll offset, then reveal the active chip only on a
     // real tab switch — a title-only broadcast must not yank the row back.
     const updateFade = () => {
       const max = chips.scrollWidth - chips.clientWidth;
+      tabsRow?.toggleAttribute('data-overflow', max > 1);
       if (max <= 1) {
         chips.removeAttribute('data-fade');
         return;
@@ -1275,7 +1395,8 @@ export function useIsolaStream(defaultTargetUrl?: string) {
       chips.scrollLeft += delta;
     }, { passive: false });
     chips.scrollLeft = prevScrollLeft;
-    if (activeChip && (activeTabChanged || prevTabs.length === 0)) {
+    const revealActive = () => {
+      if (!activeChip) return;
       const chipRect = activeChip.getBoundingClientRect();
       const viewRect = chips.getBoundingClientRect();
       if (chipRect.left < viewRect.left) {
@@ -1283,8 +1404,21 @@ export function useIsolaStream(defaultTargetUrl?: string) {
       } else if (chipRect.right > viewRect.right) {
         chips.scrollLeft += chipRect.right - viewRect.right + 8;
       }
-    }
+    };
     updateFade();
+    if (activeTabChanged || prevTabs.length === 0) revealActive();
+    updateFade();
+    if (chipFocused) activeChip?.focus({ preventScroll: true });
+    // The window narrowing hides tabs without any broadcast.
+    if (tabsRow && typeof ResizeObserver !== 'undefined') {
+      let width = chips.clientWidth;
+      chipsObserverRef.current = new ResizeObserver(() => {
+        updateFade();
+        if (chips.clientWidth < width) revealActive();
+        width = chips.clientWidth;
+      });
+      chipsObserverRef.current.observe(chips);
+    }
 
     // Restore an in-flight edit into the fresh input so keystrokes never leak to <body>.
     if (keepEdit) {
@@ -1319,7 +1453,7 @@ export function useIsolaStream(defaultTargetUrl?: string) {
         });
       }
     }
-  }, [sendCtrl]);
+  }, [hideContextMenu, sendCtrl, toggleTabList]);
 
   // The strip lives outside React's render tree; replay the last broadcast to restyle it.
   useEffect(() => {
@@ -1331,10 +1465,11 @@ export function useIsolaStream(defaultTargetUrl?: string) {
     if (lastTabsRef.current.length > 0) rebuildTabBar(lastTabsRef.current);
   }, [theme, rebuildTabBar]);
 
-  // Fullscreen passes its toolbar slot; null restores the in-container position.
-  const setTabBarHost = useCallback((el: HTMLElement | null) => {
-    if (tabBarHostRef.current === el) return;
-    tabBarHostRef.current = el;
+  // The viewer passes its toolbar slots; null is the strip over the picture.
+  const setTabBarHost = useCallback((hosts: TabBarHosts | null) => {
+    const prev = tabBarHostRef.current;
+    if (prev?.nav === hosts?.nav && prev?.tabs === hosts?.tabs) return;
+    tabBarHostRef.current = hosts;
     if (tabbarRef.current) rebuildTabBar(lastTabsRef.current);
   }, [rebuildTabBar]);
 
@@ -1379,7 +1514,6 @@ export function useIsolaStream(defaultTargetUrl?: string) {
     } else {
       isolaTopOffset = 0;
     }
-    isolaInsets = { right: 0, bottom: 0 };
     setError(null);
     // Only retries after a failed attempt count as reconnecting.
     setReconnecting(reconnectAttemptRef.current > 0);
@@ -2431,7 +2565,7 @@ export function useIsolaStream(defaultTargetUrl?: string) {
         const onIme = t === ime;
         // The strip is local chrome: its chips are focusable (role=tab), and a
         // key aimed at a chip must never be relayed into the remote page.
-        if (t && t.closest('#isola-tabbar')) return;
+        if (t && t.closest('#isola-tabbar, #isola-tabs')) return;
         // The session menu is local chrome too: its arrow/Escape keys drive
         // focus and must not be relayed into the remote page.
         if (t && t.closest('[role="menu"]')) return;
